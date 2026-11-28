@@ -656,6 +656,56 @@ route('POST', '/api/admin/cards', async (req, res) => {
   db.cards.push(card); saveDB();
   send(res, 200, { ok: true, card: publicCard(card) });
 });
+/* カード一括登録：配列を1件ずつ検証して登録する。1件のエラーで全体は止めず、
+   登録できた件数と、スキップした行（行番号と理由）を返す */
+const BULK_MAX = 500;
+/* 数値欄の表記ゆれ（全角数字・カンマ・¥・円・空白）を吸収してから解釈する。空欄は null */
+function parseBulkNumber(v) {
+  if (v === undefined || v === null) return { value: null };
+  const s = String(v).replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/[,，¥円\s]/g, '');
+  if (s === '') return { value: null };
+  const n = Number(s);
+  if (!Number.isFinite(n) || n < 0) return { error: true };
+  return { value: n };
+}
+route('POST', '/api/admin/cards/bulk', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const b = await readBody(req);
+  if (!Array.isArray(b.cards)) return send(res, 400, { ok: false, error: 'cards の配列が必要です' });
+  if (b.cards.length > BULK_MAX) return send(res, 400, { ok: false, error: `一括登録は1回につき${BULK_MAX}件までです（${b.cards.length}件が送られました）` });
+  const created = [];
+  const skipped = [];
+  const knownNames = new Set(db.cards.map((c) => String(c.name).trim()));
+  b.cards.forEach((raw, i) => {
+    const row = Number.isInteger(raw && raw.row) ? raw.row : i + 1;
+    const item = raw || {};
+    const name = String(item.name || '').trim();
+    if (!name) { skipped.push({ row, reason: 'カード名がありません' }); return; }
+    if (knownNames.has(name)) { skipped.push({ row, reason: `「${name}」は既に登録されています` }); return; }
+    const store = parseBulkNumber(item.storePrice);
+    if (store.error) { skipped.push({ row, reason: '店頭価格が数値ではありません' }); return; }
+    const mail = parseBulkNumber(item.mailPrice);
+    if (mail.error) { skipped.push({ row, reason: '郵送価格が数値ではありません' }); return; }
+    const bonus = parseBulkNumber(item.bonusPercent);
+    if (bonus.error) { skipped.push({ row, reason: 'アップ率が数値ではありません' }); return; }
+    const limit = parseBulkNumber(item.limitQuantity);
+    if (limit.error) { skipped.push({ row, reason: '買取上限枚数が数値ではありません' }); return; }
+    const badge = String(item.badge || '').trim();
+    if (badge && !BADGES.includes(badge)) { skipped.push({ row, reason: `バッジ「${badge}」が不正です` }); return; }
+    const card = {
+      id: uid(), name, category: String(item.category || '').trim(),
+      storePrice: store.value || 0, mailPrice: mail.value || 0,
+      bonusPercent: bonus.value || 0, badge,
+      limitQuantity: limit.value ? Math.floor(limit.value) : 0,
+      active: item.active !== false, image: '',
+    };
+    db.cards.push(card);
+    knownNames.add(name);
+    created.push(card);
+  });
+  if (created.length) saveDB();
+  send(res, 200, { ok: true, created: created.length, skipped, cards: created.map(publicCard) });
+});
 route('PUT', '/api/admin/cards/:id', async (req, res, p) => {
   if (!needAdmin(req, res)) return;
   const card = db.cards.find((c) => c.id === p.id);
