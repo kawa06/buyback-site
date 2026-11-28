@@ -27,6 +27,7 @@ function defaultDB() {
     settings: {
       shopName: 'カードショップ', address: '', hours: '', permitNumber: '', shippingAddress: '',
       adminPassHash: null, appSeq: 0,
+      totpSecret: null, totpPendingSecret: null, totpEnabled: false,
     },
     rankTiers: JSON.parse(JSON.stringify(DEFAULT_RANK_TIERS)),
     cards: [], applications: [], members: [], sessions: [],
@@ -34,7 +35,11 @@ function defaultDB() {
 }
 let db;
 function loadDB() {
-  try { db = JSON.parse(fs.readFileSync(DB_FILE, 'utf8')); }
+  try {
+    db = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
+    // 旧データに無い設定項目（2段階認証など）をデフォルトで補完する
+    db.settings = Object.assign(defaultDB().settings, db.settings);
+  }
   catch { db = defaultDB(); saveDB(); }
 }
 let saveTimer = null;
@@ -75,6 +80,65 @@ function getSession(req, kind) {
   if (!token) return null;
   const s = db.sessions.find((x) => x.tokenHash === sha256(token) && x.kind === kind);
   return s || null;
+}
+
+/* ---- 2段階認証（TOTP / RFC 6238、Node 標準 crypto のみで実装） ---- */
+const B32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+function base32Encode(buf) {
+  let bits = 0, value = 0, out = '';
+  for (const byte of buf) {
+    value = (value << 8) | byte; bits += 8;
+    while (bits >= 5) { out += B32_ALPHABET[(value >>> (bits - 5)) & 31]; bits -= 5; }
+  }
+  if (bits > 0) out += B32_ALPHABET[(value << (5 - bits)) & 31];
+  return out;
+}
+function base32Decode(str) {
+  const clean = String(str).toUpperCase().replace(/=+$/, '').replace(/[\s-]/g, '');
+  let bits = 0, value = 0; const out = [];
+  for (const ch of clean) {
+    const idx = B32_ALPHABET.indexOf(ch);
+    if (idx < 0) continue;
+    value = (value << 5) | idx; bits += 5;
+    if (bits >= 8) { out.push((value >>> (bits - 8)) & 255); bits -= 8; }
+  }
+  return Buffer.from(out);
+}
+function totpCode(secretB32, counter) {
+  const key = base32Decode(secretB32);
+  const msg = Buffer.alloc(8);
+  msg.writeBigUInt64BE(BigInt(counter));
+  const h = crypto.createHmac('sha1', key).update(msg).digest();
+  const off = h[h.length - 1] & 0x0f;
+  const bin = ((h[off] & 0x7f) << 24) | ((h[off + 1] & 0xff) << 16) | ((h[off + 2] & 0xff) << 8) | (h[off + 3] & 0xff);
+  return String(bin % 1000000).padStart(6, '0');
+}
+/* 現在時刻の前後1ステップ（±30秒）まで許容する */
+function verifyTotp(secretB32, code) {
+  const c = String(code == null ? '' : code).replace(/\D/g, '');
+  if (!secretB32 || c.length !== 6) return false;
+  const counter = Math.floor(Date.now() / 30000);
+  for (const d of [-1, 0, 1]) {
+    const expected = totpCode(secretB32, counter + d);
+    if (crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(c))) return true;
+  }
+  return false;
+}
+/* 2段階認証用の仮トークン：短命（5分）・失敗5回で無効化（総当たり対策） */
+const PENDING_TTL_MS = 5 * 60 * 1000;
+function createPendingToken() {
+  db.sessions = db.sessions.filter((s) => s.kind !== 'admin-pending' || s.expiresAt > Date.now());
+  const token = newToken();
+  db.sessions.push({ tokenHash: sha256(token), kind: 'admin-pending', ownerId: 'admin', createdAt: Date.now(), expiresAt: Date.now() + PENDING_TTL_MS, attempts: 0 });
+  saveDB();
+  return token;
+}
+function getPendingSession(token) {
+  if (!token) return null;
+  const s = db.sessions.find((x) => x.tokenHash === sha256(token) && x.kind === 'admin-pending');
+  if (!s) return null;
+  if (!s.expiresAt || s.expiresAt < Date.now()) { db.sessions = db.sessions.filter((x) => x !== s); saveDB(); return null; }
+  return s;
 }
 
 /* ---- 在庫（買取上限）集計・ランク計算 ---- */
@@ -254,7 +318,8 @@ route('POST', '/api/member/applications/:id/respond', async (req, res, p) => {
 
 /* ---- 店舗管理 API ---- */
 route('GET', '/api/admin/state', async (req, res) => {
-  send(res, 200, { ok: true, passwordSet: !!db.settings.adminPassHash });
+  // 秘密鍵そのものは返さず、2段階認証が有効かどうかだけを返す
+  send(res, 200, { ok: true, passwordSet: !!db.settings.adminPassHash, totpEnabled: !!db.settings.totpEnabled });
 });
 route('POST', '/api/admin/setup', async (req, res) => {
   if (db.settings.adminPassHash) return send(res, 400, { ok: false, error: 'パスワードは設定済みです' });
@@ -266,7 +331,59 @@ route('POST', '/api/admin/setup', async (req, res) => {
 route('POST', '/api/admin/login', async (req, res) => {
   const b = await readBody(req);
   if (!verifyPassword(b.password || '', db.settings.adminPassHash)) return send(res, 401, { ok: false, error: 'パスワードが違います' });
+  // 2段階認証が有効な場合はセッションを即発行せず、仮トークン＋コード入力へ進む
+  if (db.settings.totpEnabled && db.settings.totpSecret) {
+    return send(res, 200, { ok: true, totpRequired: true, pendingToken: createPendingToken() });
+  }
   send(res, 200, { ok: true, token: createSession('admin', 'admin') });
+});
+/* 2段階認証のコード確認：仮トークン＋6桁コードが正しければ通常の管理セッションを発行 */
+route('POST', '/api/admin/login/totp', async (req, res) => {
+  const b = await readBody(req);
+  const s = getPendingSession(b.pendingToken);
+  if (!s) return send(res, 401, { ok: false, error: '認証の有効期限が切れました。もう一度ログインしてください' });
+  if (!verifyTotp(db.settings.totpSecret, b.code)) {
+    s.attempts = (s.attempts || 0) + 1;
+    if (s.attempts >= 5) db.sessions = db.sessions.filter((x) => x !== s);
+    saveDB();
+    return send(res, 401, { ok: false, error: 'コードが違います' });
+  }
+  db.sessions = db.sessions.filter((x) => x !== s);
+  send(res, 200, { ok: true, token: createSession('admin', 'admin') });
+});
+/* 2段階認証の設定開始：秘密鍵を生成し、認証アプリ登録用に秘密鍵と otpauth URL を返す（この応答でのみ秘密鍵を返す） */
+route('POST', '/api/admin/totp/setup', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const secret = base32Encode(crypto.randomBytes(20));
+  db.settings.totpPendingSecret = secret; saveDB();
+  const issuer = 'トレカ買取';
+  const otpauthUrl = `otpauth://totp/${encodeURIComponent(issuer)}:${encodeURIComponent('店舗管理')}?secret=${secret}&issuer=${encodeURIComponent(issuer)}&digits=6&period=30`;
+  send(res, 200, { ok: true, secret, otpauthUrl });
+});
+/* 2段階認証の有効化：認証アプリに表示されたコードで確認できたら有効化する */
+route('POST', '/api/admin/totp/enable', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const b = await readBody(req);
+  const secret = db.settings.totpPendingSecret;
+  if (!secret) return send(res, 400, { ok: false, error: '先に2段階認証の設定を開始してください' });
+  if (!verifyTotp(secret, b.code)) return send(res, 401, { ok: false, error: 'コードが違います。認証アプリに表示されているコードを確認してください' });
+  db.settings.totpSecret = secret;
+  db.settings.totpEnabled = true;
+  db.settings.totpPendingSecret = null;
+  saveDB();
+  send(res, 200, { ok: true });
+});
+/* 2段階認証の無効化：管理ログイン＋現在のパスワード＋コードの確認が必須 */
+route('POST', '/api/admin/totp/disable', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const b = await readBody(req);
+  if (!verifyPassword(b.currentPassword || '', db.settings.adminPassHash)) return send(res, 401, { ok: false, error: '現在のパスワードが違います' });
+  if (!verifyTotp(db.settings.totpSecret, b.code)) return send(res, 401, { ok: false, error: 'コードが違います' });
+  db.settings.totpEnabled = false;
+  db.settings.totpSecret = null;
+  db.settings.totpPendingSecret = null;
+  saveDB();
+  send(res, 200, { ok: true });
 });
 /* パスワード変更：管理ログイン＋現在のパスワード再確認が必須 */
 route('POST', '/api/admin/change-password', async (req, res) => {
@@ -286,6 +403,10 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   if (!verifyPassword(b.currentPassword || '', db.settings.adminPassHash)) return send(res, 401, { ok: false, error: '現在のパスワードが違います' });
   const wipe = b.wipeData === true;
   db.settings.adminPassHash = null;
+  // 2段階認証も無効化し秘密鍵を消去する（買い手が一から設定できるように）
+  db.settings.totpEnabled = false;
+  db.settings.totpSecret = null;
+  db.settings.totpPendingSecret = null;
   db.settings.shopName = 'カードショップ';
   db.settings.address = ''; db.settings.hours = ''; db.settings.permitNumber = ''; db.settings.shippingAddress = '';
   if (wipe) {
@@ -295,7 +416,7 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
     db.sessions = [];
     for (const f of fs.readdirSync(UPLOAD_DIR)) { try { fs.unlinkSync(path.join(UPLOAD_DIR, f)); } catch {} }
   } else {
-    db.sessions = db.sessions.filter((s) => s.kind !== 'admin');
+    db.sessions = db.sessions.filter((s) => s.kind !== 'admin' && s.kind !== 'admin-pending');
   }
   saveNow();
   send(res, 200, { ok: true, wiped: wipe });
@@ -313,6 +434,7 @@ route('GET', '/api/admin/overview', async (req, res) => {
       .map((a) => ({ ...a, memberRank: a.memberId ? rankFor(a.memberId).tier.name : null })),
     members: db.members.map((m) => ({ id: m.id, name: m.name, email: m.email, phone: m.phone, rank: rankFor(m.id) })),
     settings: { shopName: db.settings.shopName, address: db.settings.address, hours: db.settings.hours, permitNumber: db.settings.permitNumber, shippingAddress: db.settings.shippingAddress },
+    totpEnabled: !!db.settings.totpEnabled,
     rankTiers: db.rankTiers, badges: BADGES, statuses: STATUSES,
   });
 });
