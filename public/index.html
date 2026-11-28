@@ -53,6 +53,7 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
     <button data-view="list">買取リスト</button>
     <button data-view="cart">カート <span id="cartCount"></span></button>
     <button data-view="lookup">申込状況の確認</button>
+    <button data-view="contact">お問い合わせ</button>
     <button data-view="mypage" id="mypageBtn">マイページ</button>
     <button data-view="auth" id="authBtn">会員登録／ログイン</button>
   </nav>
@@ -66,6 +67,7 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
     <button data-t="aSecPayments">振込待ち一覧</button>
     <button data-t="aSecReturns">返送一覧</button>
     <button data-t="aSecMembers">お客様一覧</button>
+    <button data-t="aSecInquiries">お問い合わせ <span id="aInqBadge"></span></button>
     <button data-t="aSecSettings">ランク・店舗情報</button>
     <button data-t="aSecSecurity">セキュリティ</button>
     <button id="adminBack">お客様画面に戻る</button>
@@ -127,6 +129,29 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
     <div id="lkResult"></div>
   </section>
 
+  <!-- お問い合わせ（回答もサイト内で完結。メールは使わない） -->
+  <section id="view-contact" class="hidden">
+    <h2>お問い合わせ</h2>
+    <p class="mut">店舗へのご質問はこちらからお送りください。回答はメールではなく、このサイト内で行います。送信後に表示される<b>受付番号</b>と電話番号で、返信の確認と追加の返信ができます（会員の方はマイページからも確認できます）。</p>
+    <div class="card">
+      <label>お名前 *</label><input id="qName">
+      <label>メールアドレス</label><input id="qEmail">
+      <label>電話番号 *</label><input id="qPhone">
+      <label>件名（任意）</label><input id="qSubject">
+      <label>お問い合わせ内容 *</label><textarea id="qBody" rows="5"></textarea>
+      <button class="btn primary" id="qSend" style="width:100%">送信する</button>
+      <div id="qResult"></div>
+    </div>
+    <h3>返信の確認・追加の返信</h3>
+    <div id="myInqList"></div>
+    <div class="card">
+      <label>受付番号（例：TO-000001）</label><input id="qNumber">
+      <label>電話番号</label><input id="qPhone2">
+      <button class="btn" id="qLookupBtn">お問い合わせを開く</button>
+    </div>
+    <div id="qThread"></div>
+  </section>
+
   <!-- 会員 -->
   <section id="view-auth" class="hidden">
     <h2>会員登録</h2>
@@ -149,6 +174,8 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
     <h3>登録情報の編集</h3>
     <div class="card" id="myProfile"></div>
     <div id="myApps"></div>
+    <h3>お問い合わせ履歴</h3>
+    <div id="myInq"></div>
     <p><button class="btn" id="logoutBtn">ログアウト</button></p>
   </section>
 
@@ -307,6 +334,12 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
       <div id="aSecMembers">
       <h3>お客様（会員）一覧</h3><div id="aMembers"></div>
       </div>
+      <div id="aSecInquiries">
+      <h3>お問い合わせ</h3>
+      <p class="mut">お客様からのお問い合わせがここに届きます。回答もこの画面から行い、お客様はサイト内（受付番号＋電話番号、またはマイページ）で確認できます。メールは使いません。</p>
+      <div id="aInquiries"></div>
+      <div id="aInqThread"></div>
+      </div>
       <div id="aSecSettings">
       <h3>会員ランク条件</h3><div id="aRanks"></div><button class="btn" id="aSaveRanks">ランク条件を保存</button>
       <h3>店舗情報</h3>
@@ -334,7 +367,7 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
     </div>
   </section>
 </main>
-<footer><span id="footShop"></span> ｜ トレカ買取申込サイト ｜ <a href="#" onclick="show('terms');return false;">利用規約</a> ｜ <a href="#" onclick="show('privacy');return false;">プライバシーポリシー</a></footer>
+<footer><span id="footShop"></span> ｜ トレカ買取申込サイト ｜ <a href="#" onclick="show('contact');return false;">お問い合わせ</a> ｜ <a href="#" onclick="show('terms');return false;">利用規約</a> ｜ <a href="#" onclick="show('privacy');return false;">プライバシーポリシー</a></footer>
 
 <!-- カード画像トリミング編集（管理画面からのみ使用。枠は買取リスト表示と同じ16:9） -->
 <div id="cropWrap" class="cropWrap hidden">
@@ -381,7 +414,7 @@ function show(view){
   $('#adminHeader').classList.toggle('hidden',!isAdmin);
   if(view==='terms'||view==='privacy')renderLegal();
   if(isAdmin)window.scrollTo(0,0);
-  if(view==='cart')renderCart(); if(view==='mypage')loadMypage(); if(view==='admin')initAdmin();
+  if(view==='cart')renderCart(); if(view==='mypage')loadMypage(); if(view==='admin')initAdmin(); if(view==='contact')initContact();
 }
 const fmtDate=s=>s?new Date(s).toLocaleString('ja-JP'):'';
 document.querySelectorAll('#custNav button').forEach(b=>b.onclick=()=>show(b.dataset.view));
@@ -525,6 +558,125 @@ window.acceptWithSign=async id=>{
 };
 $('#lkBtn').onclick=async()=>{try{const r=await api('/api/lookup',{method:'POST',body:JSON.stringify({number:$('#lkNumber').value.trim(),phone:$('#lkPhone').value.trim()})});$('#lkResult').innerHTML=appHtml(r.application,false);}catch(e){$('#lkResult').innerHTML=`<div class="err">${e.message}</div>`;}};
 
+/* お問い合わせ（メールは使わず、回答もサイト内で完結する） */
+function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+let qCtx=null; /* 開いているスレッドの文脈：{mode:'guest',number,phone} または {mode:'member',id} */
+function inqThreadHtml(t,admin){
+  return `<div class="card"><b>${esc(t.number)}</b>${t.subject?` ｜ 件名：${esc(t.subject)}`:''} ｜ 状態：${esc(t.status)}${admin?`<br><span class="mut">${esc(t.name)} ｜ 電話：${esc(t.phone)}${t.email?` ｜ メール：${esc(t.email)}`:''}${t.memberId?' ｜ 会員のお問い合わせ':''} ｜ 受付：${fmtDate(t.createdAt)}</span>`:''}
+  <div style="margin-top:10px">${t.messages.map(m=>`<div style="margin:8px 0;padding:10px;border-radius:10px;${m.from==='admin'?'background:#eef4ff;border:1px solid #c9d8f2':'background:#f4f1ea;border:1px solid var(--line)'}">
+    <div class="mut">${m.from==='admin'?(admin?'店舗（あなた）':'店舗からの返信'):(admin?'お客様':'あなた')} ｜ ${fmtDate(m.at)}</div><div style="white-space:pre-wrap">${esc(m.body)}</div></div>`).join('')}</div>
+  ${admin?`<label>返信を書く</label><textarea id="aInqReplyBody" rows="3"></textarea>
+  <div class="row"><button class="btn primary" onclick="sendAdminInqReply('${t.id}')">返信を送信</button>
+  <select id="aInqStatus" style="width:auto">${['未対応','対応中','完了'].map(s=>`<option ${s===t.status?'selected':''}>${s}</option>`).join('')}</select>
+  <button class="btn" onclick="setAdminInqStatus('${t.id}')">ステータス変更</button></div>
+  <div id="aInqMsg"></div>`
+  :`<label>返信を書く</label><textarea id="qReplyBody" rows="3"></textarea>
+  <button class="btn primary" onclick="sendInqReply()">返信を送信</button>
+  <div id="qReplyMsg"></div>`}</div>`;
+}
+function renderInqThread(t){$('#qThread').innerHTML=inqThreadHtml(t,false);}
+window.sendInqReply=async()=>{
+  const body=$('#qReplyBody').value.trim();
+  if(!body){$('#qReplyMsg').innerHTML='<div class="err">返信内容を入力してください</div>';return;}
+  try{
+    let r;
+    if(qCtx&&qCtx.mode==='member') r=await api(`/api/member/inquiries/${qCtx.id}/reply`,{method:'POST',headers:mHead(),body:JSON.stringify({body})});
+    else if(qCtx&&qCtx.mode==='guest') r=await api('/api/inquiries/lookup/reply',{method:'POST',body:JSON.stringify({number:qCtx.number,phone:qCtx.phone,body})});
+    else return;
+    renderInqThread(r.inquiry); loadMyInqList();
+    msg('返信を送信しました',1);
+  }catch(e){$('#qReplyMsg').innerHTML=`<div class="err">${e.message}</div>`;}
+};
+async function initContact(){
+  // ログイン中の会員は名前・メール・電話を自動入力する
+  if(memberToken){
+    try{
+      if(!myMember){const r=await api('/api/member/me',{headers:mHead()});myMember=r.member;}
+      if(myMember){
+        if(!$('#qName').value)$('#qName').value=myMember.name||'';
+        if(!$('#qEmail').value)$('#qEmail').value=myMember.email||'';
+        if(!$('#qPhone').value)$('#qPhone').value=myMember.phone||'';
+      }
+    }catch{ /* トークン失効時はゲストとして扱う */ }
+  }
+  loadMyInqList();
+}
+/* 会員用：自分のお問い合わせ一覧（お問い合わせページとマイページの両方に同じものを出す） */
+async function loadMyInqList(){
+  const targets=[$('#myInqList'),$('#myInq')].filter(el=>el);
+  if(!memberToken){targets.forEach(el=>el.innerHTML='');return;}
+  try{
+    const r=await api('/api/member/inquiries',{headers:mHead()});
+    const html=r.inquiries.length? r.inquiries.map(t=>`<div class="card" style="cursor:pointer" onclick="openMyInquiry('${t.id}')"><b>${esc(t.number)}</b>${t.subject?` ｜ ${esc(t.subject)}`:''} ｜ ${esc(t.status)}${t.hasNewReply?' <span class="badge stop">新着返信あり</span>':''}<br><span class="mut">${esc(t.lastMessage||'')} ｜ 更新：${fmtDate(t.updatedAt)}</span></div>`).join('') : '<p class="mut">お問い合わせはまだありません。</p>';
+    targets.forEach(el=>el.innerHTML=html);
+  }catch{targets.forEach(el=>el.innerHTML='');}
+}
+window.openMyInquiry=async id=>{
+  try{
+    const r=await api(`/api/member/inquiries/${id}`,{headers:mHead()});
+    qCtx={mode:'member',id};
+    show('contact');
+    renderInqThread(r.inquiry);
+    loadMyInqList();
+    $('#qThread').scrollIntoView({behavior:'smooth'});
+  }catch(e){msg(e.message);}
+};
+$('#qSend').onclick=async()=>{
+  try{
+    const opts={method:'POST',body:JSON.stringify({name:$('#qName').value,email:$('#qEmail').value,phone:$('#qPhone').value,subject:$('#qSubject').value,body:$('#qBody').value})};
+    if(memberToken)opts.headers=mHead();
+    const r=await api('/api/inquiries',opts);
+    $('#qResult').innerHTML=`<div class="ok">お問い合わせを受け付けました。受付番号：<b>${r.number}</b><br>店舗からの返信は、このページで受付番号と電話番号を入力してご確認ください${memberToken?'（マイページのお問い合わせ履歴からも確認できます）':''}。</div>`;
+    $('#qBody').value=''; $('#qSubject').value='';
+    // 送信したスレッドをそのまま開いておく
+    qCtx=(memberToken&&r.inquiry.memberId)?{mode:'member',id:r.inquiry.id}:{mode:'guest',number:r.number,phone:$('#qPhone').value.trim()};
+    renderInqThread(r.inquiry); loadMyInqList();
+  }catch(e){$('#qResult').innerHTML=`<div class="err">${e.message}</div>`;}
+};
+$('#qLookupBtn').onclick=async()=>{
+  const number=$('#qNumber').value.trim(), phone=$('#qPhone2').value.trim();
+  try{
+    const r=await api('/api/inquiries/lookup',{method:'POST',body:JSON.stringify({number,phone})});
+    qCtx={mode:'guest',number,phone};
+    renderInqThread(r.inquiry);
+  }catch(e){$('#qThread').innerHTML=`<div class="err">${e.message}</div>`;}
+};
+/* 管理側：お問い合わせ一覧とスレッド */
+async function loadAdminInquiries(){
+  if(!adminToken)return;
+  try{
+    const r=await api('/api/admin/inquiries',{headers:aHead()});
+    $('#aInqBadge').textContent=r.unreadCount?`(${r.unreadCount})`:'';
+    $('#aInquiries').innerHTML=r.inquiries.length? r.inquiries.map(t=>`<div class="card" style="cursor:pointer" onclick="openAdminInquiry('${t.id}')"><b>${esc(t.number)}</b> ｜ ${esc(t.name)}${t.subject?` ｜ 件名：${esc(t.subject)}`:''} ｜ ${t.status==='未対応'?'<span class="badge stop">未対応</span>':esc(t.status)}${t.hasNewMessage?' <span class="badge stop">新着あり</span>':''}<br><span class="mut">${esc(t.lastMessage||'')} ｜ 更新：${fmtDate(t.updatedAt)} ｜ 電話：${esc(t.phone)}${t.memberId?' ｜ 会員':''}</span></div>`).join('') : '<p class="mut">お問い合わせはまだありません。</p>';
+  }catch{ /* 管理ログイン切れ時は loadAdmin 側の処理に任せる */ }
+}
+window.openAdminInquiry=async id=>{
+  try{
+    const r=await api(`/api/admin/inquiries/${id}`,{headers:aHead()});
+    $('#aInqThread').innerHTML=inqThreadHtml(r.inquiry,true);
+    loadAdminInquiries();
+    $('#aInqThread').scrollIntoView({behavior:'smooth'});
+  }catch(e){msg(e.message);}
+};
+window.sendAdminInqReply=async id=>{
+  const body=$('#aInqReplyBody').value.trim();
+  if(!body){$('#aInqMsg').innerHTML='<div class="err">返信内容を入力してください</div>';return;}
+  try{
+    const r=await api(`/api/admin/inquiries/${id}/reply`,{method:'POST',headers:aHead(),body:JSON.stringify({body})});
+    $('#aInqThread').innerHTML=inqThreadHtml(r.inquiry,true);
+    loadAdminInquiries();
+    msg('返信を送信しました',1);
+  }catch(e){$('#aInqMsg').innerHTML=`<div class="err">${e.message}</div>`;}
+};
+window.setAdminInqStatus=async id=>{
+  try{
+    const r=await api(`/api/admin/inquiries/${id}/status`,{method:'POST',headers:aHead(),body:JSON.stringify({status:$('#aInqStatus').value})});
+    $('#aInqThread').innerHTML=inqThreadHtml(r.inquiry,true);
+    loadAdminInquiries();
+    msg('ステータスを変更しました',1);
+  }catch(e){msg(e.message);}
+};
+
 /* 会員 */
 $('#regBtn').onclick=async()=>{if(!$('#rAgree').checked){msg('利用規約とプライバシーポリシーへの同意が必要です');return;} try{const r=await api('/api/member/register',{method:'POST',body:JSON.stringify({name:$('#rName').value,email:$('#rEmail').value,phone:$('#rPhone').value,address:$('#rAddress').value,bank:$('#rBank').value,password:$('#rPass').value,agreed:true})});memberToken=r.token;localStorage.setItem('memberToken',memberToken);myMember=r.member;msg('会員登録しました',1);show('mypage');}catch(e){msg(e.message);}};
 $('#loginBtn').onclick=async()=>{try{const r=await api('/api/member/login',{method:'POST',body:JSON.stringify({email:$('#lEmail').value,password:$('#lPass').value})});
@@ -540,6 +692,7 @@ async function loadMypage(){
     $('#myInfo').innerHTML=`<div class="card"><b>${r.member.name}</b> さん ｜ 現在のランク：<b>${rk.tier.name}</b>（買取 +${rk.tier.bonusPercent}%）<br>
     <span class="mut">支払い完了 ${rk.count} 件 ／ 累計 ${yen(rk.amount)}${rk.nextTier?` ｜ 次のランク「${rk.nextTier.name}」まで：あと ${Math.max(0,rk.nextTier.minCount-rk.count)} 件・${yen(Math.max(0,rk.nextTier.minAmount-rk.amount))}`:' ｜ 最高ランクです'}</span></div>`;
     renderMemberProfile(r.member);
+    loadMyInqList();
     $('#myApps').innerHTML='<h3>申込履歴（全件）</h3>'+(r.applications.length?r.applications.map(a=>appHtml(a,true)).join(''):'<p class="mut">まだ申込がありません。</p>');
     initSigPads();
   }catch(e){memberToken='';localStorage.removeItem('memberToken');show('auth');}
@@ -581,6 +734,7 @@ async function loadAdmin(){
   renderAdminPayments();
   renderAdminReturns();
   renderAdminMembers();
+  loadAdminInquiries();
   $('#aRanks').innerHTML=adminData.rankTiers.map((t,i)=>`<div class="row"><input value="${t.name}" id="rk-n-${i}" style="width:110px"><span>件数</span><input type="number" value="${t.minCount}" id="rk-c-${i}" style="width:80px"><span>累計¥</span><input type="number" value="${t.minAmount}" id="rk-a-${i}" style="width:110px"><span>+％</span><input type="number" value="${t.bonusPercent}" id="rk-b-${i}" style="width:70px"><input value="${t.perks||''}" id="rk-p-${i}" placeholder="特典" style="flex:1"></div>`).join('');
   const s=adminData.settings; $('#sName').value=s.shopName;$('#sAddr').value=s.address;$('#sHours').value=s.hours;$('#sPermit').value=s.permitNumber;$('#sShip').value=s.shippingAddress;
 }
