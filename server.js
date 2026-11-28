@@ -2,6 +2,7 @@
 /* トレカ買取申込サイト (standalone) — Node 標準ライブラリのみで動作する。
    2段階認証（メールコード方式）は廃止済み。ログインはパスワードのみ。 */
 const http = require('http');
+const https = require('https');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -73,6 +74,13 @@ function loadDB() {
       if (!Array.isArray(t.messages)) t.messages = [];
       if (t.adminUnread === undefined) t.adminUnread = t.status === '未対応';
       if (t.customerUnread === undefined) t.customerUnread = false;
+    }
+    if (!Array.isArray(db.cards)) db.cards = [];
+    for (const c of db.cards) {
+      // PSA10価格（psaStorePrice/psaMailPrice）は後から追加した項目。旧データには無いので
+      // 「未設定＝PSA10受付なし(null)」で補完する。既存の storePrice/mailPrice は素体価格として使う
+      if (c.psaStorePrice === undefined) { c.psaStorePrice = null; migrated = true; }
+      if (c.psaMailPrice === undefined) { c.psaMailPrice = null; migrated = true; }
     }
     if (!Array.isArray(db.applications)) db.applications = [];
     for (const a of db.applications) {
@@ -218,11 +226,54 @@ function readBody(req) {
   });
 }
 const yen = (n) => Number(n) || 0;
+/* PSA10価格の解釈：未指定・null・空欄は「PSA10受付なし(null)」。数値が来たらその金額にする */
+const psaPriceOrNull = (v) => (v === undefined || v === null || v === '') ? null : yen(v);
 /* アップロード済み画像URLだけを許可（それ以外は空文字） */
 const imageUrlOrEmpty = (v) => (typeof v === 'string' && v.startsWith('/uploads/')) ? v : '';
 function deleteUploadFile(url) {
   if (!url || typeof url !== 'string' || !url.startsWith('/uploads/')) return;
   try { fs.unlinkSync(path.join(UPLOAD_DIR, path.basename(url))); } catch {}
+}
+/* 画像URLから画像を取得して uploads に保存し、そのURL（/uploads/...）を返す。
+   安全策：http/httpsのみ、タイムアウト10秒、リダイレクトは3回まで、
+   Content-Type が JPEG/PNG/WebP のものだけ、サイズは10MBまで。失敗時は理由つきで throw する */
+function fetchImageToUploads(rawUrl, prefix, redirects = 0) {
+  return new Promise((resolve, reject) => {
+    let url;
+    try { url = new URL(String(rawUrl || '').trim()); } catch { return reject(new Error('画像URLの形式が不正です')); }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return reject(new Error('画像URLは http/https のみ対応しています'));
+    const lib = url.protocol === 'https:' ? https : http;
+    const req = lib.get(url, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; buyback-site/1.0)' }, timeout: 10000 }, (resp) => {
+      if ([301, 302, 303, 307, 308].includes(resp.statusCode)) {
+        resp.resume();
+        if (redirects >= 3) return reject(new Error('画像URLのリダイレクトが多すぎます'));
+        if (!resp.headers.location) return reject(new Error('画像を取得できませんでした'));
+        try { return resolve(fetchImageToUploads(new URL(resp.headers.location, url).toString(), prefix, redirects + 1)); }
+        catch { return reject(new Error('画像URLのリダイレクト先が不正です')); }
+      }
+      if (resp.statusCode !== 200) { resp.resume(); return reject(new Error(`画像を取得できませんでした（HTTP ${resp.statusCode}）`)); }
+      const ct = String(resp.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+      const ext = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }[ct];
+      if (!ext) { resp.resume(); return reject(new Error('画像ではないURLです（JPEG/PNG/WebPのみ対応）')); }
+      const chunks = []; let size = 0; let settled = false;
+      resp.on('data', (c) => {
+        if (settled) return;
+        size += c.length;
+        if (size > 10 * 1024 * 1024) { settled = true; req.destroy(); reject(new Error('画像サイズが大きすぎます（10MBまで）')); return; }
+        chunks.push(c);
+      });
+      resp.on('end', () => {
+        if (settled) return;
+        settled = true;
+        const fname = `${prefix}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}.${ext}`;
+        try { fs.writeFileSync(path.join(UPLOAD_DIR, fname), Buffer.concat(chunks)); } catch { return reject(new Error('画像の保存に失敗しました')); }
+        resolve('/uploads/' + fname);
+      });
+      resp.on('error', () => { if (!settled) { settled = true; reject(new Error('画像の取得に失敗しました')); } });
+    });
+    req.on('timeout', () => { req.destroy(); reject(new Error('画像の取得がタイムアウトしました（10秒）')); });
+    req.on('error', () => reject(new Error('画像の取得に失敗しました')));
+  });
 }
 
 function validateApplicationItems(method, items) {
@@ -233,6 +284,11 @@ function validateApplicationItems(method, items) {
     if (!card.active) return `「${card.name}」は現在受付を停止しています`;
     const qty = parseInt(it.qty, 10);
     if (!qty || qty < 1) return `「${card.name}」の枚数が不正です`;
+    // 区分（素体/PSA10）：PSA10価格が未設定のカードへのPSA10区分の申込は拒否する（改ざん対策）
+    if (it.kind === 'psa10') {
+      const psaPrice = method === 'store' ? card.psaStorePrice : card.psaMailPrice;
+      if (psaPrice == null) return `「${card.name}」はPSA10の買取を受け付けていません`;
+    }
     if (method === 'mail' && card.badge === '店頭買取限定') return `「${card.name}」は店頭買取限定のため郵送では申込できません`;
     if (method === 'store' && card.badge === '郵送買取限定') return `「${card.name}」は郵送買取限定のため店頭では申込できません`;
     if (card.limitQuantity > 0) {
@@ -251,9 +307,13 @@ function buildApplication(body, memberId) {
   if (!cust.name || !cust.phone) return { error: 'お名前と電話番号は必須です' };
   const items = body.items.map((it) => {
     const card = db.cards.find((c) => c.id === it.cardId);
-    const unitPrice = method === 'store' ? card.storePrice : card.mailPrice;
+    // 区分ごとに価格を取り分ける：素体は storePrice/mailPrice、PSA10は psaStorePrice/psaMailPrice
+    const kind = it.kind === 'psa10' ? 'psa10' : 'raw';
+    const unitPrice = kind === 'psa10'
+      ? (method === 'store' ? card.psaStorePrice : card.psaMailPrice)
+      : (method === 'store' ? card.storePrice : card.mailPrice);
     return {
-      cardId: card.id, name: card.name, category: card.category || '', qty: parseInt(it.qty, 10),
+      cardId: card.id, name: card.name, category: card.category || '', qty: parseInt(it.qty, 10), kind,
       unitListPrice: yen(unitPrice), badge: card.badge || '', bonusPercent: yen(card.bonusPercent),
       image: card.image || '',
     };
@@ -650,9 +710,15 @@ route('POST', '/api/admin/cards', async (req, res) => {
   if (!b.name) return send(res, 400, { ok: false, error: 'カード名が必要です' });
   const card = {
     id: uid(), name: b.name, category: b.category || '', storePrice: yen(b.storePrice), mailPrice: yen(b.mailPrice),
+    psaStorePrice: psaPriceOrNull(b.psaStorePrice), psaMailPrice: psaPriceOrNull(b.psaMailPrice),
     bonusPercent: yen(b.bonusPercent), badge: BADGES.includes(b.badge) ? b.badge : '', limitQuantity: Math.max(0, parseInt(b.limitQuantity, 10) || 0),
     active: b.active !== false, image: imageUrlOrEmpty(b.image),
   };
+  // 画像URLが指定された場合は、その画像を取得してカード画像として設定する（ファイルアップロードより優先）
+  if (b.imageUrl) {
+    try { card.image = await fetchImageToUploads(b.imageUrl, 'card-' + card.id); }
+    catch (e) { return send(res, 400, { ok: false, error: '画像URLから読み込めませんでした：' + e.message }); }
+  }
   db.cards.push(card); saveDB();
   send(res, 200, { ok: true, card: publicCard(card) });
 });
@@ -675,6 +741,7 @@ route('POST', '/api/admin/cards/bulk', async (req, res) => {
   if (b.cards.length > BULK_MAX) return send(res, 400, { ok: false, error: `一括登録は1回につき${BULK_MAX}件までです（${b.cards.length}件が送られました）` });
   const created = [];
   const skipped = [];
+  const pendingImages = []; // 画像URL付きの行：カード登録後に画像取得を試みる
   const knownNames = new Set(db.cards.map((c) => String(c.name).trim()));
   b.cards.forEach((raw, i) => {
     const row = Number.isInteger(raw && raw.row) ? raw.row : i + 1;
@@ -690,11 +757,17 @@ route('POST', '/api/admin/cards/bulk', async (req, res) => {
     if (bonus.error) { skipped.push({ row, reason: 'アップ率が数値ではありません' }); return; }
     const limit = parseBulkNumber(item.limitQuantity);
     if (limit.error) { skipped.push({ row, reason: '買取上限枚数が数値ではありません' }); return; }
+    // 8・9列目（任意）：PSA10店頭価格・PSA10郵送価格。空欄は「PSA10受付なし(null)」
+    const psaStore = parseBulkNumber(item.psaStorePrice);
+    if (psaStore.error) { skipped.push({ row, reason: 'PSA10店頭価格が数値ではありません' }); return; }
+    const psaMail = parseBulkNumber(item.psaMailPrice);
+    if (psaMail.error) { skipped.push({ row, reason: 'PSA10郵送価格が数値ではありません' }); return; }
     const badge = String(item.badge || '').trim();
     if (badge && !BADGES.includes(badge)) { skipped.push({ row, reason: `バッジ「${badge}」が不正です` }); return; }
     const card = {
       id: uid(), name, category: String(item.category || '').trim(),
       storePrice: store.value || 0, mailPrice: mail.value || 0,
+      psaStorePrice: psaStore.value, psaMailPrice: psaMail.value,
       bonusPercent: bonus.value || 0, badge,
       limitQuantity: limit.value ? Math.floor(limit.value) : 0,
       active: item.active !== false, image: '',
@@ -702,9 +775,18 @@ route('POST', '/api/admin/cards/bulk', async (req, res) => {
     db.cards.push(card);
     knownNames.add(name);
     created.push(card);
+    // 10列目（任意）：画像URL。取得はカード登録後に行い、失敗してもカード自体は登録する
+    const imageUrl = String(item.imageUrl || '').trim();
+    if (imageUrl) pendingImages.push({ card, row, url: imageUrl });
   });
+  // 画像URLの取得：失敗した行は画像なしで登録し、警告として行番号と理由を報告する（全体は止めない）
+  const warnings = [];
+  for (const p of pendingImages) {
+    try { p.card.image = await fetchImageToUploads(p.url, 'card-' + p.card.id); }
+    catch (e) { warnings.push({ row: p.row, reason: '画像取得失敗：' + e.message + '（カードは画像なしで登録しました）' }); }
+  }
   if (created.length) saveDB();
-  send(res, 200, { ok: true, created: created.length, skipped, cards: created.map(publicCard) });
+  send(res, 200, { ok: true, created: created.length, skipped, warnings, cards: created.map(publicCard) });
 });
 route('PUT', '/api/admin/cards/:id', async (req, res, p) => {
   if (!needAdmin(req, res)) return;
@@ -715,11 +797,21 @@ route('PUT', '/api/admin/cards/:id', async (req, res, p) => {
   if (b.category !== undefined) card.category = b.category;
   if (b.storePrice !== undefined) card.storePrice = yen(b.storePrice);
   if (b.mailPrice !== undefined) card.mailPrice = yen(b.mailPrice);
+  if (b.psaStorePrice !== undefined) card.psaStorePrice = psaPriceOrNull(b.psaStorePrice);
+  if (b.psaMailPrice !== undefined) card.psaMailPrice = psaPriceOrNull(b.psaMailPrice);
   if (b.bonusPercent !== undefined) card.bonusPercent = yen(b.bonusPercent);
   if (b.badge !== undefined) card.badge = BADGES.includes(b.badge) ? b.badge : '';
   if (b.limitQuantity !== undefined) card.limitQuantity = Math.max(0, parseInt(b.limitQuantity, 10) || 0);
   if (b.active !== undefined) card.active = !!b.active;
   if (b.image !== undefined) { const v = imageUrlOrEmpty(b.image); if (card.image && card.image !== v) deleteUploadFile(card.image); card.image = v; }
+  // 画像URLが指定された場合は、その画像を取得して現在の画像と差し替える（ファイルアップロードより優先）
+  if (b.imageUrl) {
+    try {
+      const v = await fetchImageToUploads(b.imageUrl, 'card-' + card.id);
+      if (card.image && card.image !== v) deleteUploadFile(card.image);
+      card.image = v;
+    } catch (e) { return send(res, 400, { ok: false, error: '画像URLから読み込めませんでした：' + e.message }); }
+  }
   saveDB();
   send(res, 200, { ok: true, card: publicCard(card) });
 });
@@ -858,7 +950,7 @@ route('PUT', '/api/admin/rank-tiers', async (req, res) => {
 });
 
 /* ---- 静的配信・アップロード ---- */
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' };
 const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://localhost');
