@@ -71,6 +71,16 @@ function loadDB() {
       if (!Array.isArray(a.paymentPhotos)) a.paymentPhotos = [];
       if (a.paidAt === undefined) a.paidAt = null;
       if (a.paymentAmountMemo === undefined) a.paymentAmountMemo = null;
+      if (a.paidAmount === undefined) a.paidAmount = null;
+      if (!Array.isArray(a.assessmentItems)) a.assessmentItems = [];
+      // 明細ごとの返送ステータス（null=買取対象 / 返送待ち / 返送済み）を補完する。
+      // 旧データで辞退・返送済みの申込は、全明細が返送対象だったものとして扱う
+      for (const x of a.assessmentItems) {
+        if (x.returnStatus === undefined) {
+          x.returnStatus = a.status === '返送済み' ? '返送済み' : (a.status === '辞退（返送）' ? '返送待ち' : null);
+          migrated = true;
+        }
+      }
     }
     if (migrated) saveDB();
   }
@@ -121,9 +131,21 @@ function appliedCount(cardId) {
   let n = 0;
   for (const a of db.applications) {
     if (INACTIVE.includes(a.status)) continue;
-    for (const it of a.items) if (it.cardId === cardId) n += it.qty;
+    // 返送対象になった明細（1枚単位）は買取しないため、上限枠から差し引く（枠に戻す）
+    const returnedByItem = {};
+    for (const x of a.assessmentItems || []) {
+      if (x.returnStatus) returnedByItem[x.itemIndex] = (returnedByItem[x.itemIndex] || 0) + 1;
+    }
+    (a.items || []).forEach((it, idx) => {
+      if (it.cardId === cardId) n += Math.max(0, it.qty - (returnedByItem[idx] || 0));
+    });
   }
   return n;
+}
+/* お支払い額：査定明細のうち返送対象でないものの査定額合計（振込金額の元になる額） */
+function payableAmount(app) {
+  if (!app.assessmentItems || !app.assessmentItems.length) return app.totalAmount || 0;
+  return app.assessmentItems.reduce((s, x) => s + (x.returnStatus ? 0 : (x.price || 0)), 0);
 }
 function publicCard(c) {
   const applied = appliedCount(c.id);
@@ -134,7 +156,8 @@ function publicCard(c) {
 function memberStats(memberId) {
   let count = 0, amount = 0;
   for (const a of db.applications) {
-    if (a.memberId === memberId && a.status === '支払い完了') { count++; amount += a.totalAmount || 0; }
+    // 累計買取金額は実際に支払った額（返送分を除く）で数える
+    if (a.memberId === memberId && a.status === '支払い完了') { count++; amount += a.paidAmount != null ? a.paidAmount : (a.totalAmount || 0); }
   }
   return { count, amount };
 }
@@ -168,11 +191,18 @@ function send(res, code, obj) {
 }
 function readBody(req) {
   return new Promise((resolve, reject) => {
-    let size = 0; const chunks = [];
-    req.on('data', (c) => { size += c.length; if (size > 12 * 1024 * 1024) { reject(new Error('too large')); req.destroy(); } else chunks.push(c); });
+    let size = 0; const chunks = []; let tooLarge = false;
+    // 上限超過時はソケットを切断せず、受信を捨てながら最後まで読み、413 で理由を返す
+    // （切断するとクライアント側は「通信エラー」で失敗し、原因が伝わらないため）
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > 20 * 1024 * 1024) { tooLarge = true; chunks.length = 0; }
+      else if (!tooLarge) chunks.push(c);
+    });
     req.on('end', () => {
+      if (tooLarge) return reject(Object.assign(new Error('送信データが大きすぎます。写真の枚数を減らして再度お試しください'), { status: 413 }));
       if (!chunks.length) return resolve({});
-      try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch { reject(new Error('bad json')); }
+      try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch { reject(new Error('リクエスト形式が不正です')); }
     });
     req.on('error', reject);
   });
@@ -227,14 +257,14 @@ function buildApplication(body, memberId) {
   // 1枚ごとに査定できるよう、数量分に展開した査定行を用意
   const assessmentItems = [];
   items.forEach((it, idx) => {
-    for (let u = 0; u < it.qty; u++) assessmentItems.push({ itemIndex: idx, unitIndex: u, name: it.name, grade: '', price: null, note: '', photos: [] });
+    for (let u = 0; u < it.qty; u++) assessmentItems.push({ itemIndex: idx, unitIndex: u, name: it.name, grade: '', price: null, note: '', photos: [], returnStatus: null });
   });
   const app = {
     id: uid(), number, method, memberId: memberId || null,
     customer: { name: cust.name, phone: cust.phone, email: cust.email || '', address: cust.address || '', bank: cust.bank || '', note: cust.note || '' },
     items, assessmentItems, status: '受付済み', totalAmount: null, createdAt: new Date().toISOString(),
     signature: null, acceptedAt: null,
-    paymentPhotos: [], paidAt: null, paymentAmountMemo: null,
+    paymentPhotos: [], paidAt: null, paymentAmountMemo: null, paidAmount: null,
   };
   db.applications.push(app);
   saveDB();
@@ -312,7 +342,7 @@ route('GET', '/api/member/me', async (req, res) => {
   // 申込履歴は終了したものも含め全件を時系列（新しい順）で返す。件数制限・自動削除はしない
   // 振込写真は管理側の記録用なのでお客様側には含めない（状態と完了日時のみ返す）
   const apps = db.applications.filter((a) => a.memberId === m.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-    .map((a) => { const c = { ...a }; delete c.paymentPhotos; return c; });
+    .map((a) => { const c = { ...a, payableAmount: payableAmount(a) }; delete c.paymentPhotos; return c; });
   send(res, 200, { ok: true, member: memberPublic(m), rank: rankFor(m.id), applications: apps });
 });
 route('POST', '/api/applications', async (req, res) => {
@@ -345,7 +375,7 @@ route('POST', '/api/lookup', async (req, res) => {
   const app = db.applications.find((a) => a.number === b.number && a.customer.phone === b.phone);
   if (!app) return send(res, 404, { ok: false, error: '申込が見つかりません' });
   // 状況確認にはサイン画像・振込写真を含めない（サインは本人のマイページと管理画面でのみ、振込写真は管理画面でのみ表示）
-  const pub = { ...app };
+  const pub = { ...app, payableAmount: payableAmount(app) };
   delete pub.signature;
   delete pub.paymentPhotos;
   send(res, 200, { ok: true, application: pub });
@@ -370,9 +400,11 @@ route('POST', '/api/member/applications/:id/respond', async (req, res, p) => {
     app.status = '成立・振込待ち';
   } else {
     app.status = '辞退（返送）';
+    // 辞退した申込は全明細を「返送待ち」にし、管理側の返送一覧で返送作業を追えるようにする
+    for (const x of app.assessmentItems || []) if (!x.returnStatus) x.returnStatus = '返送待ち';
   }
   saveDB();
-  send(res, 200, { ok: true, application: app });
+  send(res, 200, { ok: true, application: { ...app, payableAmount: payableAmount(app) } });
 });
 
 /* ---- 店舗管理 API ---- */
@@ -448,7 +480,7 @@ route('GET', '/api/admin/overview', async (req, res) => {
     ok: true,
     cards: db.cards.map(publicCard),
     applications: [...db.applications].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-      .map((a) => ({ ...a, memberRank: a.memberId ? rankFor(a.memberId).tier.name : null })),
+      .map((a) => ({ ...a, payableAmount: payableAmount(a), memberRank: a.memberId ? rankFor(a.memberId).tier.name : null })),
     members: db.members.map((m) => {
       const st = memberStats(m.id);
       return {
@@ -541,15 +573,39 @@ route('POST', '/api/admin/applications/:id/complete-payment', async (req, res, p
   const app = db.applications.find((a) => a.id === p.id);
   if (!app) return send(res, 404, { ok: false, error: '申込が見つかりません' });
   if (!['成立・振込待ち', '振込手続き中', '承諾済み'].includes(app.status)) return send(res, 400, { ok: false, error: '振込待ちの申込のみ振込完了にできます' });
+  // 全明細が返送対象の申込は支払い対象が無いので振込完了できない（返送手続きを進めること）
+  const retCount = (app.assessmentItems || []).filter((x) => x.returnStatus).length;
+  if (app.assessmentItems.length && retCount === app.assessmentItems.length) return send(res, 400, { ok: false, error: '全てのカードが返送対象のため、振込完了はできません' });
   const b = await readBody(req);
   const photos = Array.isArray(b.photos) ? b.photos.map(imageUrlOrEmpty).filter(Boolean).slice(0, 6) : [];
   if (!photos.length) return send(res, 400, { ok: false, error: '振込完了には振込明細などの写真が必須です' });
   app.paymentPhotos = photos;
   app.paidAt = new Date().toISOString();
   if (b.amount !== undefined && b.amount !== '' && b.amount !== null) app.paymentAmountMemo = yen(b.amount);
+  // 実際に支払った額を記録する（金額メモがあればそれ、無ければ返送分を除いたお支払い額）
+  app.paidAmount = app.paymentAmountMemo != null ? app.paymentAmountMemo : payableAmount(app);
   app.status = '支払い完了';
   saveDB();
-  send(res, 200, { ok: true, application: app });
+  send(res, 200, { ok: true, application: { ...app, payableAmount: payableAmount(app) } });
+});
+/* 一部返送：明細（1枚）ごとに「返送対象にする（返送待ち）／返送済みにする／買取に戻す」を切り替える。
+   返送対象になった明細は買取上限の枠に戻り、お支払い額（payableAmount）からも外れる */
+route('POST', '/api/admin/applications/:id/return-item', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const app = db.applications.find((a) => a.id === p.id);
+  if (!app) return send(res, 404, { ok: false, error: '申込が見つかりません' });
+  if (app.status === 'キャンセル') return send(res, 400, { ok: false, error: 'キャンセル済みの申込は変更できません' });
+  const b = await readBody(req);
+  const idx = parseInt(b.index, 10);
+  if (!Number.isInteger(idx) || !app.assessmentItems[idx]) return send(res, 400, { ok: false, error: '明細が見つかりません' });
+  const st = b.returnStatus;
+  if (st !== null && st !== '返送待ち' && st !== '返送済み') return send(res, 400, { ok: false, error: '不正な返送ステータスです' });
+  app.assessmentItems[idx].returnStatus = st;
+  // 辞退（全返送）の申込は、全明細が返送済みになったら申込ステータスも「返送済み」に進める（戻した場合は辞退へ戻す）
+  if (app.status === '辞退（返送）' && app.assessmentItems.length && app.assessmentItems.every((x) => x.returnStatus === '返送済み')) app.status = '返送済み';
+  else if (app.status === '返送済み' && app.assessmentItems.some((x) => x.returnStatus !== '返送済み')) app.status = '辞退（返送）';
+  saveDB();
+  send(res, 200, { ok: true, application: { ...app, payableAmount: payableAmount(app) } });
 });
 route('POST', '/api/admin/applications/:id/photo', async (req, res, p) => {
   if (!needAdmin(req, res)) return;
@@ -627,7 +683,7 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     fs.createReadStream(path.join(PUBLIC_DIR, 'index.html')).pipe(res);
   } catch (e) {
-    send(res, 500, { ok: false, error: String(e && e.message || e) });
+    try { send(res, (e && e.status) || 500, { ok: false, error: String(e && e.message || e) }); } catch {}
   }
 });
 server.listen(PORT, () => console.log(`buyback site listening on ${PORT}, data: ${DATA_DIR}`));
