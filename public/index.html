@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>トレカ買取</title>
+<style>
+:root{--bg:#f6f4ef;--card:#fff;--ink:#222;--mut:#777;--acc:#c8102e;--acc2:#1a7f4b;--line:#e3ded2}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,"Hiragino Sans",sans-serif;background:var(--bg);color:var(--ink)}
+header{background:#222;color:#fff;padding:14px 16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+header h1{font-size:20px;margin:0;cursor:pointer}
+nav{display:flex;gap:8px;flex-wrap:wrap}
+nav button,.btn{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px;font-size:15px;cursor:pointer;min-height:44px}
+.btn.primary{background:var(--acc);color:#fff;border-color:var(--acc)}
+.btn.green{background:var(--acc2);color:#fff;border-color:var(--acc2)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+main{max-width:960px;margin:0 auto;padding:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
+.badge{display:inline-block;background:#ffe9a8;border:1px solid #d9a400;color:#6b5200;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:700;margin:2px 2px 6px 0}
+.badge.stop{background:#f6d5d5;border-color:#c66;color:#7a1010}
+.price{font-size:20px;font-weight:800}
+.mut{color:var(--mut);font-size:13px}
+input,select,textarea{width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;font-size:15px;margin:4px 0 10px;background:#fff}
+label{font-size:13px;font-weight:700}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.seg{display:flex;gap:8px}.seg button{flex:1;padding:12px;border-radius:10px;border:1px solid var(--line);background:#fff;font-size:16px;cursor:pointer}
+.seg button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+table{width:100%;border-collapse:collapse}th,td{border-bottom:1px solid var(--line);padding:8px;text-align:left;font-size:14px;vertical-align:top}
+.err{background:#fdecec;border:1px solid #e5a3a3;padding:10px;border-radius:8px;margin:10px 0}
+.ok{background:#e7f6ec;border:1px solid #9fd3ae;padding:10px;border-radius:8px;margin:10px 0}
+img.photo{width:84px;height:84px;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
+.hidden{display:none}
+h2{margin:18px 0 8px}h3{margin:14px 0 6px}
+footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-size:13px}
+</style>
+</head>
+<body>
+<header>
+  <h1 id="shopTitle">トレカ買取</h1>
+  <nav id="custNav">
+    <button data-view="list">買取リスト</button>
+    <button data-view="cart">カート <span id="cartCount"></span></button>
+    <button data-view="lookup">申込状況の確認</button>
+    <button data-view="mypage" id="mypageBtn">マイページ</button>
+    <button data-view="auth" id="authBtn">会員登録／ログイン</button>
+  </nav>
+</header>
+<main>
+  <div id="msg"></div>
+
+  <!-- 買取リスト -->
+  <section id="view-list">
+    <h2>買取リスト</h2>
+    <div class="row">
+      <div style="flex:2;min-width:180px"><input id="q" placeholder="カード名で検索"></div>
+      <div style="flex:1;min-width:140px"><select id="catSel"><option value="">すべてのカテゴリ</option></select></div>
+    </div>
+    <label>買取方法</label>
+    <div class="seg" id="methodSeg">
+      <button data-m="store" class="on">店頭買取</button>
+      <button data-m="mail">郵送買取</button>
+    </div>
+    <p class="mut">表示価格は選択中の買取方法の価格です。限定バッジのあるカードは、その方法でのみ申し込めます。</p>
+    <div class="grid" id="cardGrid"></div>
+    <h3>店舗情報</h3>
+    <div class="card" id="shopInfo"></div>
+  </section>
+
+  <!-- カート・申込 -->
+  <section id="view-cart" class="hidden">
+    <h2>カート・買取申込</h2>
+    <div id="cartArea"></div>
+    <h3>リストにないカード（自由記入）</h3>
+    <div class="row"><div style="flex:2"><input id="freeName" placeholder="カード名"></div><div style="flex:1"><input id="freeQty" type="number" min="1" value="1"></div><button class="btn" id="freeAdd">追加</button></div>
+    <div id="freeList"></div>
+    <h3>お客様情報</h3>
+    <label>お名前 *</label><input id="cName">
+    <label>電話番号 *</label><input id="cPhone">
+    <label>メールアドレス</label><input id="cEmail">
+    <label>住所（郵送買取の場合）</label><input id="cAddress">
+    <label>振込先（銀行・支店・口座番号・名義）</label><input id="cBank">
+    <label>備考</label><textarea id="cNote" rows="2"></textarea>
+    <button class="btn primary" id="submitApp" style="width:100%">この内容で申し込む</button>
+    <div id="appResult"></div>
+  </section>
+
+  <!-- 状況確認 -->
+  <section id="view-lookup" class="hidden">
+    <h2>申込状況の確認</h2>
+    <label>受付番号（例：KB-000001）</label><input id="lkNumber">
+    <label>電話番号</label><input id="lkPhone">
+    <button class="btn primary" id="lkBtn">確認する</button>
+    <div id="lkResult"></div>
+  </section>
+
+  <!-- 会員 -->
+  <section id="view-auth" class="hidden">
+    <h2>会員登録</h2>
+    <label>お名前</label><input id="rName">
+    <label>メールアドレス</label><input id="rEmail">
+    <label>電話番号</label><input id="rPhone">
+    <label>パスワード（4文字以上）</label><input id="rPass" type="password">
+    <button class="btn primary" id="regBtn">登録する</button>
+    <h2>ログイン</h2>
+    <label>メールアドレス</label><input id="lEmail">
+    <label>パスワード</label><input id="lPass" type="password">
+    <button class="btn" id="loginBtn">ログイン</button>
+  </section>
+  <section id="view-mypage" class="hidden">
+    <h2>マイページ</h2>
+    <div id="myInfo"></div>
+    <div id="myApps"></div>
+    <button class="btn" id="logoutBtn">ログアウト</button>
+  </section>
+
+  <!-- 店舗管理（#shop-admin のときだけ表示。お客様画面に導線なし） -->
+  <section id="view-admin" class="hidden">
+    <h2>店舗管理</h2>
+    <div id="adminAuth"></div>
+    <div id="adminBody" class="hidden">
+      <h3>買取リスト：カード登録</h3>
+      <div class="card">
+        <label>カード名</label><input id="aName">
+        <label>カテゴリ</label><input id="aCat" placeholder="例：ポケモン">
+        <div class="row"><div style="flex:1"><label>店頭買取価格（円）</label><input id="aStore" type="number" min="0"></div><div style="flex:1"><label>郵送買取価格（円）</label><input id="aMail" type="number" min="0"></div></div>
+        <div class="row"><div style="flex:1"><label>買取アップ率（%）</label><input id="aBonus" type="number" min="0" value="0"></div><div style="flex:1"><label>買取上限枚数（0=無制限）</label><input id="aLimit" type="number" min="0" value="0"></div></div>
+        <label>バッジ</label><select id="aBadge"><option value="">なし</option></select>
+        <button class="btn primary" id="aAddCard">カードを登録</button>
+      </div>
+      <h3>登録済みカード</h3><div id="aCards"></div>
+      <h3>申込一覧</h3><div id="aApps"></div>
+      <h3>会員ランク条件</h3><div id="aRanks"></div><button class="btn" id="aSaveRanks">ランク条件を保存</button>
+      <h3>店舗情報</h3>
+      <label>店名</label><input id="sName"><label>所在地</label><input id="sAddr"><label>営業時間</label><input id="sHours"><label>古物商許可番号</label><input id="sPermit"><label>宅配送付先</label><input id="sShip">
+      <button class="btn" id="aSaveSettings">店舗情報を保存</button>
+      <p><button class="btn" id="adminLogout">管理ログアウト</button></p>
+    </div>
+  </section>
+</main>
+<footer><span id="footShop"></span> ｜ トレカ買取申込サイト</footer>
+<script>
+const $=s=>document.querySelector(s);
+let pub=null, method='store', cart={}, freeItems=[];
+let memberToken=localStorage.getItem('memberToken')||'';
+let adminToken=sessionStorage.getItem('adminToken')||'';
+const yen=n=>'¥'+Number(n||0).toLocaleString('ja-JP');
+function msg(t,ok){$('#msg').innerHTML=t?`<div class="${ok?'ok':'err'}">${t}</div>`:'';}
+async function api(path,opts={}){const r=await fetch(path,{headers:{'Content-Type':'application/json',...(opts.headers||{})},...opts});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||('HTTP '+r.status));return j;}
+const mHead=()=>({Authorization:'Bearer '+memberToken});
+const aHead=()=>({Authorization:'Bearer '+adminToken});
+
+function show(view){
+  document.querySelectorAll('main>section').forEach(s=>s.classList.add('hidden'));
+  $('#view-'+view).classList.remove('hidden'); msg('');
+  if(view==='cart')renderCart(); if(view==='mypage')loadMypage(); if(view==='admin')initAdmin();
+}
+document.querySelectorAll('#custNav button').forEach(b=>b.onclick=()=>show(b.dataset.view));
+$('#shopTitle').onclick=()=>show('list');
+
+async function loadPublic(){
+  pub=await api('/api/public');
+  $('#shopTitle').textContent=pub.shop.name+' トレカ買取';
+  $('#footShop').textContent=pub.shop.name;
+  $('#shopInfo').innerHTML=`所在地：${pub.shop.address||'未設定'}<br>営業時間：${pub.shop.hours||'未設定'}<br>古物商許可番号：${pub.shop.permitNumber||'未設定'}<br>宅配送付先：${pub.shop.shippingAddress||'未設定'}`;
+  const cs=$('#catSel'); cs.innerHTML='<option value="">すべてのカテゴリ</option>'+pub.categories.map(c=>`<option>${c}</option>`).join('');
+  const ab=$('#aBadge'); ab.innerHTML='<option value="">なし</option>'+pub.badges.map(b=>`<option>${b}</option>`).join('');
+  renderCards();
+}
+function priceOf(c){return method==='store'?c.storePrice:c.mailPrice;}
+function renderCards(){
+  const q=($('#q').value||'').toLowerCase(), cat=$('#catSel').value;
+  const grid=$('#cardGrid'); grid.innerHTML='';
+  pub.cards.filter(c=>(!q||c.name.toLowerCase().includes(q))&&(!cat||c.category===cat)).forEach(c=>{
+    const blocked=(method==='mail'&&c.badge==='店頭買取限定')||(method==='store'&&c.badge==='郵送買取限定');
+    const d=document.createElement('div'); d.className='card';
+    d.innerHTML=`${c.badge?`<span class="badge">${c.badge}</span>`:''}${c.soldOut?'<span class="badge stop">受付終了（買取上限に到達）</span>':''}
+      <div><b>${c.name}</b> <span class="mut">${c.category||''}</span></div>
+      <div class="price">${yen(priceOf(c))}</div>
+      <div class="mut">店頭 ${yen(c.storePrice)} ／ 郵送 ${yen(c.mailPrice)}${c.bonusPercent?` ／ 買取アップ率 +${c.bonusPercent}%`:''}</div>
+      ${c.remainingCount!=null?`<div class="mut">残り受付 ${c.remainingCount} 枚</div>`:''}
+      <div class="row"><input type="number" min="1" value="1" style="width:80px" id="qty-${c.id}">
+      <button class="btn primary" ${blocked||c.soldOut?'disabled':''}>カートに入れる</button></div>
+      ${blocked?'<div class="mut">この買取方法では申込できません</div>':''}`;
+    d.querySelector('button').onclick=()=>{const qv=Math.max(1,parseInt($('#qty-'+c.id).value)||1); cart[c.id]=(cart[c.id]||0)+qv; updateCartCount(); msg('カートに入れました',1);};
+    grid.appendChild(d);
+  });
+  if(!grid.children.length) grid.innerHTML='<p class="mut">該当するカードがありません。</p>';
+}
+$('#q').oninput=renderCards; $('#catSel').onchange=renderCards;
+document.querySelectorAll('#methodSeg button').forEach(b=>b.onclick=()=>{method=b.dataset.m;document.querySelectorAll('#methodSeg button').forEach(x=>x.classList.toggle('on',x===b));renderCards();renderCart();});
+function updateCartCount(){const n=Object.values(cart).reduce((a,b)=>a+b,0);$('#cartCount').textContent=n?`(${n})`:'';}
+
+function cartEntries(){return Object.entries(cart).map(([id,qty])=>({card:pub.cards.find(c=>c.id===id),qty})).filter(e=>e.card);}
+function renderCart(){
+  const es=cartEntries(); let total=0;
+  $('#cartArea').innerHTML=es.length? '<table><tr><th>カード</th><th>単価（'+(method==='store'?'店頭':'郵送')+'）</th><th>枚数</th><th>小計目安</th><th></th></tr>'+
+    es.map(e=>{const p=priceOf(e.card); total+=p*e.qty; return `<tr><td>${e.card.name}${e.card.badge?` <span class="badge">${e.card.badge}</span>`:''}</td><td>${yen(p)}</td><td><input type="number" min="1" value="${e.qty}" style="width:70px" onchange="chQty('${e.card.id}',this.value)"></td><td>${yen(p*e.qty)}</td><td><button class="btn" onclick="delItem('${e.card.id}')">削除</button></td></tr>`;}).join('')+
+    `</table><p><b>合計目安：${yen(total)}</b>（査定で変動します）</p>` : '<p class="mut">カートは空です。買取リストからカードを選んでください。</p>';
+  $('#freeList').innerHTML=freeItems.map((f,i)=>`<div class="row">${f.name} × ${f.qty} <button class="btn" onclick="freeItems.splice(${i},1);renderCart()">削除</button></div>`).join('');
+}
+window.chQty=(id,v)=>{cart[id]=Math.max(1,parseInt(v)||1);updateCartCount();renderCart();};
+window.delItem=id=>{delete cart[id];updateCartCount();renderCart();};
+$('#freeAdd').onclick=()=>{const n=$('#freeName').value.trim(); if(!n)return; freeItems.push({name:n,qty:Math.max(1,parseInt($('#freeQty').value)||1)}); $('#freeName').value=''; renderCart();};
+$('#submitApp').onclick=async()=>{
+  try{
+    const body={method,items:cartEntries().map(e=>({cardId:e.card.id,qty:e.qty})),freeItems,customer:{name:$('#cName').value,phone:$('#cPhone').value,email:$('#cEmail').value,address:$('#cAddress').value,bank:$('#cBank').value,note:$('#cNote').value}};
+    const opts={method:'POST',body:JSON.stringify(body)}; if(memberToken)opts.headers=mHead();
+    const r=await api('/api/applications',opts);
+    $('#appResult').innerHTML=`<div class="ok">申込を受け付けました。受付番号：<b>${r.number}</b>（電話番号と合わせて状況確認ができます）</div>`;
+    cart={}; freeItems=[]; updateCartCount(); renderCart(); loadPublic();
+  }catch(e){$('#appResult').innerHTML=`<div class="err">${e.message}</div>`;}
+};
+function assessmentHtml(a){
+  if(!a.assessmentItems||!a.assessmentItems.some(x=>x.price!=null))return '';
+  return '<table><tr><th>カード</th><th>状態</th><th>査定額</th><th>備考</th><th>写真</th></tr>'+
+    a.assessmentItems.map(x=>`<tr><td>${x.name}</td><td>${x.grade||'-'}</td><td>${x.price!=null?yen(x.price):'-'}</td><td>${x.note||''}</td><td>${(x.photos||[]).map(p=>`<img class="photo" src="${p}">`).join('')}</td></tr>`).join('')+'</table>'+
+    (a.totalAmount!=null?`<p><b>査定合計：${yen(a.totalAmount)}</b></p>`:'');
+}
+function appHtml(a,respond){
+  return `<div class="card"><b>${a.number}</b> ｜ ${a.method==='store'?'店頭買取':'郵送買取'} ｜ 状態：${a.status}<br>
+  ${a.items.map(i=>`${i.name} × ${i.qty}`).join('、')}${assessmentHtml(a)}
+  ${respond&&a.status==='査定額提示済み'?`<div class="row"><button class="btn green" onclick="respondApp('${a.id}','accept')">査定額を承諾する</button><button class="btn" onclick="respondApp('${a.id}','decline')">辞退する（返送）</button></div>`:''}</div>`;
+}
+$('#lkBtn').onclick=async()=>{try{const r=await api('/api/lookup',{method:'POST',body:JSON.stringify({number:$('#lkNumber').value.trim(),phone:$('#lkPhone').value.trim()})});$('#lkResult').innerHTML=appHtml(r.application,false);}catch(e){$('#lkResult').innerHTML=`<div class="err">${e.message}</div>`;}};
+
+/* 会員 */
+$('#regBtn').onclick=async()=>{try{const r=await api('/api/member/register',{method:'POST',body:JSON.stringify({name:$('#rName').value,email:$('#rEmail').value,phone:$('#rPhone').value,password:$('#rPass').value})});memberToken=r.token;localStorage.setItem('memberToken',memberToken);msg('会員登録しました',1);show('mypage');}catch(e){msg(e.message);}};
+$('#loginBtn').onclick=async()=>{try{const r=await api('/api/member/login',{method:'POST',body:JSON.stringify({email:$('#lEmail').value,password:$('#lPass').value})});memberToken=r.token;localStorage.setItem('memberToken',memberToken);msg('ログインしました',1);show('mypage');}catch(e){msg(e.message);}};
+$('#logoutBtn').onclick=()=>{memberToken='';localStorage.removeItem('memberToken');show('list');};
+window.respondApp=async(id,action)=>{try{await api(`/api/member/applications/${id}/respond`,{method:'POST',headers:mHead(),body:JSON.stringify({action})});loadMypage();}catch(e){msg(e.message);}};
+async function loadMypage(){
+  if(!memberToken){show('auth');return;}
+  try{
+    const r=await api('/api/member/me',{headers:mHead()});
+    const rk=r.rank;
+    $('#myInfo').innerHTML=`<div class="card"><b>${r.member.name}</b> さん ｜ 現在のランク：<b>${rk.tier.name}</b>（買取 +${rk.tier.bonusPercent}%）<br>
+    <span class="mut">支払い完了 ${rk.count} 件 ／ 累計 ${yen(rk.amount)}${rk.nextTier?` ｜ 次のランク「${rk.nextTier.name}」まで：あと ${Math.max(0,rk.nextTier.minCount-rk.count)} 件・${yen(Math.max(0,rk.nextTier.minAmount-rk.amount))}`:' ｜ 最高ランクです'}</span></div>`;
+    $('#myApps').innerHTML='<h3>申込履歴</h3>'+(r.applications.length?r.applications.map(a=>appHtml(a,true)).join(''):'<p class="mut">まだ申込がありません。</p>');
+  }catch(e){memberToken='';localStorage.removeItem('memberToken');show('auth');}
+}
+
+/* 店舗管理：#shop-admin のときだけ */
+async function initAdmin(){
+  const st=await api('/api/admin/state');
+  if(adminToken){try{await loadAdmin();return;}catch{adminToken='';sessionStorage.removeItem('adminToken');}}
+  $('#adminBody').classList.add('hidden');
+  $('#adminAuth').innerHTML= st.passwordSet
+    ? `<label>店舗パスワード</label><input id="apPass" type="password"><button class="btn primary" id="apLogin">管理ログイン</button>`
+    : `<p>初回設定：店舗管理パスワードを設定してください（4文字以上）。</p><label>パスワード</label><input id="apPass" type="password"><button class="btn primary" id="apSetup">設定してログイン</button>`;
+  const go=async(path)=>{try{const r=await api(path,{method:'POST',body:JSON.stringify({password:$('#apPass').value})});adminToken=r.token;sessionStorage.setItem('adminToken',adminToken);loadAdmin();}catch(e){msg(e.message);}};
+  if($('#apLogin'))$('#apLogin').onclick=()=>go('/api/admin/login');
+  if($('#apSetup'))$('#apSetup').onclick=()=>go('/api/admin/setup');
+}
+let adminData=null;
+async function loadAdmin(){
+  adminData=await api('/api/admin/overview',{headers:aHead()});
+  $('#adminAuth').innerHTML=''; $('#adminBody').classList.remove('hidden');
+  $('#aCards').innerHTML='<table><tr><th>カード</th><th>店頭</th><th>郵送</th><th>アップ率</th><th>バッジ</th><th>上限</th><th>申込済</th><th>状態</th></tr>'+
+    adminData.cards.map(c=>`<tr><td>${c.name}<br><span class="mut">${c.category||''}</span></td><td>${yen(c.storePrice)}</td><td>${yen(c.mailPrice)}</td><td>+${c.bonusPercent}%</td><td>${c.badge||''}</td><td>${c.limitQuantity||'無制限'}</td><td>${c.appliedCount}枚${c.soldOut?'（受付終了）':''}</td><td>${c.active?'公開中':'停止'}</td></tr>`).join('')+'</table>';
+  $('#aApps').innerHTML=adminData.applications.length? adminData.applications.map(a=>`
+    <div class="card"><b>${a.number}</b> ｜ ${a.method==='store'?'店頭':'郵送'} ｜ ${a.customer.name}（${a.customer.phone}）${a.memberRank?` ｜ 会員ランク：${a.memberRank}`:''} ｜ 状態：${a.status}
+    <br>${a.items.map(i=>`${i.name} × ${i.qty}（掲載 ${yen(i.unitListPrice)}）`).join('、')}
+    <div class="row"><select id="st-${a.id}" style="width:auto">${adminData.statuses.map(s=>`<option ${s===a.status?'selected':''}>${s}</option>`).join('')}</select>
+    <button class="btn" onclick="setStatus('${a.id}')">ステータス変更</button>
+    <button class="btn" onclick="toggleAssess('${a.id}')">査定入力</button></div>
+    <div id="as-${a.id}" class="hidden">${assessForm(a)}</div></div>`).join('') : '<p class="mut">申込はまだありません。</p>';
+  $('#aRanks').innerHTML=adminData.rankTiers.map((t,i)=>`<div class="row"><input value="${t.name}" id="rk-n-${i}" style="width:110px"><span>件数</span><input type="number" value="${t.minCount}" id="rk-c-${i}" style="width:80px"><span>累計¥</span><input type="number" value="${t.minAmount}" id="rk-a-${i}" style="width:110px"><span>+％</span><input type="number" value="${t.bonusPercent}" id="rk-b-${i}" style="width:70px"><input value="${t.perks||''}" id="rk-p-${i}" placeholder="特典" style="flex:1"></div>`).join('');
+  const s=adminData.settings; $('#sName').value=s.shopName;$('#sAddr').value=s.address;$('#sHours').value=s.hours;$('#sPermit').value=s.permitNumber;$('#sShip').value=s.shippingAddress;
+}
+function assessForm(a){
+  return a.assessmentItems.map((x,i)=>`<div class="card"><b>${x.name}（${x.unitIndex+1}枚目）</b>
+    <div class="row">状態：${['A','B','C','D'].map(g=>`<button type="button" class="btn" id="gr-${a.id}-${i}-${g}" onclick="setGrade('${a.id}',${i},'${g}')">${g}</button>`).join('')}<span id="grv-${a.id}-${i}">${x.grade||'未選択'}</span></div>
+    <div class="row"><input type="number" placeholder="査定額（円）" id="pr-${a.id}-${i}" value="${x.price??''}" style="width:150px">
+    <button type="button" class="btn" onclick="fullPrice('${a.id}',${i})">満額</button>
+    <span class="mut">掲載価格：${yen(a.items[x.itemIndex].unitListPrice)}</span></div>
+    <input placeholder="備考" id="nt-${a.id}-${i}" value="${x.note||''}">
+    <div class="row"><input type="file" accept="image/jpeg,image/png" multiple id="ph-${a.id}-${i}" style="width:auto"><span class="mut">写真は最大6枚</span></div>
+    <div id="phv-${a.id}-${i}">${(x.photos||[]).map(p=>`<img class="photo" src="${p}">`).join('')}</div></div>`).join('')+
+    `<button class="btn primary" onclick="saveAssess('${a.id}')">査定を保存して提示する</button>`;
+}
+const grades={}, photoCache={};
+window.setGrade=(aid,i,g)=>{grades[aid+':'+i]=g;$('#grv-'+aid+'-'+i).textContent=g;};
+window.fullPrice=(aid,i)=>{const a=adminData.applications.find(x=>x.id===aid);$('#pr-'+aid+'-'+i).value=a.items[a.assessmentItems[i].itemIndex].unitListPrice;};
+window.toggleAssess=aid=>{$('#as-'+aid).classList.toggle('hidden');};
+window.setStatus=async aid=>{try{await api(`/api/admin/applications/${aid}/status`,{method:'POST',headers:aHead(),body:JSON.stringify({status:$('#st-'+aid).value})});msg('変更しました',1);loadAdmin();loadPublic();}catch(e){msg(e.message);}};
+window.saveAssess=async aid=>{
+  try{
+    const a=adminData.applications.find(x=>x.id===aid); const items=[];
+    for(let i=0;i<a.assessmentItems.length;i++){
+      let photos=(photoCache[aid+':'+i]||a.assessmentItems[i].photos||[]).slice();
+      const files=$('#ph-'+aid+'-'+i).files;
+      for(const f of files){ if(photos.length>=6)break; const data=await new Promise(r=>{const fr=new FileReader();fr.onload=()=>r(fr.result);fr.readAsDataURL(f);});
+        const up=await api(`/api/admin/applications/${aid}/photo`,{method:'POST',headers:aHead(),body:JSON.stringify({data})}); photos.push(up.url); }
+      items.push({grade:grades[aid+':'+i]||a.assessmentItems[i].grade||'',price:$('#pr-'+aid+'-'+i).value===''?null:Number($('#pr-'+aid+'-'+i).value),note:$('#nt-'+aid+'-'+i).value,photos});
+    }
+    await api(`/api/admin/applications/${aid}/assessment`,{method:'POST',headers:aHead(),body:JSON.stringify({items})});
+    msg('査定を提示しました',1); loadAdmin();
+  }catch(e){msg(e.message);}
+};
+$('#aAddCard').onclick=async()=>{try{await api('/api/admin/cards',{method:'POST',headers:aHead(),body:JSON.stringify({name:$('#aName').value,category:$('#aCat').value,storePrice:$('#aStore').value,mailPrice:$('#aMail').value,bonusPercent:$('#aBonus').value,limitQuantity:$('#aLimit').value,badge:$('#aBadge').value})});msg('カードを登録しました',1);loadAdmin();loadPublic();}catch(e){msg(e.message);}};
+$('#aSaveRanks').onclick=async()=>{const tiers=adminData.rankTiers.map((t,i)=>({id:t.id,name:$('#rk-n-'+i).value,minCount:$('#rk-c-'+i).value,minAmount:$('#rk-a-'+i).value,bonusPercent:$('#rk-b-'+i).value,perks:$('#rk-p-'+i).value}));try{await api('/api/admin/rank-tiers',{method:'PUT',headers:aHead(),body:JSON.stringify({tiers})});msg('保存しました',1);loadAdmin();loadPublic();}catch(e){msg(e.message);}};
+$('#aSaveSettings').onclick=async()=>{try{await api('/api/admin/settings',{method:'PUT',headers:aHead(),body:JSON.stringify({shopName:$('#sName').value,address:$('#sAddr').value,hours:$('#sHours').value,permitNumber:$('#sPermit').value,shippingAddress:$('#sShip').value})});msg('保存しました',1);loadPublic();}catch(e){msg(e.message);}};
+$('#adminLogout').onclick=()=>{adminToken='';sessionStorage.removeItem('adminToken');location.hash='';show('list');};
+
+loadPublic().then(()=>{ if(location.hash==='#shop-admin') show('admin'); else show('list'); });
+window.addEventListener('hashchange',()=>{ if(location.hash==='#shop-admin') show('admin'); });
+</script>
+</body>
+</html>
