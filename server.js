@@ -1,0 +1,403 @@
+'use strict';
+/* トレカ買取申込サイト (standalone) — Node 標準ライブラリのみ */
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+const PORT = process.env.PORT || 3000;
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
+const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
+fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+const DB_FILE = path.join(DATA_DIR, 'db.json');
+const PUBLIC_DIR = path.join(__dirname, 'public');
+
+const DEFAULT_RANK_TIERS = [
+  { id: 'regular', name: 'レギュラー', minCount: 0, minAmount: 0, bonusPercent: 0, perks: '通常買取' },
+  { id: 'bronze', name: 'ブロンズ', minCount: 3, minAmount: 30000, bonusPercent: 3, perks: '買取金額 +3%' },
+  { id: 'silver', name: 'シルバー', minCount: 10, minAmount: 150000, bonusPercent: 5, perks: '買取金額 +5%' },
+  { id: 'gold', name: 'ゴールド', minCount: 25, minAmount: 500000, bonusPercent: 10, perks: '買取金額 +10%' },
+];
+const BADGES = ['店頭買取限定', '郵送買取限定', '強化買取中', '期間限定', '新着'];
+const STATUSES = ['受付済み', '査定中', '査定額提示済み', '承諾済み', '支払い完了', '辞退（返送）', 'キャンセル', '返送済み'];
+const INACTIVE = ['辞退（返送）', 'キャンセル', '返送済み'];
+
+function defaultDB() {
+  return {
+    settings: {
+      shopName: 'カードショップ', address: '', hours: '', permitNumber: '', shippingAddress: '',
+      adminPassHash: null, appSeq: 0,
+    },
+    rankTiers: JSON.parse(JSON.stringify(DEFAULT_RANK_TIERS)),
+    cards: [], applications: [], members: [], sessions: [],
+  };
+}
+let db;
+function loadDB() {
+  try { db = JSON.parse(fs.readFileSync(DB_FILE, 'utf8')); }
+  catch { db = defaultDB(); saveDB(); }
+}
+let saveTimer = null;
+function saveDB() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    const tmp = DB_FILE + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(db, null, 1));
+    fs.renameSync(tmp, DB_FILE);
+  }, 30);
+}
+function saveNow() { fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 1)); }
+loadDB();
+
+const sha256 = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
+function hashPassword(pw) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  return salt + ':' + crypto.scryptSync(String(pw), salt, 64).toString('hex');
+}
+function verifyPassword(pw, stored) {
+  if (!stored) return false;
+  const [salt, h] = stored.split(':');
+  const calc = crypto.scryptSync(String(pw), salt, 64).toString('hex');
+  return crypto.timingSafeEqual(Buffer.from(h, 'hex'), Buffer.from(calc, 'hex'));
+}
+const newToken = () => crypto.randomBytes(32).toString('hex');
+const uid = () => crypto.randomBytes(8).toString('hex');
+
+function createSession(kind, ownerId) {
+  const token = newToken();
+  db.sessions.push({ tokenHash: sha256(token), kind, ownerId, createdAt: Date.now() });
+  saveDB();
+  return token;
+}
+function getSession(req, kind) {
+  const auth = req.headers.authorization || '';
+  const token = auth.startsWith('Bearer ') ? auth.slice(7) : null;
+  if (!token) return null;
+  const s = db.sessions.find((x) => x.tokenHash === sha256(token) && x.kind === kind);
+  return s || null;
+}
+
+/* ---- 在庫（買取上限）集計・ランク計算 ---- */
+function appliedCount(cardId) {
+  let n = 0;
+  for (const a of db.applications) {
+    if (INACTIVE.includes(a.status)) continue;
+    for (const it of a.items) if (it.cardId === cardId) n += it.qty;
+  }
+  return n;
+}
+function publicCard(c) {
+  const applied = appliedCount(c.id);
+  const limit = c.limitQuantity || 0;
+  const remaining = limit > 0 ? Math.max(0, limit - applied) : null;
+  return { ...c, appliedCount: applied, remainingCount: remaining, soldOut: remaining === 0 };
+}
+function memberStats(memberId) {
+  let count = 0, amount = 0;
+  for (const a of db.applications) {
+    if (a.memberId === memberId && a.status === '支払い完了') { count++; amount += a.totalAmount || 0; }
+  }
+  return { count, amount };
+}
+function rankFor(memberId) {
+  const st = memberStats(memberId);
+  const tiers = [...db.rankTiers].sort((a, b) => a.minCount - b.minCount || a.minAmount - b.minAmount);
+  let cur = tiers[0], next = null;
+  for (const t of tiers) {
+    if (st.count >= t.minCount && st.amount >= t.minAmount) cur = t; else { next = t; break; }
+  }
+  return { tier: cur, nextTier: next, ...st };
+}
+
+/* ---- HTTP helpers ---- */
+function send(res, code, obj) {
+  const body = JSON.stringify(obj);
+  res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' });
+  res.end(body);
+}
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let size = 0; const chunks = [];
+    req.on('data', (c) => { size += c.length; if (size > 12 * 1024 * 1024) { reject(new Error('too large')); req.destroy(); } else chunks.push(c); });
+    req.on('end', () => {
+      if (!chunks.length) return resolve({});
+      try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch { reject(new Error('bad json')); }
+    });
+    req.on('error', reject);
+  });
+}
+const yen = (n) => Number(n) || 0;
+
+function validateApplicationItems(method, items) {
+  if (!Array.isArray(items) || !items.length) return '申込カードがありません';
+  for (const it of items) {
+    const card = db.cards.find((c) => c.id === it.cardId);
+    if (!card) return 'リストにないカードが含まれています';
+    if (!card.active) return `「${card.name}」は現在受付を停止しています`;
+    const qty = parseInt(it.qty, 10);
+    if (!qty || qty < 1) return `「${card.name}」の枚数が不正です`;
+    if (method === 'mail' && card.badge === '店頭買取限定') return `「${card.name}」は店頭買取限定のため郵送では申込できません`;
+    if (method === 'store' && card.badge === '郵送買取限定') return `「${card.name}」は郵送買取限定のため店頭では申込できません`;
+    if (card.limitQuantity > 0) {
+      const remaining = card.limitQuantity - appliedCount(card.id);
+      if (qty > remaining) return `「${card.name}」は買取上限に達しています（残り受付 ${Math.max(0, remaining)} 枚）`;
+    }
+  }
+  return null;
+}
+
+function buildApplication(body, memberId) {
+  const method = body.method === 'store' ? 'store' : 'mail';
+  const err = validateApplicationItems(method, body.items || []);
+  if (err) return { error: err };
+  const cust = body.customer || {};
+  if (!cust.name || !cust.phone) return { error: 'お名前と電話番号は必須です' };
+  const items = body.items.map((it) => {
+    const card = db.cards.find((c) => c.id === it.cardId);
+    const unitPrice = method === 'store' ? card.storePrice : card.mailPrice;
+    return {
+      cardId: card.id, name: card.name, category: card.category || '', qty: parseInt(it.qty, 10),
+      unitListPrice: yen(unitPrice), badge: card.badge || '', bonusPercent: yen(card.bonusPercent),
+    };
+  });
+  for (const f of body.freeItems || []) {
+    if (f && f.name) items.push({ cardId: null, name: String(f.name), category: 'リスト外', qty: Math.max(1, parseInt(f.qty, 10) || 1), unitListPrice: 0, badge: '', bonusPercent: 0 });
+  }
+  if (!items.length) return { error: '申込カードがありません' };
+  db.settings.appSeq += 1;
+  const number = 'KB-' + String(db.settings.appSeq).padStart(6, '0');
+  // 1枚ごとに査定できるよう、数量分に展開した査定行を用意
+  const assessmentItems = [];
+  items.forEach((it, idx) => {
+    for (let u = 0; u < it.qty; u++) assessmentItems.push({ itemIndex: idx, unitIndex: u, name: it.name, grade: '', price: null, note: '', photos: [] });
+  });
+  const app = {
+    id: uid(), number, method, memberId: memberId || null,
+    customer: { name: cust.name, phone: cust.phone, email: cust.email || '', address: cust.address || '', bank: cust.bank || '', note: cust.note || '' },
+    items, assessmentItems, status: '受付済み', totalAmount: null, createdAt: new Date().toISOString(),
+  };
+  db.applications.push(app);
+  saveDB();
+  return { app };
+}
+
+const routes = [];
+function route(method, pattern, handler) {
+  const keys = [];
+  const re = new RegExp('^' + pattern.replace(/:[^/]+/g, (m) => { keys.push(m.slice(1)); return '([^/]+)'; }) + '$');
+  routes.push({ method, re, keys, handler });
+}
+
+/* ---- 公開・会員 API ---- */
+route('GET', '/api/public', async (req, res) => {
+  const s = db.settings;
+  send(res, 200, {
+    ok: true,
+    shop: { name: s.shopName, address: s.address, hours: s.hours, permitNumber: s.permitNumber, shippingAddress: s.shippingAddress },
+    cards: db.cards.filter((c) => c.active).map(publicCard),
+    categories: [...new Set(db.cards.map((c) => c.category).filter(Boolean))],
+    rankTiers: db.rankTiers, badges: BADGES,
+  });
+});
+route('POST', '/api/member/register', async (req, res) => {
+  const b = await readBody(req);
+  if (!b.name || !b.email || !b.phone || !b.password || String(b.password).length < 4) return send(res, 400, { ok: false, error: '名前・メール・電話・4文字以上のパスワードが必要です' });
+  if (db.members.some((m) => m.email === b.email)) return send(res, 400, { ok: false, error: 'そのメールアドレスは登録済みです' });
+  const m = { id: uid(), name: b.name, email: b.email, phone: b.phone, passHash: hashPassword(b.password), createdAt: new Date().toISOString() };
+  db.members.push(m); saveDB();
+  send(res, 200, { ok: true, token: createSession('member', m.id), member: { id: m.id, name: m.name, email: m.email, phone: m.phone } });
+});
+route('POST', '/api/member/login', async (req, res) => {
+  const b = await readBody(req);
+  const m = db.members.find((x) => x.email === b.email);
+  if (!m || !verifyPassword(b.password || '', m.passHash)) return send(res, 401, { ok: false, error: 'メールアドレスまたはパスワードが違います' });
+  send(res, 200, { ok: true, token: createSession('member', m.id), member: { id: m.id, name: m.name, email: m.email, phone: m.phone } });
+});
+route('GET', '/api/member/me', async (req, res) => {
+  const s = getSession(req, 'member');
+  if (!s) return send(res, 401, { ok: false, error: 'ログインが必要です' });
+  const m = db.members.find((x) => x.id === s.ownerId);
+  const apps = db.applications.filter((a) => a.memberId === m.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  send(res, 200, { ok: true, member: { id: m.id, name: m.name, email: m.email, phone: m.phone }, rank: rankFor(m.id), applications: apps });
+});
+route('POST', '/api/applications', async (req, res) => {
+  const b = await readBody(req);
+  const s = getSession(req, 'member');
+  const { app, error } = buildApplication(b, s ? s.ownerId : null);
+  if (error) return send(res, 400, { ok: false, error });
+  send(res, 200, { ok: true, number: app.number, application: app });
+});
+route('POST', '/api/lookup', async (req, res) => {
+  const b = await readBody(req);
+  const app = db.applications.find((a) => a.number === b.number && a.customer.phone === b.phone);
+  if (!app) return send(res, 404, { ok: false, error: '申込が見つかりません' });
+  send(res, 200, { ok: true, application: app });
+});
+route('POST', '/api/member/applications/:id/respond', async (req, res, p) => {
+  const s = getSession(req, 'member');
+  if (!s) return send(res, 401, { ok: false, error: 'ログインが必要です' });
+  const app = db.applications.find((a) => a.id === p.id && a.memberId === s.ownerId);
+  if (!app) return send(res, 404, { ok: false, error: '申込が見つかりません' });
+  if (app.status !== '査定額提示済み') return send(res, 400, { ok: false, error: '査定額の提示後にのみ応答できます' });
+  const b = await readBody(req);
+  app.status = b.action === 'accept' ? '承諾済み' : '辞退（返送）';
+  saveDB();
+  send(res, 200, { ok: true, application: app });
+});
+
+/* ---- 店舗管理 API ---- */
+route('GET', '/api/admin/state', async (req, res) => {
+  send(res, 200, { ok: true, passwordSet: !!db.settings.adminPassHash });
+});
+route('POST', '/api/admin/setup', async (req, res) => {
+  if (db.settings.adminPassHash) return send(res, 400, { ok: false, error: 'パスワードは設定済みです' });
+  const b = await readBody(req);
+  if (!b.password || String(b.password).length < 4) return send(res, 400, { ok: false, error: '4文字以上のパスワードを設定してください' });
+  db.settings.adminPassHash = hashPassword(b.password); saveDB();
+  send(res, 200, { ok: true, token: createSession('admin', 'admin') });
+});
+route('POST', '/api/admin/login', async (req, res) => {
+  const b = await readBody(req);
+  if (!verifyPassword(b.password || '', db.settings.adminPassHash)) return send(res, 401, { ok: false, error: 'パスワードが違います' });
+  send(res, 200, { ok: true, token: createSession('admin', 'admin') });
+});
+function needAdmin(req, res) {
+  if (!getSession(req, 'admin')) { send(res, 401, { ok: false, error: '管理ログインが必要です' }); return false; }
+  return true;
+}
+route('GET', '/api/admin/overview', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  send(res, 200, {
+    ok: true,
+    cards: db.cards.map(publicCard),
+    applications: [...db.applications].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map((a) => ({ ...a, memberRank: a.memberId ? rankFor(a.memberId).tier.name : null })),
+    members: db.members.map((m) => ({ id: m.id, name: m.name, email: m.email, phone: m.phone, rank: rankFor(m.id) })),
+    settings: { shopName: db.settings.shopName, address: db.settings.address, hours: db.settings.hours, permitNumber: db.settings.permitNumber, shippingAddress: db.settings.shippingAddress },
+    rankTiers: db.rankTiers, badges: BADGES, statuses: STATUSES,
+  });
+});
+route('POST', '/api/admin/cards', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const b = await readBody(req);
+  if (!b.name) return send(res, 400, { ok: false, error: 'カード名が必要です' });
+  const card = {
+    id: uid(), name: b.name, category: b.category || '', storePrice: yen(b.storePrice), mailPrice: yen(b.mailPrice),
+    bonusPercent: yen(b.bonusPercent), badge: BADGES.includes(b.badge) ? b.badge : '', limitQuantity: Math.max(0, parseInt(b.limitQuantity, 10) || 0),
+    active: b.active !== false,
+  };
+  db.cards.push(card); saveDB();
+  send(res, 200, { ok: true, card: publicCard(card) });
+});
+route('PUT', '/api/admin/cards/:id', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const card = db.cards.find((c) => c.id === p.id);
+  if (!card) return send(res, 404, { ok: false, error: 'カードが見つかりません' });
+  const b = await readBody(req);
+  if (b.name !== undefined) card.name = b.name;
+  if (b.category !== undefined) card.category = b.category;
+  if (b.storePrice !== undefined) card.storePrice = yen(b.storePrice);
+  if (b.mailPrice !== undefined) card.mailPrice = yen(b.mailPrice);
+  if (b.bonusPercent !== undefined) card.bonusPercent = yen(b.bonusPercent);
+  if (b.badge !== undefined) card.badge = BADGES.includes(b.badge) ? b.badge : '';
+  if (b.limitQuantity !== undefined) card.limitQuantity = Math.max(0, parseInt(b.limitQuantity, 10) || 0);
+  if (b.active !== undefined) card.active = !!b.active;
+  saveDB();
+  send(res, 200, { ok: true, card: publicCard(card) });
+});
+route('DELETE', '/api/admin/cards/:id', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  db.cards = db.cards.filter((c) => c.id !== p.id); saveDB();
+  send(res, 200, { ok: true });
+});
+route('POST', '/api/admin/applications/:id/status', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const app = db.applications.find((a) => a.id === p.id);
+  if (!app) return send(res, 404, { ok: false, error: '申込が見つかりません' });
+  const b = await readBody(req);
+  if (!STATUSES.includes(b.status)) return send(res, 400, { ok: false, error: '不正なステータスです' });
+  if (b.status === '査定額提示済み' && app.totalAmount == null) return send(res, 400, { ok: false, error: '先に査定を入力してください' });
+  app.status = b.status; saveDB();
+  send(res, 200, { ok: true, application: app });
+});
+route('POST', '/api/admin/applications/:id/photo', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const app = db.applications.find((a) => a.id === p.id);
+  if (!app) return send(res, 404, { ok: false, error: '申込が見つかりません' });
+  const b = await readBody(req);
+  const m = /^data:image\/(jpeg|png);base64,(.+)$/.exec(b.data || '');
+  if (!m) return send(res, 400, { ok: false, error: 'JPEG/PNG画像が必要です' });
+  const ext = m[1] === 'jpeg' ? 'jpg' : 'png';
+  const fname = `${app.id}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}.${ext}`;
+  fs.writeFileSync(path.join(UPLOAD_DIR, fname), Buffer.from(m[2], 'base64'));
+  send(res, 200, { ok: true, url: '/uploads/' + fname });
+});
+route('POST', '/api/admin/applications/:id/assessment', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const app = db.applications.find((a) => a.id === p.id);
+  if (!app) return send(res, 404, { ok: false, error: '申込が見つかりません' });
+  const b = await readBody(req);
+  if (!Array.isArray(b.items) || b.items.length !== app.assessmentItems.length) return send(res, 400, { ok: false, error: '査定明細の件数が一致しません（1枚ごとに必要です）' });
+  let total = 0;
+  app.assessmentItems = b.items.map((it, i) => {
+    const grade = ['A', 'B', 'C', 'D'].includes(it.grade) ? it.grade : '';
+    const price = it.price === null || it.price === '' || it.price === undefined ? null : yen(it.price);
+    if (price) total += price;
+    return { ...app.assessmentItems[i], grade, price, note: it.note || '', photos: Array.isArray(it.photos) ? it.photos.slice(0, 6) : [] };
+  });
+  app.totalAmount = total;
+  app.status = '査定額提示済み';
+  saveDB();
+  send(res, 200, { ok: true, application: app });
+});
+route('PUT', '/api/admin/settings', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const b = await readBody(req);
+  for (const k of ['shopName', 'address', 'hours', 'permitNumber', 'shippingAddress']) if (b[k] !== undefined) db.settings[k] = b[k];
+  saveDB();
+  send(res, 200, { ok: true });
+});
+route('PUT', '/api/admin/rank-tiers', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const b = await readBody(req);
+  if (!Array.isArray(b.tiers) || !b.tiers.length) return send(res, 400, { ok: false, error: 'ランク設定が必要です' });
+  db.rankTiers = b.tiers.map((t, i) => ({
+    id: t.id || ('tier' + i), name: t.name || ('ランク' + (i + 1)),
+    minCount: Math.max(0, parseInt(t.minCount, 10) || 0), minAmount: Math.max(0, parseInt(t.minAmount, 10) || 0),
+    bonusPercent: yen(t.bonusPercent), perks: t.perks || '',
+  }));
+  saveDB();
+  send(res, 200, { ok: true, rankTiers: db.rankTiers });
+});
+
+/* ---- 静的配信・アップロード ---- */
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg' };
+const server = http.createServer(async (req, res) => {
+  try {
+    const url = new URL(req.url, 'http://localhost');
+    const pathname = decodeURIComponent(url.pathname);
+    for (const r of routes) {
+      if (r.method !== req.method) continue;
+      const m = r.re.exec(pathname);
+      if (m) { const params = {}; r.keys.forEach((k, i) => { params[k] = m[i + 1]; }); await r.handler(req, res, params); return; }
+    }
+    if (pathname.startsWith('/uploads/')) {
+      const f = path.join(UPLOAD_DIR, path.basename(pathname));
+      if (fs.existsSync(f)) { res.writeHead(200, { 'Content-Type': MIME[path.extname(f)] || 'application/octet-stream' }); fs.createReadStream(f).pipe(res); return; }
+      return send(res, 404, { ok: false, error: 'not found' });
+    }
+    let rel = pathname === '/' ? 'index.html' : pathname.slice(1);
+    const f = path.join(PUBLIC_DIR, rel);
+    if (f.startsWith(PUBLIC_DIR) && fs.existsSync(f) && fs.statSync(f).isFile()) {
+      res.writeHead(200, { 'Content-Type': MIME[path.extname(f)] || 'application/octet-stream' });
+      fs.createReadStream(f).pipe(res); return;
+    }
+    // SPA フォールバック
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    fs.createReadStream(path.join(PUBLIC_DIR, 'index.html')).pipe(res);
+  } catch (e) {
+    send(res, 500, { ok: false, error: String(e && e.message || e) });
+  }
+});
+server.listen(PORT, () => console.log(`buyback site listening on ${PORT}, data: ${DATA_DIR}`));
+process.on('SIGTERM', () => { saveNow(); process.exit(0); });
