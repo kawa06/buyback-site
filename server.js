@@ -44,6 +44,9 @@ function loadDB() {
       if (m.totpSecret === undefined) m.totpSecret = null;
       if (m.totpPendingSecret === undefined) m.totpPendingSecret = null;
       if (m.totpEnabled === undefined) m.totpEnabled = false;
+      // 住所・振込先は後から追加したプロフィール項目。旧データには無いので空文字で補完する
+      if (typeof m.address !== 'string') m.address = '';
+      if (typeof m.bank !== 'string') m.bank = '';
     }
     if (!Array.isArray(db.applications)) db.applications = [];
     for (const a of db.applications) {
@@ -201,7 +204,7 @@ function rankFor(memberId) {
 
 /* 会員情報の公開用表現（パスワードハッシュ・2段階認証の秘密鍵は含めない） */
 function memberPublic(m) {
-  return { id: m.id, name: m.name, email: m.email, phone: m.phone, totpEnabled: !!m.totpEnabled };
+  return { id: m.id, name: m.name, email: m.email, phone: m.phone, address: m.address || '', bank: m.bank || '', totpEnabled: !!m.totpEnabled };
 }
 function needMember(req, res) {
   const s = getSession(req, 'member');
@@ -314,9 +317,30 @@ route('POST', '/api/member/register', async (req, res) => {
   const b = await readBody(req);
   if (!b.name || !b.email || !b.phone || !b.password || String(b.password).length < 4) return send(res, 400, { ok: false, error: '名前・メール・電話・4文字以上のパスワードが必要です' });
   if (db.members.some((m) => m.email === b.email)) return send(res, 400, { ok: false, error: 'そのメールアドレスは登録済みです' });
-  const m = { id: uid(), name: b.name, email: b.email, phone: b.phone, passHash: hashPassword(b.password), createdAt: new Date().toISOString(), totpSecret: null, totpPendingSecret: null, totpEnabled: false };
+  // 住所・振込先は任意（登録後でもマイページから登録・変更できる）
+  const m = { id: uid(), name: b.name, email: b.email, phone: b.phone, address: typeof b.address === 'string' ? b.address.trim() : '', bank: typeof b.bank === 'string' ? b.bank.trim() : '', passHash: hashPassword(b.password), createdAt: new Date().toISOString(), totpSecret: null, totpPendingSecret: null, totpEnabled: false };
   db.members.push(m); saveDB();
   send(res, 200, { ok: true, token: createSession('member', m.id), member: memberPublic(m) });
+});
+/* 会員プロフィールの編集：ログイン中の会員本人だけが、自分の氏名・電話・住所・振込先を変更できる（メールは変更対象外） */
+route('PUT', '/api/member/profile', async (req, res) => {
+  const m = needMember(req, res);
+  if (!m) return;
+  const b = await readBody(req);
+  if (b.name !== undefined) {
+    const v = String(b.name).trim();
+    if (!v) return send(res, 400, { ok: false, error: '氏名は必須です' });
+    m.name = v;
+  }
+  if (b.phone !== undefined) {
+    const v = String(b.phone).trim();
+    if (!v) return send(res, 400, { ok: false, error: '電話番号は必須です' });
+    m.phone = v;
+  }
+  if (b.address !== undefined) m.address = String(b.address).trim();
+  if (b.bank !== undefined) m.bank = String(b.bank).trim();
+  saveDB();
+  send(res, 200, { ok: true, member: memberPublic(m) });
 });
 route('POST', '/api/member/login', async (req, res) => {
   const b = await readBody(req);
@@ -396,12 +420,18 @@ route('POST', '/api/applications', async (req, res) => {
     name: form.name || m.name,
     phone: form.phone || m.phone,
     email: form.email || m.email,
-    address: form.address || '',
-    bank: form.bank || '',
+    address: form.address || m.address || '',
+    bank: form.bank || m.bank || '',
     note: form.note || '',
   };
   const { app, error } = buildApplication(b, m.id);
   if (error) return send(res, 400, { ok: false, error });
+  // 申込フォームで住所・振込先がプロフィールと違う内容で送られたら、次回から新しい方で
+  // 自動入力されるようプロフィール側も自動更新する
+  let profileChanged = false;
+  if (app.customer.address && app.customer.address !== (m.address || '')) { m.address = app.customer.address; profileChanged = true; }
+  if (app.customer.bank && app.customer.bank !== (m.bank || '')) { m.bank = app.customer.bank; profileChanged = true; }
+  if (profileChanged) saveDB();
   send(res, 200, { ok: true, number: app.number, application: app });
 });
 route('POST', '/api/lookup', async (req, res) => {
@@ -556,7 +586,7 @@ route('GET', '/api/admin/overview', async (req, res) => {
     members: db.members.map((m) => {
       const st = memberStats(m.id);
       return {
-        id: m.id, name: m.name, email: m.email, phone: m.phone, createdAt: m.createdAt || '',
+        id: m.id, name: m.name, email: m.email, phone: m.phone, address: m.address || '', bank: m.bank || '', createdAt: m.createdAt || '',
         rank: rankFor(m.id),
         appCount: db.applications.filter((a) => a.memberId === m.id).length,
         paidCount: st.count, totalAmount: st.amount,
