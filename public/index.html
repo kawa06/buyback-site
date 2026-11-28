@@ -30,6 +30,8 @@ table{width:100%;border-collapse:collapse}th,td{border-bottom:1px solid var(--li
 .err{background:#fdecec;border:1px solid #e5a3a3;padding:10px;border-radius:8px;margin:10px 0}
 .ok{background:#e7f6ec;border:1px solid #9fd3ae;padding:10px;border-radius:8px;margin:10px 0}
 img.photo{width:84px;height:84px;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
+img.thumb{width:100%;height:150px;object-fit:cover;border-radius:10px;border:1px solid var(--line);margin-bottom:8px;background:#eee}
+img.thumb-s{width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px solid var(--line);vertical-align:middle}
 .hidden{display:none}
 h2{margin:18px 0 8px}h3{margin:14px 0 6px}
 footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-size:13px}
@@ -126,6 +128,7 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
         <div class="row"><div style="flex:1"><label>店頭買取価格（円）</label><input id="aStore" type="number" min="0"></div><div style="flex:1"><label>郵送買取価格（円）</label><input id="aMail" type="number" min="0"></div></div>
         <div class="row"><div style="flex:1"><label>買取アップ率（%）</label><input id="aBonus" type="number" min="0" value="0"></div><div style="flex:1"><label>買取上限枚数（0=無制限）</label><input id="aLimit" type="number" min="0" value="0"></div></div>
         <label>バッジ</label><select id="aBadge"><option value="">なし</option></select>
+        <label>カード画像（JPEG/PNG・任意）</label><input id="aImage" type="file" accept="image/jpeg,image/png">
         <button class="btn primary" id="aAddCard">カードを登録</button>
       </div>
       <h3>登録済みカード</h3><div id="aCards"></div>
@@ -174,7 +177,7 @@ function renderCards(){
   pub.cards.filter(c=>(!q||c.name.toLowerCase().includes(q))&&(!cat||c.category===cat)).forEach(c=>{
     const blocked=(method==='mail'&&c.badge==='店頭買取限定')||(method==='store'&&c.badge==='郵送買取限定');
     const d=document.createElement('div'); d.className='card';
-    d.innerHTML=`${c.badge?`<span class="badge">${c.badge}</span>`:''}${c.soldOut?'<span class="badge stop">受付終了（買取上限に到達）</span>':''}
+    d.innerHTML=`${c.image?`<img class="thumb" src="${c.image}" alt="">`:''}${c.badge?`<span class="badge">${c.badge}</span>`:''}${c.soldOut?'<span class="badge stop">受付終了（買取上限に到達）</span>':''}
       <div><b>${c.name}</b> <span class="mut">${c.category||''}</span></div>
       <div class="price">${yen(priceOf(c))}</div>
       <div class="mut">店頭 ${yen(c.storePrice)} ／ 郵送 ${yen(c.mailPrice)}${c.bonusPercent?` ／ 買取アップ率 +${c.bonusPercent}%`:''}</div>
@@ -195,7 +198,7 @@ function cartEntries(){return Object.entries(cart).map(([id,qty])=>({card:pub.ca
 function renderCart(){
   const es=cartEntries(); let total=0;
   $('#cartArea').innerHTML=es.length? '<table><tr><th>カード</th><th>単価（'+(method==='store'?'店頭':'郵送')+'）</th><th>枚数</th><th>小計目安</th><th></th></tr>'+
-    es.map(e=>{const p=priceOf(e.card); total+=p*e.qty; return `<tr><td>${e.card.name}${e.card.badge?` <span class="badge">${e.card.badge}</span>`:''}</td><td>${yen(p)}</td><td><input type="number" min="1" value="${e.qty}" style="width:70px" onchange="chQty('${e.card.id}',this.value)"></td><td>${yen(p*e.qty)}</td><td><button class="btn" onclick="delItem('${e.card.id}')">削除</button></td></tr>`;}).join('')+
+    es.map(e=>{const p=priceOf(e.card); total+=p*e.qty; return `<tr><td>${e.card.image?`<img class="thumb-s" src="${e.card.image}" alt=""> `:''}${e.card.name}${e.card.badge?` <span class="badge">${e.card.badge}</span>`:''}</td><td>${yen(p)}</td><td><input type="number" min="1" value="${e.qty}" style="width:70px" onchange="chQty('${e.card.id}',this.value)"></td><td>${yen(p*e.qty)}</td><td><button class="btn" onclick="delItem('${e.card.id}')">削除</button></td></tr>`;}).join('')+
     `</table><p><b>合計目安：${yen(total)}</b>（査定で変動します）</p>` : '<p class="mut">カートは空です。買取リストからカードを選んでください。</p>';
   $('#freeList').innerHTML=freeItems.map((f,i)=>`<div class="row">${f.name} × ${f.qty} <button class="btn" onclick="freeItems.splice(${i},1);renderCart()">削除</button></div>`).join('');
 }
@@ -219,7 +222,7 @@ function assessmentHtml(a){
 }
 function appHtml(a,respond){
   return `<div class="card"><b>${a.number}</b> ｜ ${a.method==='store'?'店頭買取':'郵送買取'} ｜ 状態：${a.status}<br>
-  ${a.items.map(i=>`${i.name} × ${i.qty}`).join('、')}${assessmentHtml(a)}
+  ${a.items.map(i=>`${i.image?`<img class="thumb-s" src="${i.image}" alt=""> `:''}${i.name} × ${i.qty}`).join('、')}${assessmentHtml(a)}
   ${respond&&a.status==='査定額提示済み'?`<div class="row"><button class="btn green" onclick="respondApp('${a.id}','accept')">査定額を承諾する</button><button class="btn" onclick="respondApp('${a.id}','decline')">辞退する（返送）</button></div>`:''}</div>`;
 }
 $('#lkBtn').onclick=async()=>{try{const r=await api('/api/lookup',{method:'POST',body:JSON.stringify({number:$('#lkNumber').value.trim(),phone:$('#lkPhone').value.trim()})});$('#lkResult').innerHTML=appHtml(r.application,false);}catch(e){$('#lkResult').innerHTML=`<div class="err">${e.message}</div>`;}};
@@ -256,8 +259,8 @@ let adminData=null;
 async function loadAdmin(){
   adminData=await api('/api/admin/overview',{headers:aHead()});
   $('#adminAuth').innerHTML=''; $('#adminBody').classList.remove('hidden');
-  $('#aCards').innerHTML='<table><tr><th>カード</th><th>店頭</th><th>郵送</th><th>アップ率</th><th>バッジ</th><th>上限</th><th>申込済</th><th>状態</th></tr>'+
-    adminData.cards.map(c=>`<tr><td>${c.name}<br><span class="mut">${c.category||''}</span></td><td>${yen(c.storePrice)}</td><td>${yen(c.mailPrice)}</td><td>+${c.bonusPercent}%</td><td>${c.badge||''}</td><td>${c.limitQuantity||'無制限'}</td><td>${c.appliedCount}枚${c.soldOut?'（受付終了）':''}</td><td>${c.active?'公開中':'停止'}</td></tr>`).join('')+'</table>';
+  $('#aCards').innerHTML='<table><tr><th>カード</th><th>画像</th><th>店頭</th><th>郵送</th><th>アップ率</th><th>バッジ</th><th>上限</th><th>申込済</th><th>状態</th></tr>'+
+    adminData.cards.map(c=>`<tr><td>${c.name}<br><span class="mut">${c.category||''}</span></td><td>${c.image?`<img class="thumb-s" src="${c.image}" alt="">`:'<span class="mut">なし</span>'}<br><input type="file" accept="image/jpeg,image/png" id="ci-${c.id}" style="width:180px"><div class="row"><button class="btn" onclick="setCardImage('${c.id}')">${c.image?'差し替え':'設定'}</button>${c.image?`<button class="btn" onclick="delCardImage('${c.id}')">画像を削除</button>`:''}</div></td><td>${yen(c.storePrice)}</td><td>${yen(c.mailPrice)}</td><td>+${c.bonusPercent}%</td><td>${c.badge||''}</td><td>${c.limitQuantity||'無制限'}</td><td>${c.appliedCount}枚${c.soldOut?'（受付終了）':''}</td><td>${c.active?'公開中':'停止'}</td></tr>`).join('')+'</table>';
   $('#aApps').innerHTML=adminData.applications.length? adminData.applications.map(a=>`
     <div class="card"><b>${a.number}</b> ｜ ${a.method==='store'?'店頭':'郵送'} ｜ ${a.customer.name}（${a.customer.phone}）${a.memberRank?` ｜ 会員ランク：${a.memberRank}`:''} ｜ 状態：${a.status}
     <br>${a.items.map(i=>`${i.name} × ${i.qty}（掲載 ${yen(i.unitListPrice)}）`).join('、')}
@@ -298,7 +301,11 @@ window.saveAssess=async aid=>{
     msg('査定を提示しました',1); loadAdmin();
   }catch(e){msg(e.message);}
 };
-$('#aAddCard').onclick=async()=>{try{await api('/api/admin/cards',{method:'POST',headers:aHead(),body:JSON.stringify({name:$('#aName').value,category:$('#aCat').value,storePrice:$('#aStore').value,mailPrice:$('#aMail').value,bonusPercent:$('#aBonus').value,limitQuantity:$('#aLimit').value,badge:$('#aBadge').value})});msg('カードを登録しました',1);loadAdmin();loadPublic();}catch(e){msg(e.message);}};
+function readFileDataURL(f){return new Promise(r=>{const fr=new FileReader();fr.onload=()=>r(fr.result);fr.readAsDataURL(f);});}
+async function uploadCardImage(cardId,file){const data=await readFileDataURL(file);await api(`/api/admin/cards/${cardId}/image`,{method:'POST',headers:aHead(),body:JSON.stringify({data})});}
+window.setCardImage=async cid=>{const inp=$('#ci-'+cid);if(!inp||!inp.files.length){msg('画像ファイルを選んでください');return;}try{await uploadCardImage(cid,inp.files[0]);msg('画像を設定しました',1);loadAdmin();loadPublic();}catch(e){msg(e.message);}};
+window.delCardImage=async cid=>{try{await api(`/api/admin/cards/${cid}/image`,{method:'DELETE',headers:aHead()});msg('画像を削除しました',1);loadAdmin();loadPublic();}catch(e){msg(e.message);}};
+$('#aAddCard').onclick=async()=>{try{const r=await api('/api/admin/cards',{method:'POST',headers:aHead(),body:JSON.stringify({name:$('#aName').value,category:$('#aCat').value,storePrice:$('#aStore').value,mailPrice:$('#aMail').value,bonusPercent:$('#aBonus').value,limitQuantity:$('#aLimit').value,badge:$('#aBadge').value})});const imgFile=$('#aImage').files[0];if(imgFile)await uploadCardImage(r.card.id,imgFile);$('#aImage').value='';msg('カードを登録しました',1);loadAdmin();loadPublic();}catch(e){msg(e.message);}};
 $('#aSaveRanks').onclick=async()=>{const tiers=adminData.rankTiers.map((t,i)=>({id:t.id,name:$('#rk-n-'+i).value,minCount:$('#rk-c-'+i).value,minAmount:$('#rk-a-'+i).value,bonusPercent:$('#rk-b-'+i).value,perks:$('#rk-p-'+i).value}));try{await api('/api/admin/rank-tiers',{method:'PUT',headers:aHead(),body:JSON.stringify({tiers})});msg('保存しました',1);loadAdmin();loadPublic();}catch(e){msg(e.message);}};
 $('#aSaveSettings').onclick=async()=>{try{await api('/api/admin/settings',{method:'PUT',headers:aHead(),body:JSON.stringify({shopName:$('#sName').value,address:$('#sAddr').value,hours:$('#sHours').value,permitNumber:$('#sPermit').value,shippingAddress:$('#sShip').value})});msg('保存しました',1);loadPublic();}catch(e){msg(e.message);}};
 $('#adminLogout').onclick=()=>{adminToken='';sessionStorage.removeItem('adminToken');location.hash='';show('list');};
