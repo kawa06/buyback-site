@@ -47,7 +47,7 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
 </style>
 </head>
 <body>
-<header>
+<header id="custHeader">
   <h1 id="shopTitle">トレカ買取</h1>
   <nav id="custNav">
     <button data-view="list">買取リスト</button>
@@ -55,6 +55,20 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
     <button data-view="lookup">申込状況の確認</button>
     <button data-view="mypage" id="mypageBtn">マイページ</button>
     <button data-view="auth" id="authBtn">会員登録／ログイン</button>
+  </nav>
+</header>
+<!-- 店舗管理専用ヘッダー（管理画面表示中のみ。お客様用ナビは出さない） -->
+<header id="adminHeader" class="hidden" style="background:#5a0d1a">
+  <h1 style="cursor:default">店舗管理</h1>
+  <nav id="adminNav">
+    <button data-t="aSecCards">カード管理</button>
+    <button data-t="aSecApps">申込一覧</button>
+    <button data-t="aSecPayments">振込待ち一覧</button>
+    <button data-t="aSecMembers">お客様一覧</button>
+    <button data-t="aSecSettings">ランク・店舗情報</button>
+    <button data-t="aSecSecurity">セキュリティ</button>
+    <button id="adminBack">お客様画面に戻る</button>
+    <button id="adminLogout2">管理ログアウト</button>
   </nav>
 </header>
 <main>
@@ -81,6 +95,11 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
   <!-- カート・申込 -->
   <section id="view-cart" class="hidden">
     <h2>カート・買取申込</h2>
+    <div id="cartAuthNotice" class="hidden">
+      <div class="err">申込にはログインが必要です。会員登録／ログインをしてからお申し込みください。</div>
+      <button class="btn primary" onclick="show('auth')">会員登録／ログインへ</button>
+    </div>
+    <div id="cartFormWrap">
     <div id="cartArea"></div>
     <h3>リストにないカード（自由記入）</h3>
     <div class="row"><div style="flex:2"><input id="freeName" placeholder="カード名"></div><div style="flex:1"><input id="freeQty" type="number" min="1" value="1"></div><button class="btn" id="freeAdd">追加</button></div>
@@ -94,6 +113,7 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
     <label>備考</label><textarea id="cNote" rows="2"></textarea>
     <button class="btn primary" id="submitApp" style="width:100%">この内容で申し込む</button>
     <div id="appResult"></div>
+    </div>
   </section>
 
   <!-- 状況確認 -->
@@ -117,12 +137,21 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
     <label>メールアドレス</label><input id="lEmail">
     <label>パスワード</label><input id="lPass" type="password">
     <button class="btn" id="loginBtn">ログイン</button>
+    <div id="loginTotp" class="hidden">
+      <h2>2段階認証</h2>
+      <p>2段階認証が有効です。認証アプリに表示されている6桁コードを入力してください（有効期限は5分です）。</p>
+      <label>認証コード（6桁）</label><input id="ltCode" inputmode="numeric" autocomplete="one-time-code">
+      <button class="btn primary" id="ltGo">認証してログイン</button>
+      <button class="btn" id="ltBack">戻る</button>
+    </div>
   </section>
   <section id="view-mypage" class="hidden">
     <h2>マイページ</h2>
     <div id="myInfo"></div>
     <div id="myApps"></div>
-    <button class="btn" id="logoutBtn">ログアウト</button>
+    <h3>2段階認証（認証アプリ）</h3>
+    <div class="card" id="myTotp"></div>
+    <p><button class="btn" id="logoutBtn">ログアウト</button></p>
   </section>
 
   <!-- 店舗管理（#shop-admin のときだけ表示。お客様画面に導線なし） -->
@@ -130,6 +159,7 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
     <h2>店舗管理</h2>
     <div id="adminAuth"></div>
     <div id="adminBody" class="hidden">
+      <div id="aSecCards">
       <h3>買取リスト：カード登録</h3>
       <div class="card">
         <label>カード名</label><input id="aName">
@@ -141,11 +171,27 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
         <button class="btn primary" id="aAddCard">カードを登録</button>
       </div>
       <h3>登録済みカード</h3><div id="aCards"></div>
-      <h3>申込一覧</h3><div id="aApps"></div>
+      </div>
+      <div id="aSecApps">
+      <h3>申込一覧</h3>
+      <div class="row"><label style="margin:0">ステータスで絞り込み</label><select id="aAppFilter" style="width:auto"><option value="">すべて</option></select></div>
+      <div id="aApps"></div>
+      </div>
+      <div id="aSecPayments">
+      <h3>振込待ち一覧</h3>
+      <p class="mut">お客様がサイン承諾した申込がここに溜まります。実際に振り込んだら、振込明細などの写真を添付して「振込完了にする」を押してください（写真がないと完了できません）。</p>
+      <div id="aPayments"></div>
+      </div>
+      <div id="aSecMembers">
+      <h3>お客様（会員）一覧</h3><div id="aMembers"></div>
+      </div>
+      <div id="aSecSettings">
       <h3>会員ランク条件</h3><div id="aRanks"></div><button class="btn" id="aSaveRanks">ランク条件を保存</button>
       <h3>店舗情報</h3>
       <label>店名</label><input id="sName"><label>所在地</label><input id="sAddr"><label>営業時間</label><input id="sHours"><label>古物商許可番号</label><input id="sPermit"><label>宅配送付先</label><input id="sShip">
       <button class="btn" id="aSaveSettings">店舗情報を保存</button>
+      </div>
+      <div id="aSecSecurity">
       <h3>パスワード変更</h3>
       <div class="card">
         <label>現在のパスワード</label><input id="pwCur" type="password">
@@ -162,6 +208,7 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
         <label>現在のパスワード（確認のため再入力）</label><input id="trPass" type="password">
         <label><input type="checkbox" id="trAgree" style="width:auto"> 上記の内容を理解し、リセットを実行することに同意します</label>
         <p><button class="btn danger" id="aTransferReset">譲渡用リセットを実行</button></p>
+      </div>
       </div>
       <p><button class="btn" id="adminLogout">管理ログアウト</button></p>
     </div>
@@ -208,8 +255,14 @@ const aHead=()=>({Authorization:'Bearer '+adminToken});
 function show(view){
   document.querySelectorAll('main>section').forEach(s=>s.classList.add('hidden'));
   $('#view-'+view).classList.remove('hidden'); msg('');
+  // 管理画面ではお客様用ヘッダーを隠し、管理専用ヘッダーに切り替える
+  const isAdmin=view==='admin';
+  $('#custHeader').classList.toggle('hidden',isAdmin);
+  $('#adminHeader').classList.toggle('hidden',!isAdmin);
+  if(isAdmin)window.scrollTo(0,0);
   if(view==='cart')renderCart(); if(view==='mypage')loadMypage(); if(view==='admin')initAdmin();
 }
+const fmtDate=s=>s?new Date(s).toLocaleString('ja-JP'):'';
 document.querySelectorAll('#custNav button').forEach(b=>b.onclick=()=>show(b.dataset.view));
 $('#shopTitle').onclick=()=>show('list');
 
@@ -247,7 +300,25 @@ document.querySelectorAll('#methodSeg button').forEach(b=>b.onclick=()=>{method=
 function updateCartCount(){const n=Object.values(cart).reduce((a,b)=>a+b,0);$('#cartCount').textContent=n?`(${n})`:'';}
 
 function cartEntries(){return Object.entries(cart).map(([id,qty])=>({card:pub.cards.find(c=>c.id===id),qty})).filter(e=>e.card);}
+let myMember=null;
+async function prefillCustomer(){
+  if(!memberToken)return;
+  try{
+    if(!myMember){const r=await api('/api/member/me',{headers:mHead()});myMember=r.member;}
+    if(myMember){
+      if(!$('#cName').value)$('#cName').value=myMember.name||'';
+      if(!$('#cPhone').value)$('#cPhone').value=myMember.phone||'';
+      if(!$('#cEmail').value)$('#cEmail').value=myMember.email||'';
+    }
+  }catch{ /* トークン失効時は申込時にエラー表示される */ }
+}
 function renderCart(){
+  // 申込はログイン必須：未ログインなら案内だけを表示する
+  const loggedIn=!!memberToken;
+  $('#cartAuthNotice').classList.toggle('hidden',loggedIn);
+  $('#cartFormWrap').classList.toggle('hidden',!loggedIn);
+  if(!loggedIn)return;
+  prefillCustomer();
   const es=cartEntries(); let total=0;
   $('#cartArea').innerHTML=es.length? '<table><tr><th>カード</th><th>単価（'+(method==='store'?'店頭':'郵送')+'）</th><th>枚数</th><th>小計目安</th><th></th></tr>'+
     es.map(e=>{const p=priceOf(e.card); total+=p*e.qty; return `<tr><td>${e.card.image?`<img class="thumb-s" src="${e.card.image}" alt=""> `:''}${e.card.name}${e.card.badge?` <span class="badge">${e.card.badge}</span>`:''}</td><td>${yen(p)}</td><td><input type="number" min="1" value="${e.qty}" style="width:70px" onchange="chQty('${e.card.id}',this.value)"></td><td>${yen(p*e.qty)}</td><td><button class="btn" onclick="delItem('${e.card.id}')">削除</button></td></tr>`;}).join('')+
@@ -260,7 +331,7 @@ $('#freeAdd').onclick=()=>{const n=$('#freeName').value.trim(); if(!n)return; fr
 $('#submitApp').onclick=async()=>{
   try{
     const body={method,items:cartEntries().map(e=>({cardId:e.card.id,qty:e.qty})),freeItems,customer:{name:$('#cName').value,phone:$('#cPhone').value,email:$('#cEmail').value,address:$('#cAddress').value,bank:$('#cBank').value,note:$('#cNote').value}};
-    const opts={method:'POST',body:JSON.stringify(body)}; if(memberToken)opts.headers=mHead();
+    const opts={method:'POST',headers:mHead(),body:JSON.stringify(body)};
     const r=await api('/api/applications',opts);
     $('#appResult').innerHTML=`<div class="ok">申込を受け付けました。受付番号：<b>${r.number}</b>（電話番号と合わせて状況確認ができます）</div>`;
     cart={}; freeItems=[]; updateCartCount(); renderCart(); loadPublic();
@@ -275,24 +346,88 @@ function assessmentHtml(a){
 function appHtml(a,respond){
   return `<div class="card"><b>${a.number}</b> ｜ ${a.method==='store'?'店頭買取':'郵送買取'} ｜ 状態：${a.status}<br>
   ${a.items.map(i=>`${i.image?`<img class="thumb-s" src="${i.image}" alt=""> `:''}${i.name} × ${i.qty}`).join('、')}${assessmentHtml(a)}
-  ${respond&&a.status==='査定額提示済み'?`<div class="row"><button class="btn green" onclick="respondApp('${a.id}','accept')">査定額を承諾する</button><button class="btn" onclick="respondApp('${a.id}','decline')">辞退する（返送）</button></div>`:''}</div>`;
+  ${a.signature?`<div class="row" style="margin-top:8px"><span class="mut">承諾サイン：</span><img class="photo" src="${a.signature}"><span class="mut">承諾日時：${fmtDate(a.acceptedAt)}</span></div>`:''}
+  ${a.status==='支払い完了'&&a.paidAt?`<div class="ok" style="margin-top:8px">お支払いが完了しました（振込完了日時：${fmtDate(a.paidAt)}）</div>`:''}
+  ${respond&&a.status==='査定額提示済み'?`<div style="margin-top:10px">
+    <p class="mut">査定内容をご確認のうえ、下の欄に指またはマウスでサインを描き、「サインして承諾する」を押してください。サインをもって承諾が成立し、振込手続きが開始されます。</p>
+    <canvas class="sigpad" id="sig-${a.id}" width="600" height="200" style="width:100%;max-width:600px;height:200px;border:1px solid var(--line);border-radius:8px;background:#fff;touch-action:none"></canvas>
+    <div class="row"><button class="btn" onclick="clearSig('${a.id}')">サインをクリア</button>
+    <button class="btn green" onclick="acceptWithSign('${a.id}')">サインして承諾する</button>
+    <button class="btn" onclick="respondApp('${a.id}','decline')">辞退する（返送）</button></div></div>`:''}</div>`;
 }
+/* 手書きサイン欄（Canvas）：描画したかどうかを申込ごとに保持する */
+const sigState={};
+function initSigPads(){
+  document.querySelectorAll('canvas.sigpad').forEach(cv=>{
+    if(cv.dataset.init)return; cv.dataset.init='1';
+    const id=cv.id.slice(4); sigState[id]={drawn:false};
+    const ctx=cv.getContext('2d'); ctx.lineWidth=2.5; ctx.lineCap='round'; ctx.lineJoin='round'; ctx.strokeStyle='#222';
+    let drawing=false,last=null;
+    const pos=e=>{const r=cv.getBoundingClientRect();return {x:(e.clientX-r.left)*cv.width/r.width,y:(e.clientY-r.top)*cv.height/r.height};};
+    cv.addEventListener('pointerdown',e=>{drawing=true;last=pos(e);try{cv.setPointerCapture(e.pointerId);}catch{} e.preventDefault();});
+    cv.addEventListener('pointermove',e=>{if(!drawing)return;const p=pos(e);ctx.beginPath();ctx.moveTo(last.x,last.y);ctx.lineTo(p.x,p.y);ctx.stroke();last=p;sigState[id].drawn=true;});
+    const end=()=>{drawing=false;};
+    cv.addEventListener('pointerup',end); cv.addEventListener('pointercancel',end);
+  });
+}
+window.clearSig=id=>{const cv=$('#sig-'+id);if(!cv)return;cv.getContext('2d').clearRect(0,0,cv.width,cv.height);if(sigState[id])sigState[id].drawn=false;};
+window.acceptWithSign=async id=>{
+  const cv=$('#sig-'+id);
+  if(!cv||!sigState[id]||!sigState[id].drawn){msg('サイン欄にサインを描いてから承諾してください');return;}
+  try{
+    await api(`/api/member/applications/${id}/respond`,{method:'POST',headers:mHead(),body:JSON.stringify({action:'accept',signature:cv.toDataURL('image/png')})});
+    msg('サインして承諾しました。店舗で振込手続きを開始します',1); loadMypage();
+  }catch(e){msg(e.message);}
+};
 $('#lkBtn').onclick=async()=>{try{const r=await api('/api/lookup',{method:'POST',body:JSON.stringify({number:$('#lkNumber').value.trim(),phone:$('#lkPhone').value.trim()})});$('#lkResult').innerHTML=appHtml(r.application,false);}catch(e){$('#lkResult').innerHTML=`<div class="err">${e.message}</div>`;}};
 
 /* 会員 */
-$('#regBtn').onclick=async()=>{try{const r=await api('/api/member/register',{method:'POST',body:JSON.stringify({name:$('#rName').value,email:$('#rEmail').value,phone:$('#rPhone').value,password:$('#rPass').value})});memberToken=r.token;localStorage.setItem('memberToken',memberToken);msg('会員登録しました',1);show('mypage');}catch(e){msg(e.message);}};
-$('#loginBtn').onclick=async()=>{try{const r=await api('/api/member/login',{method:'POST',body:JSON.stringify({email:$('#lEmail').value,password:$('#lPass').value})});memberToken=r.token;localStorage.setItem('memberToken',memberToken);msg('ログインしました',1);show('mypage');}catch(e){msg(e.message);}};
-$('#logoutBtn').onclick=()=>{memberToken='';localStorage.removeItem('memberToken');show('list');};
+$('#regBtn').onclick=async()=>{try{const r=await api('/api/member/register',{method:'POST',body:JSON.stringify({name:$('#rName').value,email:$('#rEmail').value,phone:$('#rPhone').value,password:$('#rPass').value})});memberToken=r.token;localStorage.setItem('memberToken',memberToken);myMember=r.member;msg('会員登録しました',1);show('mypage');}catch(e){msg(e.message);}};
+let memberPendingToken='';
+$('#loginBtn').onclick=async()=>{try{const r=await api('/api/member/login',{method:'POST',body:JSON.stringify({email:$('#lEmail').value,password:$('#lPass').value})});
+  if(r.totpRequired){memberPendingToken=r.pendingToken;$('#loginTotp').classList.remove('hidden');$('#ltCode').value='';msg('2段階認証コードを入力してください',1);return;}
+  memberToken=r.token;localStorage.setItem('memberToken',memberToken);myMember=r.member;msg('ログインしました',1);show('mypage');}catch(e){msg(e.message);}};
+$('#ltGo').onclick=async()=>{try{const r=await api('/api/member/login/totp',{method:'POST',body:JSON.stringify({pendingToken:memberPendingToken,code:$('#ltCode').value})});memberPendingToken='';$('#loginTotp').classList.add('hidden');memberToken=r.token;localStorage.setItem('memberToken',memberToken);myMember=r.member;msg('ログインしました',1);show('mypage');}catch(e){msg(e.message);}};
+$('#ltBack').onclick=()=>{memberPendingToken='';$('#loginTotp').classList.add('hidden');};
+$('#logoutBtn').onclick=()=>{memberToken='';myMember=null;localStorage.removeItem('memberToken');show('list');};
 window.respondApp=async(id,action)=>{try{await api(`/api/member/applications/${id}/respond`,{method:'POST',headers:mHead(),body:JSON.stringify({action})});loadMypage();}catch(e){msg(e.message);}};
 async function loadMypage(){
   if(!memberToken){show('auth');return;}
   try{
     const r=await api('/api/member/me',{headers:mHead()});
+    myMember=r.member;
     const rk=r.rank;
     $('#myInfo').innerHTML=`<div class="card"><b>${r.member.name}</b> さん ｜ 現在のランク：<b>${rk.tier.name}</b>（買取 +${rk.tier.bonusPercent}%）<br>
     <span class="mut">支払い完了 ${rk.count} 件 ／ 累計 ${yen(rk.amount)}${rk.nextTier?` ｜ 次のランク「${rk.nextTier.name}」まで：あと ${Math.max(0,rk.nextTier.minCount-rk.count)} 件・${yen(Math.max(0,rk.nextTier.minAmount-rk.amount))}`:' ｜ 最高ランクです'}</span></div>`;
-    $('#myApps').innerHTML='<h3>申込履歴</h3>'+(r.applications.length?r.applications.map(a=>appHtml(a,true)).join(''):'<p class="mut">まだ申込がありません。</p>');
+    $('#myApps').innerHTML='<h3>申込履歴（全件）</h3>'+(r.applications.length?r.applications.map(a=>appHtml(a,true)).join(''):'<p class="mut">まだ申込がありません。</p>');
+    initSigPads();
+    renderMemberTotp(r.member.totpEnabled);
   }catch(e){memberToken='';localStorage.removeItem('memberToken');show('auth');}
+}
+/* 会員の2段階認証の設定UI（有効化：秘密鍵表示→コード確認／無効化：パスワード＋コード確認） */
+function renderMemberTotp(enabled){
+  const el=$('#myTotp'); if(!el)return;
+  if(enabled){
+    el.innerHTML=`<p>現在の状態：<b>有効</b>です。ログインの際に、パスワードに加えて認証アプリの6桁コードが必要になります。</p>
+      <label>パスワード</label><input id="mTotpDisPw" type="password">
+      <label>認証アプリのコード（6桁）</label><input id="mTotpDisCode" inputmode="numeric" autocomplete="one-time-code">
+      <button class="btn danger" id="mTotpDisable">2段階認証を無効化する</button>`;
+    $('#mTotpDisable').onclick=async()=>{try{await api('/api/member/totp/disable',{method:'POST',headers:mHead(),body:JSON.stringify({password:$('#mTotpDisPw').value,code:$('#mTotpDisCode').value})});msg('2段階認証を無効化しました',1);loadMypage();}catch(e){msg(e.message);}};
+  }else{
+    el.innerHTML=`<p>現在の状態：<b>無効</b>です。有効にすると、ログインの際にパスワードに加えて認証アプリ（Google Authenticator など）の6桁コードが必要になり、セキュリティが上がります。</p>
+      <button class="btn" id="mTotpSetup">2段階認証を設定する</button><div id="mTotpSetupArea"></div>`;
+    $('#mTotpSetup').onclick=async()=>{
+      try{
+        const r=await api('/api/member/totp/setup',{method:'POST',headers:mHead(),body:'{}'});
+        $('#mTotpSetupArea').innerHTML=`<p>認証アプリで「キー入力（手動登録）」を選び、下の秘密鍵を入力してください。</p>
+          <label>秘密鍵</label><input readonly value="${r.secret}" onclick="this.select()">
+          <p class="mut">対応アプリがURL取り込みに対応している場合は、次のURLからも登録できます：<br><span style="word-break:break-all">${r.otpauthUrl}</span></p>
+          <label>認証アプリに表示された6桁コード</label><input id="mTotpEnableCode" inputmode="numeric" autocomplete="one-time-code">
+          <button class="btn primary" id="mTotpEnable">コードを確認して有効化</button>`;
+        $('#mTotpEnable').onclick=async()=>{try{await api('/api/member/totp/enable',{method:'POST',headers:mHead(),body:JSON.stringify({code:$('#mTotpEnableCode').value})});msg('2段階認証を有効化しました',1);loadMypage();}catch(e){msg(e.message);}};
+      }catch(e){msg(e.message);}
+    };
+  }
 }
 
 /* 店舗管理：#shop-admin のときだけ */
@@ -319,22 +454,71 @@ function showAdminTotpForm(pendingToken){
   $('#apTotpGo').onclick=async()=>{try{const r=await api('/api/admin/login/totp',{method:'POST',body:JSON.stringify({pendingToken,code:$('#apTotpCode').value})});adminToken=r.token;sessionStorage.setItem('adminToken',adminToken);loadAdmin();}catch(e){msg(e.message);}};
   $('#apTotpBack').onclick=()=>initAdmin();
 }
-let adminData=null;
+let adminData=null, appFilter='';
 async function loadAdmin(){
   adminData=await api('/api/admin/overview',{headers:aHead()});
   $('#adminAuth').innerHTML=''; $('#adminBody').classList.remove('hidden');
   $('#aCards').innerHTML='<table><tr><th>カード</th><th>画像</th><th>店頭</th><th>郵送</th><th>アップ率</th><th>バッジ</th><th>上限</th><th>申込済</th><th>状態</th><th>操作</th></tr>'+
     adminData.cards.map(c=>`<tr><td>${c.name}<br><span class="mut">${c.category||''}</span></td><td>${c.image?`<img class="thumb-s" src="${c.image}" alt="">`:'<span class="mut">なし</span>'}<br><input type="file" accept="image/jpeg,image/png" id="ci-${c.id}" style="width:180px"><div class="row"><button class="btn" onclick="setCardImage('${c.id}')">${c.image?'差し替え':'設定'}</button>${c.image?`<button class="btn" onclick="delCardImage('${c.id}')">画像を削除</button>`:''}</div></td><td>${yen(c.storePrice)}</td><td>${yen(c.mailPrice)}</td><td>+${c.bonusPercent}%</td><td>${c.badge||''}</td><td>${c.limitQuantity||'無制限'}</td><td>${c.appliedCount}枚${c.soldOut?'（受付終了）':''}</td><td>${c.active?'公開中':'停止'}</td><td><button class="btn danger" onclick="delCard('${c.id}')">カードを削除</button></td></tr>`).join('')+'</table>';
-  $('#aApps').innerHTML=adminData.applications.length? adminData.applications.map(a=>`
-    <div class="card"><b>${a.number}</b> ｜ ${a.method==='store'?'店頭':'郵送'} ｜ ${a.customer.name}（${a.customer.phone}）${a.memberRank?` ｜ 会員ランク：${a.memberRank}`:''} ｜ 状態：${a.status}
-    <br>${a.items.map(i=>`${i.name} × ${i.qty}（掲載 ${yen(i.unitListPrice)}）`).join('、')}
-    <div class="row"><select id="st-${a.id}" style="width:auto">${adminData.statuses.map(s=>`<option ${s===a.status?'selected':''}>${s}</option>`).join('')}</select>
-    <button class="btn" onclick="setStatus('${a.id}')">ステータス変更</button>
-    <button class="btn" onclick="toggleAssess('${a.id}')">査定入力</button></div>
-    <div id="as-${a.id}" class="hidden">${assessForm(a)}</div></div>`).join('') : '<p class="mut">申込はまだありません。</p>';
+  const fsel=$('#aAppFilter');
+  fsel.innerHTML='<option value="">すべて</option>'+adminData.statuses.map(s=>`<option value="${s}" ${s===appFilter?'selected':''}>${s}</option>`).join('');
+  renderAdminApps();
+  renderAdminPayments();
+  renderAdminMembers();
   $('#aRanks').innerHTML=adminData.rankTiers.map((t,i)=>`<div class="row"><input value="${t.name}" id="rk-n-${i}" style="width:110px"><span>件数</span><input type="number" value="${t.minCount}" id="rk-c-${i}" style="width:80px"><span>累計¥</span><input type="number" value="${t.minAmount}" id="rk-a-${i}" style="width:110px"><span>+％</span><input type="number" value="${t.bonusPercent}" id="rk-b-${i}" style="width:70px"><input value="${t.perks||''}" id="rk-p-${i}" placeholder="特典" style="flex:1"></div>`).join('');
   const s=adminData.settings; $('#sName').value=s.shopName;$('#sAddr').value=s.address;$('#sHours').value=s.hours;$('#sPermit').value=s.permitNumber;$('#sShip').value=s.shippingAddress;
   renderTotpSettings();
+}
+$('#aAppFilter').onchange=()=>{appFilter=$('#aAppFilter').value;renderAdminApps();};
+/* 申込一覧：お客様情報・サイン・振込記録まで含めて全件表示（ステータス絞り込み対応） */
+function renderAdminApps(){
+  if(!adminData)return;
+  const list=adminData.applications.filter(a=>!appFilter||a.status===appFilter);
+  $('#aApps').innerHTML=list.length? list.map(a=>`
+    <div class="card"><b>${a.number}</b> ｜ ${a.method==='store'?'店頭':'郵送'} ｜ ${a.customer.name}（${a.customer.phone}）${a.memberRank?` ｜ 会員ランク：${a.memberRank}`:''} ｜ 状態：${a.status}
+    <br><span class="mut">メール：${a.customer.email||'-'} ｜ 住所：${a.customer.address||'-'} ｜ 振込先：${a.customer.bank||'-'} ｜ 備考：${a.customer.note||'-'} ｜ 申込日時：${fmtDate(a.createdAt)}</span>
+    <br>${a.items.map(i=>`${i.name} × ${i.qty}（掲載 ${yen(i.unitListPrice)}）`).join('、')}
+    ${a.signature?`<div class="row" style="margin-top:6px"><span class="mut">承諾サイン：</span><img class="photo" src="${a.signature}"><span class="mut">承諾日時：${fmtDate(a.acceptedAt)}</span></div>`:''}
+    ${a.status==='支払い完了'?`<div style="margin-top:6px"><span class="mut">振込完了日時：${fmtDate(a.paidAt)}${a.paymentAmountMemo!=null?` ｜ 振込金額メモ：${yen(a.paymentAmountMemo)}`:''}</span><br>${(a.paymentPhotos||[]).map(p=>`<img class="photo" src="${p}">`).join('')}</div>`:''}
+    <div class="row"><select id="st-${a.id}" style="width:auto">${adminData.statuses.filter(s=>s!=='支払い完了'||s===a.status).map(s=>`<option ${s===a.status?'selected':''}>${s}</option>`).join('')}</select>
+    <button class="btn" onclick="setStatus('${a.id}')">ステータス変更</button>
+    <button class="btn" onclick="toggleAssess('${a.id}')">査定入力</button></div>
+    <div id="as-${a.id}" class="hidden">${assessForm(a)}</div></div>`).join('') : '<p class="mut">該当する申込はありません。</p>';
+}
+/* 振込待ち一覧：サイン承諾済み（成立・振込待ち／振込手続き中）だけが集まる。振込写真を添付して完了する */
+function renderAdminPayments(){
+  if(!adminData)return;
+  const list=adminData.applications.filter(a=>['成立・振込待ち','振込手続き中','承諾済み'].includes(a.status));
+  $('#aPayments').innerHTML=list.length? list.map(a=>`
+    <div class="card"><b>${a.number}</b> ｜ ${a.method==='store'?'店頭':'郵送'} ｜ ${a.customer.name}（${a.customer.phone}） ｜ 状態：${a.status}
+    <br><span class="mut">振込先：${a.customer.bank||'-'} ｜ メール：${a.customer.email||'-'} ｜ 住所：${a.customer.address||'-'}</span>
+    <br>${a.items.map(i=>`${i.name} × ${i.qty}`).join('、')}
+    <br>振込金額（査定合計）：<b>${yen(a.totalAmount)}</b>
+    ${a.signature?`<div class="row" style="margin-top:6px"><span class="mut">承諾サイン：</span><img class="photo" src="${a.signature}"><span class="mut">承諾日時：${fmtDate(a.acceptedAt)}</span></div>`:''}
+    <div class="row" style="margin-top:8px"><input type="file" accept="image/jpeg,image/png" multiple id="pay-${a.id}" style="width:auto"><span class="mut">振込明細などの写真（必須・最大6枚）</span></div>
+    <div class="row"><input type="number" placeholder="振込金額メモ（任意）" id="payamt-${a.id}" style="width:200px" value="${a.totalAmount??''}">
+    <button class="btn green" onclick="completePayment('${a.id}')">振込完了にする</button></div></div>`).join('') : '<p class="mut">振込待ちの申込はありません。</p>';
+}
+window.completePayment=async aid=>{
+  try{
+    const a=adminData.applications.find(x=>x.id===aid);
+    let photos=((a&&a.paymentPhotos)||[]).slice();
+    const files=$('#pay-'+aid).files;
+    for(const f of files){ if(photos.length>=6)break; const data=await readFileDataURL(f);
+      const up=await api(`/api/admin/applications/${aid}/photo`,{method:'POST',headers:aHead(),body:JSON.stringify({data})}); photos.push(up.url); }
+    if(!photos.length){msg('振込明細などの写真を添付してください（写真がないと完了できません）');return;}
+    if(!confirm('振込写真を添付して、この申込を支払い完了にしますか？'))return;
+    await api(`/api/admin/applications/${aid}/complete-payment`,{method:'POST',headers:aHead(),body:JSON.stringify({photos,amount:$('#payamt-'+aid).value})});
+    msg('振込完了を記録しました',1); loadAdmin(); loadPublic();
+  }catch(e){msg(e.message);}
+};
+/* お客様（会員）一覧：連絡先・ランク・申込件数・累計買取金額・登録日 */
+function renderAdminMembers(){
+  if(!adminData)return;
+  const ms=adminData.members||[];
+  $('#aMembers').innerHTML=ms.length? '<table><tr><th>氏名</th><th>メール</th><th>電話</th><th>ランク</th><th>申込件数</th><th>累計買取金額</th><th>登録日</th></tr>'+
+    ms.map(m=>`<tr><td>${m.name}</td><td>${m.email}</td><td>${m.phone}</td><td>${m.rank?m.rank.tier.name:''}</td><td>${m.appCount} 件</td><td>${yen(m.totalAmount)}</td><td>${m.createdAt?fmtDate(m.createdAt):''}</td></tr>`).join('')+'</table>'
+    : '<p class="mut">会員はまだいません。</p>';
 }
 /* 2段階認証の設定UI（有効化：秘密鍵表示→コード確認／無効化：パスワード＋コード確認） */
 function renderTotpSettings(){
@@ -528,7 +712,11 @@ $('#aTransferReset').onclick=async()=>{
     $('#adminBody').classList.add('hidden'); initAdmin();
   }catch(e){msg(e.message);}
 };
-$('#adminLogout').onclick=()=>{adminToken='';sessionStorage.removeItem('adminToken');location.hash='';show('list');};
+function doAdminLogout(){adminToken='';sessionStorage.removeItem('adminToken');location.hash='';show('list');}
+$('#adminLogout').onclick=doAdminLogout;
+$('#adminLogout2').onclick=doAdminLogout;
+$('#adminBack').onclick=()=>{location.hash='';show('list');};
+document.querySelectorAll('#adminNav button[data-t]').forEach(b=>b.onclick=()=>{const el=document.getElementById(b.dataset.t);if(el)el.scrollIntoView({behavior:'smooth'});});
 
 loadPublic().then(()=>{ if(location.hash==='#shop-admin') show('admin'); else show('list'); });
 window.addEventListener('hashchange',()=>{ if(location.hash==='#shop-admin') show('admin'); });
