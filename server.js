@@ -127,6 +127,12 @@ function readBody(req) {
   });
 }
 const yen = (n) => Number(n) || 0;
+/* アップロード済み画像URLだけを許可（それ以外は空文字） */
+const imageUrlOrEmpty = (v) => (typeof v === 'string' && v.startsWith('/uploads/')) ? v : '';
+function deleteUploadFile(url) {
+  if (!url || typeof url !== 'string' || !url.startsWith('/uploads/')) return;
+  try { fs.unlinkSync(path.join(UPLOAD_DIR, path.basename(url))); } catch {}
+}
 
 function validateApplicationItems(method, items) {
   if (!Array.isArray(items) || !items.length) return '申込カードがありません';
@@ -158,6 +164,7 @@ function buildApplication(body, memberId) {
     return {
       cardId: card.id, name: card.name, category: card.category || '', qty: parseInt(it.qty, 10),
       unitListPrice: yen(unitPrice), badge: card.badge || '', bonusPercent: yen(card.bonusPercent),
+      image: card.image || '',
     };
   });
   for (const f of body.freeItems || []) {
@@ -284,7 +291,7 @@ route('POST', '/api/admin/cards', async (req, res) => {
   const card = {
     id: uid(), name: b.name, category: b.category || '', storePrice: yen(b.storePrice), mailPrice: yen(b.mailPrice),
     bonusPercent: yen(b.bonusPercent), badge: BADGES.includes(b.badge) ? b.badge : '', limitQuantity: Math.max(0, parseInt(b.limitQuantity, 10) || 0),
-    active: b.active !== false,
+    active: b.active !== false, image: imageUrlOrEmpty(b.image),
   };
   db.cards.push(card); saveDB();
   send(res, 200, { ok: true, card: publicCard(card) });
@@ -302,13 +309,41 @@ route('PUT', '/api/admin/cards/:id', async (req, res, p) => {
   if (b.badge !== undefined) card.badge = BADGES.includes(b.badge) ? b.badge : '';
   if (b.limitQuantity !== undefined) card.limitQuantity = Math.max(0, parseInt(b.limitQuantity, 10) || 0);
   if (b.active !== undefined) card.active = !!b.active;
+  if (b.image !== undefined) { const v = imageUrlOrEmpty(b.image); if (card.image && card.image !== v) deleteUploadFile(card.image); card.image = v; }
   saveDB();
   send(res, 200, { ok: true, card: publicCard(card) });
 });
 route('DELETE', '/api/admin/cards/:id', async (req, res, p) => {
   if (!needAdmin(req, res)) return;
+  const card = db.cards.find((c) => c.id === p.id);
+  if (card) deleteUploadFile(card.image);
   db.cards = db.cards.filter((c) => c.id !== p.id); saveDB();
   send(res, 200, { ok: true });
+});
+/* カード画像のアップロード（査定写真と同じ base64 方式） */
+route('POST', '/api/admin/cards/:id/image', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const card = db.cards.find((c) => c.id === p.id);
+  if (!card) return send(res, 404, { ok: false, error: 'カードが見つかりません' });
+  const b = await readBody(req);
+  const m = /^data:image\/(jpeg|png);base64,(.+)$/.exec(b.data || '');
+  if (!m) return send(res, 400, { ok: false, error: 'JPEG/PNG画像が必要です' });
+  const ext = m[1] === 'jpeg' ? 'jpg' : 'png';
+  const fname = `card-${card.id}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}.${ext}`;
+  fs.writeFileSync(path.join(UPLOAD_DIR, fname), Buffer.from(m[2], 'base64'));
+  deleteUploadFile(card.image);
+  card.image = '/uploads/' + fname;
+  saveDB();
+  send(res, 200, { ok: true, url: card.image, card: publicCard(card) });
+});
+route('DELETE', '/api/admin/cards/:id/image', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const card = db.cards.find((c) => c.id === p.id);
+  if (!card) return send(res, 404, { ok: false, error: 'カードが見つかりません' });
+  deleteUploadFile(card.image);
+  card.image = '';
+  saveDB();
+  send(res, 200, { ok: true, card: publicCard(card) });
 });
 route('POST', '/api/admin/applications/:id/status', async (req, res, p) => {
   if (!needAdmin(req, res)) return;
