@@ -295,26 +295,29 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
       <div class="card">
         <label>カード名</label><input id="aName">
         <label>カテゴリ</label><input id="aCat" placeholder="例：ポケモン">
-        <div class="row"><div style="flex:1"><label>店頭買取価格（円）</label><input id="aStore" type="number" min="0"></div><div style="flex:1"><label>郵送買取価格（円）</label><input id="aMail" type="number" min="0"></div></div>
+        <div class="row"><div style="flex:1"><label>店頭買取価格（素体・円）</label><input id="aStore" type="number" min="0"></div><div style="flex:1"><label>郵送買取価格（素体・円）</label><input id="aMail" type="number" min="0"></div></div>
+        <div class="row"><div style="flex:1"><label>PSA10 店頭価格（円・空欄=受付なし）</label><input id="aPsaStore" type="number" min="0"></div><div style="flex:1"><label>PSA10 郵送価格（円・空欄=受付なし）</label><input id="aPsaMail" type="number" min="0"></div></div>
         <div class="row"><div style="flex:1"><label>買取アップ率（%）</label><input id="aBonus" type="number" min="0" value="0"></div><div style="flex:1"><label>買取上限枚数（0=無制限）</label><input id="aLimit" type="number" min="0" value="0"></div></div>
         <label>バッジ</label><select id="aBadge"><option value="">なし</option></select>
         <label>カード画像（JPEG/PNG・任意。選ぶと切り取り調整が開きます）</label><input id="aImage" type="file" accept="image/jpeg,image/png">
+        <label>画像URLから読み込む（任意・入力した場合はファイルより優先されます）</label><input id="aImageUrl" placeholder="https://example.com/card.jpg">
         <button class="btn primary" id="aAddCard">カードを登録</button>
       </div>
       <h3>買取リスト：カード一括登録</h3>
       <div class="card">
         <p class="mut">大量のカードをまとめて登録できます。1行に1カード、カンマ区切りまたはタブ区切り（Excel・スプレッドシートからそのまま貼り付けできます）で入力してください。<br>
-        列の順番：カード名, カテゴリ, 店頭価格, 郵送価格, アップ率(%), バッジ, 買取上限枚数<br>
-        カード名だけが必須です。他の欄は空欄でも登録でき、空欄の場合は店頭・郵送価格0円／アップ率0%／バッジなし／上限なし（無制限）になります。1行目が見出し行（「カード名」を含む行）の場合は自動で飛ばします。バッジは「店頭買取限定」「郵送買取限定」「強化買取中」「期間限定」「新着」のいずれか、または空欄です（「強化買取」と書いても「強化買取中」として登録されます）。1回に最大500件まで登録できます。既に同じ名前で登録されているカードはスキップされます。<br>
+        列の順番：カード名, カテゴリ, 店頭価格（素体）, 郵送価格（素体）, アップ率(%), バッジ, 買取上限枚数, PSA10店頭価格, PSA10郵送価格, 画像URL<br>
+        カード名だけが必須です。他の欄は空欄でも登録でき、空欄の場合は店頭・郵送価格0円／アップ率0%／バッジなし／上限なし（無制限）／PSA10受付なし／画像なしになります。8列目以降（PSA10価格・画像URL）は任意列で、従来の7列だけの行もそのまま使えます。1行目が見出し行（「カード名」を含む行）の場合は自動で飛ばします。バッジは「店頭買取限定」「郵送買取限定」「強化買取中」「期間限定」「新着」のいずれか、または空欄です（「強化買取」と書いても「強化買取中」として登録されます）。1回に最大500件まで登録できます。既に同じ名前で登録されているカードはスキップされます。<br>
+        画像URLを指定した行は、登録時にそのURLから画像を取得してカード画像として設定します（JPEG/PNG/WebP・10MBまで）。取得できなかった行は画像なしで登録され、結果に警告として表示されます。<br>
         入力例：<br>
-        ピカチュウex,ポケモン,12000,11500,5,強化買取中,10<br>
+        ピカチュウex,ポケモン,12000,11500,5,強化買取中,10,30000,29000,https://example.com/pikachu.jpg<br>
         リザードン,ポケモン,30000,29000,,,<br>
         イーブイ,ポケモン,,,,新着,</p>
         <label>CSVファイルから読み込む（選ぶと下の欄に内容が入ります）</label><input id="aBulkFile" type="file" accept=".csv,.txt,text/csv,text/plain">
-        <label>一括登録テキスト</label><textarea id="aBulkText" rows="8" placeholder="カード名,カテゴリ,店頭価格,郵送価格,アップ率(%),バッジ,買取上限枚数"></textarea>
+        <label>一括登録テキスト</label><textarea id="aBulkText" rows="8" placeholder="カード名,カテゴリ,店頭価格,郵送価格,アップ率(%),バッジ,買取上限枚数,PSA10店頭価格,PSA10郵送価格,画像URL"></textarea>
         <button class="btn" id="aBulkPreviewBtn">内容を確認する</button>
         <div id="aBulkPreview"></div>
-        <p class="mut">画像は一括登録では付けられません。登録したあと、下の「登録済みカード」一覧からカードごとに画像を設定できます。</p>
+        <p class="mut">画像URLを使わなかった行は、登録したあと下の「登録済みカード」一覧からカードごとに画像を設定できます。</p>
       </div>
       <h3>登録済みカード</h3><div id="aCards"></div>
       <div id="aCardEdit" class="hidden">
@@ -322,10 +325,12 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
       <div class="card">
         <label>カード名</label><input id="eName">
         <label>カテゴリ</label><input id="eCat">
-        <div class="row"><div style="flex:1"><label>店頭買取価格（円）</label><input id="eStore" type="number" min="0"></div><div style="flex:1"><label>郵送買取価格（円）</label><input id="eMail" type="number" min="0"></div></div>
+        <div class="row"><div style="flex:1"><label>店頭買取価格（素体・円）</label><input id="eStore" type="number" min="0"></div><div style="flex:1"><label>郵送買取価格（素体・円）</label><input id="eMail" type="number" min="0"></div></div>
+        <div class="row"><div style="flex:1"><label>PSA10 店頭価格（円・空欄=受付なし）</label><input id="ePsaStore" type="number" min="0"></div><div style="flex:1"><label>PSA10 郵送価格（円・空欄=受付なし）</label><input id="ePsaMail" type="number" min="0"></div></div>
         <div class="row"><div style="flex:1"><label>買取アップ率（%）</label><input id="eBonus" type="number" min="0"></div><div style="flex:1"><label>買取上限枚数（0=無制限）</label><input id="eLimit" type="number" min="0"></div></div>
         <label>バッジ</label><select id="eBadge"><option value="">なし</option></select>
         <label>公開状態</label><select id="eActive"><option value="1">公開中</option><option value="0">停止</option></select>
+        <label>画像URLから読み込む（任意・入力すると現在の画像と差し替えます）</label><input id="eImageUrl" placeholder="https://example.com/card.jpg">
         <div class="row"><button class="btn primary" id="eSave">変更を保存</button><button class="btn" id="eCancel">キャンセル</button></div>
         <p class="mut">画像の差し替えは、上の「登録済みカード」一覧の画像欄から行えます。</p>
       </div>
@@ -454,30 +459,50 @@ async function loadPublic(){
   renderCards();
 }
 function priceOf(c){return method==='store'?c.storePrice:c.mailPrice;}
+/* PSA10価格（現在の買取方法分）。未設定（受付なし）の場合は null */
+function psaPriceOf(c){return method==='store'?(c.psaStorePrice??null):(c.psaMailPrice??null);}
+/* 区分（素体/PSA10）と買取方法に応じた価格。PSA10が受付なしの場合は null */
+function priceOfKind(c,kind){return kind==='psa10'?psaPriceOf(c):priceOf(c);}
+/* 申込明細の区分表示（自由記入の明細には付けない） */
+function kindLabel(it){return it&&it.kind==='psa10'?'（PSA10）':(it&&it.cardId?'（素体）':'');}
 function renderCards(){
   const q=($('#q').value||'').toLowerCase(), cat=$('#catSel').value;
   const grid=$('#cardGrid'); grid.innerHTML='';
   pub.cards.filter(c=>(!q||c.name.toLowerCase().includes(q))&&(!cat||c.category===cat)).forEach(c=>{
     const blocked=(method==='mail'&&c.badge==='店頭買取限定')||(method==='store'&&c.badge==='郵送買取限定');
+    const hasPsa=c.psaStorePrice!=null||c.psaMailPrice!=null;
+    const psaHere=psaPriceOf(c);
     const d=document.createElement('div'); d.className='card';
     d.innerHTML=`${c.image?`<img class="thumb" src="${c.image}" alt="">`:''}${c.badge?`<span class="badge">${c.badge}</span>`:''}${c.soldOut?'<span class="badge stop">受付終了（買取上限に到達）</span>':''}
       <div><b>${c.name}</b> <span class="mut">${c.category||''}</span></div>
-      <div class="price">${yen(priceOf(c))}</div>
+      <div class="price">${yen(priceOf(c))}<span class="mut" style="font-size:13px">（素体）</span></div>
       <div class="mut">店頭 ${yen(c.storePrice)} ／ 郵送 ${yen(c.mailPrice)}${c.bonusPercent?` ／ 買取アップ率 +${c.bonusPercent}%`:''}</div>
+      ${hasPsa?`<div style="font-weight:700">PSA10価格：${psaHere!=null?yen(psaHere):'この方法では受付なし'}<br><span class="mut" style="font-weight:400">PSA10 店頭 ${c.psaStorePrice!=null?yen(c.psaStorePrice):'受付なし'} ／ 郵送 ${c.psaMailPrice!=null?yen(c.psaMailPrice):'受付なし'}</span></div>`:''}
       ${c.remainingCount!=null?`<div class="mut">残り受付 ${c.remainingCount} 枚</div>`:''}
-      <div class="row"><input type="number" min="1" value="1" style="width:80px" id="qty-${c.id}">
+      <div class="row"><select id="kind-${c.id}" style="width:auto"><option value="raw">素体</option><option value="psa10" ${psaHere==null?'disabled':''}>PSA10${psaHere==null?'（受付なし）':''}</option></select><input type="number" min="1" value="1" style="width:80px" id="qty-${c.id}">
       <button class="btn primary" ${blocked||c.soldOut?'disabled':''}>カートに入れる</button></div>
       ${blocked?'<div class="mut">この買取方法では申込できません</div>':''}`;
-    d.querySelector('button').onclick=()=>{const qv=Math.max(1,parseInt($('#qty-'+c.id).value)||1); cart[c.id]=(cart[c.id]||0)+qv; updateCartCount(); msg('カートに入れました',1);};
+    d.querySelector('button').onclick=()=>{const qv=Math.max(1,parseInt($('#qty-'+c.id).value)||1); const kind=$('#kind-'+c.id).value; const key=c.id+'|'+kind; cart[key]=(cart[key]||0)+qv; updateCartCount(); msg('カートに入れました（'+(kind==='psa10'?'PSA10':'素体')+'）',1);};
     grid.appendChild(d);
   });
   if(!grid.children.length) grid.innerHTML='<p class="mut">該当するカードがありません。</p>';
 }
 $('#q').oninput=renderCards; $('#catSel').onchange=renderCards;
-document.querySelectorAll('#methodSeg button').forEach(b=>b.onclick=()=>{method=b.dataset.m;document.querySelectorAll('#methodSeg button').forEach(x=>x.classList.toggle('on',x===b));renderCards();renderCart();});
+document.querySelectorAll('#methodSeg button').forEach(b=>b.onclick=()=>{
+  method=b.dataset.m;document.querySelectorAll('#methodSeg button').forEach(x=>x.classList.toggle('on',x===b));
+  // 買取方法の変更でPSA10が受け付けられなくなる明細は、カートから外す（サーバーでも拒否されるため）
+  let removed=0;
+  for(const key of Object.keys(cart)){
+    const [id,kind]=key.split('|');
+    if(kind==='psa10'){const c=pub.cards.find(x=>x.id===id); if(c&&priceOfKind(c,'psa10')==null){delete cart[key]; removed++;}}
+  }
+  if(removed){updateCartCount(); msg('買取方法を変更したため、この方法でPSA10を受け付けていない明細をカートから外しました');}
+  renderCards();renderCart();
+});
 function updateCartCount(){const n=Object.values(cart).reduce((a,b)=>a+b,0);$('#cartCount').textContent=n?`(${n})`:'';}
 
-function cartEntries(){return Object.entries(cart).map(([id,qty])=>({card:pub.cards.find(c=>c.id===id),qty})).filter(e=>e.card);}
+/* カートのキーは「カードID|区分」。同じカードの素体とPSA10は別明細になる */
+function cartEntries(){return Object.entries(cart).map(([key,qty])=>{const [id,kind]=key.split('|');return {key,card:pub.cards.find(c=>c.id===id),kind:kind==='psa10'?'psa10':'raw',qty};}).filter(e=>e.card);}
 let myMember=null;
 async function prefillCustomer(){
   if(!memberToken)return;
@@ -501,16 +526,16 @@ function renderCart(){
   prefillCustomer();
   const es=cartEntries(); let total=0;
   $('#cartArea').innerHTML=es.length? '<table><tr><th>カード</th><th>単価（'+(method==='store'?'店頭':'郵送')+'）</th><th>枚数</th><th>小計目安</th><th></th></tr>'+
-    es.map(e=>{const p=priceOf(e.card); total+=p*e.qty; return `<tr><td>${e.card.image?`<img class="thumb-s" src="${e.card.image}" alt=""> `:''}${e.card.name}${e.card.badge?` <span class="badge">${e.card.badge}</span>`:''}</td><td>${yen(p)}</td><td><input type="number" min="1" value="${e.qty}" style="width:70px" onchange="chQty('${e.card.id}',this.value)"></td><td>${yen(p*e.qty)}</td><td><button class="btn" onclick="delItem('${e.card.id}')">削除</button></td></tr>`;}).join('')+
+    es.map(e=>{const p=priceOfKind(e.card,e.kind)||0; total+=p*e.qty; return `<tr><td>${e.card.image?`<img class="thumb-s" src="${e.card.image}" alt=""> `:''}${e.card.name}${kindLabel({kind:e.kind,cardId:e.card.id})}${e.card.badge?` <span class="badge">${e.card.badge}</span>`:''}</td><td>${yen(p)}</td><td><input type="number" min="1" value="${e.qty}" style="width:70px" onchange="chQty('${e.key}',this.value)"></td><td>${yen(p*e.qty)}</td><td><button class="btn" onclick="delItem('${e.key}')">削除</button></td></tr>`;}).join('')+
     `</table><p><b>合計目安：${yen(total)}</b>（査定で変動します）</p>` : '<p class="mut">カートは空です。買取リストからカードを選んでください。</p>';
   $('#freeList').innerHTML=freeItems.map((f,i)=>`<div class="row">${f.name} × ${f.qty} <button class="btn" onclick="freeItems.splice(${i},1);renderCart()">削除</button></div>`).join('');
 }
-window.chQty=(id,v)=>{cart[id]=Math.max(1,parseInt(v)||1);updateCartCount();renderCart();};
-window.delItem=id=>{delete cart[id];updateCartCount();renderCart();};
+window.chQty=(key,v)=>{cart[key]=Math.max(1,parseInt(v)||1);updateCartCount();renderCart();};
+window.delItem=key=>{delete cart[key];updateCartCount();renderCart();};
 $('#freeAdd').onclick=()=>{const n=$('#freeName').value.trim(); if(!n)return; freeItems.push({name:n,qty:Math.max(1,parseInt($('#freeQty').value)||1)}); $('#freeName').value=''; renderCart();};
 $('#submitApp').onclick=async()=>{
   try{
-    const body={method,items:cartEntries().map(e=>({cardId:e.card.id,qty:e.qty})),freeItems,customer:{name:$('#cName').value,phone:$('#cPhone').value,email:$('#cEmail').value,address:$('#cAddress').value,bank:$('#cBank').value,note:$('#cNote').value}};
+    const body={method,items:cartEntries().map(e=>({cardId:e.card.id,kind:e.kind,qty:e.qty})),freeItems,customer:{name:$('#cName').value,phone:$('#cPhone').value,email:$('#cEmail').value,address:$('#cAddress').value,bank:$('#cBank').value,note:$('#cNote').value}};
     const opts={method:'POST',headers:mHead(),body:JSON.stringify(body)};
     const r=await api('/api/applications',opts);
     $('#appResult').innerHTML=`<div class="ok">申込を受け付けました。受付番号：<b>${r.number}</b>（電話番号と合わせて状況確認ができます）</div>`;
@@ -531,13 +556,13 @@ function assessmentHtml(a){
   if(!a.assessmentItems||!a.assessmentItems.some(x=>x.price!=null))return '';
   const hasRet=a.assessmentItems.some(x=>x.returnStatus);
   return '<table><tr><th>カード</th><th>状態</th><th>査定額</th><th>備考</th><th>写真</th><th>返送</th></tr>'+
-    a.assessmentItems.map(x=>`<tr><td>${x.name}</td><td>${x.grade||'-'}</td><td>${x.price!=null?yen(x.price):'-'}</td><td>${x.note||''}</td><td>${(x.photos||[]).map(p=>`<img class="photo" src="${p}">`).join('')}</td><td>${x.returnStatus?`<span class="badge stop">${x.returnStatus==='返送済み'?'返送済み':'返送予定'}</span>`:''}</td></tr>`).join('')+'</table>'+
+    a.assessmentItems.map(x=>`<tr><td>${x.name}${kindLabel(a.items?a.items[x.itemIndex]:null)}</td><td>${x.grade||'-'}</td><td>${x.price!=null?yen(x.price):'-'}</td><td>${x.note||''}</td><td>${(x.photos||[]).map(p=>`<img class="photo" src="${p}">`).join('')}</td><td>${x.returnStatus?`<span class="badge stop">${x.returnStatus==='返送済み'?'返送済み':'返送予定'}</span>`:''}</td></tr>`).join('')+'</table>'+
     (a.totalAmount!=null?`<p><b>査定合計：${yen(a.totalAmount)}</b>${hasRet&&a.payableAmount!=null?` ｜ <b>お支払い額（返送分を除く）：${yen(a.payableAmount)}</b>`:''}</p>`:'')+
     memberReturnBoxHtml(a);
 }
 function appHtml(a,respond){
   return `<div class="card"><b>${a.number}</b> ｜ ${a.method==='store'?'店頭買取':'郵送買取'} ｜ 状態：${a.status}<br>
-  ${a.items.map(i=>`${i.image?`<img class="thumb-s" src="${i.image}" alt=""> `:''}${i.name} × ${i.qty}`).join('、')}${assessmentHtml(a)}
+  ${a.items.map(i=>`${i.image?`<img class="thumb-s" src="${i.image}" alt=""> `:''}${i.name}${kindLabel(i)} × ${i.qty}`).join('、')}${assessmentHtml(a)}
   ${a.signature?`<div class="row" style="margin-top:8px"><span class="mut">承諾サイン：</span><img class="photo" src="${a.signature}"><span class="mut">承諾日時：${fmtDate(a.acceptedAt)}</span></div>`:''}
   ${a.status==='支払い完了'&&a.paidAt?`<div class="ok" style="margin-top:8px">お支払いが完了しました（振込完了日時：${fmtDate(a.paidAt)}${a.paidAmount!=null?` ｜ お支払い金額：${yen(a.paidAmount)}`:''}）</div>`:''}
   ${respond&&a.status==='査定額提示済み'?`<div style="margin-top:10px">
@@ -741,8 +766,8 @@ let adminData=null, appFilter='';
 async function loadAdmin(){
   adminData=await api('/api/admin/overview',{headers:aHead()});
   $('#adminAuth').innerHTML=''; $('#adminBody').classList.remove('hidden');
-  $('#aCards').innerHTML='<table><tr><th>カード</th><th>画像</th><th>店頭</th><th>郵送</th><th>アップ率</th><th>バッジ</th><th>上限</th><th>申込済</th><th>状態</th><th>操作</th></tr>'+
-    adminData.cards.map(c=>`<tr><td>${c.name}<br><span class="mut">${c.category||''}</span></td><td>${c.image?`<img class="thumb-s" src="${c.image}" alt="">`:'<span class="mut">なし</span>'}<br><input type="file" accept="image/jpeg,image/png" id="ci-${c.id}" style="width:180px"><div class="row"><button class="btn" onclick="setCardImage('${c.id}')">${c.image?'差し替え':'設定'}</button>${c.image?`<button class="btn" onclick="delCardImage('${c.id}')">画像を削除</button>`:''}</div></td><td>${yen(c.storePrice)}</td><td>${yen(c.mailPrice)}</td><td>+${c.bonusPercent}%</td><td>${c.badge||''}</td><td>${c.limitQuantity||'無制限'}</td><td>${c.appliedCount}枚${c.soldOut?'（受付終了）':''}</td><td>${c.active?'公開中':'停止'}</td><td><button class="btn" onclick="editCard('${c.id}')">編集</button> <button class="btn danger" onclick="delCard('${c.id}')">カードを削除</button></td></tr>`).join('')+'</table>';
+  $('#aCards').innerHTML='<table><tr><th>カード</th><th>画像</th><th>店頭（素体）</th><th>郵送（素体）</th><th>PSA10 店頭／郵送</th><th>アップ率</th><th>バッジ</th><th>上限</th><th>申込済</th><th>状態</th><th>操作</th></tr>'+
+    adminData.cards.map(c=>`<tr><td>${c.name}<br><span class="mut">${c.category||''}</span></td><td>${c.image?`<img class="thumb-s" src="${c.image}" alt="">`:'<span class="mut">なし</span>'}<br><input type="file" accept="image/jpeg,image/png" id="ci-${c.id}" style="width:180px"><div class="row"><button class="btn" onclick="setCardImage('${c.id}')">${c.image?'差し替え':'設定'}</button>${c.image?`<button class="btn" onclick="delCardImage('${c.id}')">画像を削除</button>`:''}</div></td><td>${yen(c.storePrice)}</td><td>${yen(c.mailPrice)}</td><td>${(c.psaStorePrice!=null||c.psaMailPrice!=null)?`${c.psaStorePrice!=null?yen(c.psaStorePrice):'-'}／${c.psaMailPrice!=null?yen(c.psaMailPrice):'-'}`:'<span class="mut">受付なし</span>'}</td><td>+${c.bonusPercent}%</td><td>${c.badge||''}</td><td>${c.limitQuantity||'無制限'}</td><td>${c.appliedCount}枚${c.soldOut?'（受付終了）':''}</td><td>${c.active?'公開中':'停止'}</td><td><button class="btn" onclick="editCard('${c.id}')">編集</button> <button class="btn danger" onclick="delCard('${c.id}')">カードを削除</button></td></tr>`).join('')+'</table>';
   const fsel=$('#aAppFilter');
   fsel.innerHTML='<option value="">すべて</option>'+adminData.statuses.map(s=>`<option value="${s}" ${s===appFilter?'selected':''}>${s}</option>`).join('');
   renderAdminApps();
@@ -761,7 +786,7 @@ function renderAdminApps(){
   $('#aApps').innerHTML=list.length? list.map(a=>`
     <div class="card"><b>${a.number}</b> ｜ ${a.method==='store'?'店頭':'郵送'} ｜ ${a.customer.name}（${a.customer.phone}）${a.memberRank?` ｜ 会員ランク：${a.memberRank}`:''} ｜ 状態：${a.status}
     <br><span class="mut">メール：${a.customer.email||'-'} ｜ 住所：${a.customer.address||'-'} ｜ 振込先：${a.customer.bank||'-'} ｜ 備考：${a.customer.note||'-'} ｜ 申込日時：${fmtDate(a.createdAt)}</span>
-    <br>${a.items.map(i=>`${i.name} × ${i.qty}（掲載 ${yen(i.unitListPrice)}）`).join('、')}${returnBadgeHtml(a)}
+    <br>${a.items.map(i=>`${i.name}${kindLabel(i)} × ${i.qty}（掲載 ${yen(i.unitListPrice)}）`).join('、')}${returnBadgeHtml(a)}
     ${a.signature?`<div class="row" style="margin-top:6px"><span class="mut">承諾サイン：</span><img class="photo" src="${a.signature}"><span class="mut">承諾日時：${fmtDate(a.acceptedAt)}</span></div>`:''}
     ${a.status==='支払い完了'?`<div style="margin-top:6px"><span class="mut">振込完了日時：${fmtDate(a.paidAt)}${a.paidAmount!=null?` ｜ お支払い額：${yen(a.paidAmount)}`:''}${a.paymentAmountMemo!=null?` ｜ 振込金額メモ：${yen(a.paymentAmountMemo)}`:''}</span><br>${(a.paymentPhotos||[]).map(p=>`<img class="photo" src="${p}">`).join('')}</div>`:''}
     <div class="row"><select id="st-${a.id}" style="width:auto">${adminData.statuses.filter(s=>s!=='支払い完了'||s===a.status).map(s=>`<option ${s===a.status?'selected':''}>${s}</option>`).join('')}</select>
@@ -793,7 +818,7 @@ function renderAdminPayments(){
     return `
     <div class="card"><b>${a.number}</b> ｜ ${a.method==='store'?'店頭':'郵送'} ｜ ${a.customer.name}（${a.customer.phone}） ｜ 状態：${a.status}
     <br><span class="mut">振込先：${a.customer.bank||'-'} ｜ メール：${a.customer.email||'-'} ｜ 住所：${a.customer.address||'-'}</span>
-    <br>${a.items.map(i=>`${i.name} × ${i.qty}`).join('、')}
+    <br>${a.items.map(i=>`${i.name}${kindLabel(i)} × ${i.qty}`).join('、')}
     <br>振込金額（お支払い額）：<b>${yen(pay)}</b>${retN?`<br><span class="mut">査定合計 ${yen(a.totalAmount)} − 返送分 ${yen((a.totalAmount||0)-pay)}（返送対象 ${retN} 枚：${returnGroupText(a)}）</span>`:''}
     ${a.signature?`<div class="row" style="margin-top:6px"><span class="mut">承諾サイン：</span><img class="photo" src="${a.signature}"><span class="mut">承諾日時：${fmtDate(a.acceptedAt)}</span></div>`:''}
     <div class="row" style="margin-top:8px"><input type="file" accept="image/jpeg,image/png" multiple id="pay-${a.id}" style="width:auto"><span class="mut">振込明細などの写真（必須・最大6枚）</span></div>
@@ -862,11 +887,11 @@ function renderAdminMembers(){
     : '<p class="mut">会員はまだいません。</p>';
 }
 function assessForm(a){
-  return a.assessmentItems.map((x,i)=>`<div class="card"><b>${x.name}（${x.unitIndex+1}枚目）</b>
+  return a.assessmentItems.map((x,i)=>`<div class="card"><b>${x.name}${kindLabel(a.items[x.itemIndex])}（${x.unitIndex+1}枚目）</b>
     <div class="row">状態：${['A','B','C','D'].map(g=>`<button type="button" class="btn" id="gr-${a.id}-${i}-${g}" onclick="setGrade('${a.id}',${i},'${g}')">${g}</button>`).join('')}<span id="grv-${a.id}-${i}">${x.grade||'未選択'}</span></div>
     <div class="row"><input type="number" placeholder="査定額（円）" id="pr-${a.id}-${i}" value="${x.price??''}" style="width:150px">
     <button type="button" class="btn" onclick="fullPrice('${a.id}',${i})">満額</button>
-    <span class="mut">掲載価格：${yen(a.items[x.itemIndex].unitListPrice)}</span></div>
+    <span class="mut">掲載価格（${a.items[x.itemIndex].kind==='psa10'?'PSA10':'素体'}・${a.method==='store'?'店頭':'郵送'}）：${yen(a.items[x.itemIndex].unitListPrice)}</span></div>
     <input placeholder="備考" id="nt-${a.id}-${i}" value="${x.note||''}">
     <div class="row"><span>返送：</span>${x.returnStatus?`<span class="badge stop">${x.returnStatus}</span>`:'<span class="mut">買取対象</span>'}
     ${x.returnStatus!=='返送待ち'?`<button type="button" class="btn" onclick="setReturnItem('${a.id}',${i},'返送待ち')">返送対象にする</button>`:''}
@@ -1038,6 +1063,8 @@ window.editCard=cid=>{
   $('#eBadge').innerHTML='<option value="">なし</option>'+adminData.badges.map(b=>`<option ${b===c.badge?'selected':''}>${b}</option>`).join('');
   $('#eName').value=c.name||''; $('#eCat').value=c.category||'';
   $('#eStore').value=c.storePrice; $('#eMail').value=c.mailPrice;
+  $('#ePsaStore').value=c.psaStorePrice??''; $('#ePsaMail').value=c.psaMailPrice??'';
+  $('#eImageUrl').value='';
   $('#eBonus').value=c.bonusPercent||0; $('#eLimit').value=c.limitQuantity||0;
   $('#eActive').value=c.active?'1':'0';
   $('#aCardEdit').classList.remove('hidden');
@@ -1047,18 +1074,21 @@ $('#eCancel').onclick=()=>{editingCardId=null;$('#aCardEdit').classList.add('hid
 $('#eSave').onclick=async()=>{
   if(!editingCardId)return;
   try{
-    await api(`/api/admin/cards/${editingCardId}`,{method:'PUT',headers:aHead(),body:JSON.stringify({name:$('#eName').value,category:$('#eCat').value,storePrice:$('#eStore').value,mailPrice:$('#eMail').value,bonusPercent:$('#eBonus').value,limitQuantity:$('#eLimit').value,badge:$('#eBadge').value,active:$('#eActive').value==='1'})});
-    editingCardId=null; $('#aCardEdit').classList.add('hidden');
+    await api(`/api/admin/cards/${editingCardId}`,{method:'PUT',headers:aHead(),body:JSON.stringify({name:$('#eName').value,category:$('#eCat').value,storePrice:$('#eStore').value,mailPrice:$('#eMail').value,psaStorePrice:$('#ePsaStore').value,psaMailPrice:$('#ePsaMail').value,imageUrl:$('#eImageUrl').value.trim(),bonusPercent:$('#eBonus').value,limitQuantity:$('#eLimit').value,badge:$('#eBadge').value,active:$('#eActive').value==='1'})});
+    editingCardId=null; $('#aCardEdit').classList.add('hidden'); $('#eImageUrl').value='';
     msg('カードを更新しました',1); loadAdmin(); loadPublic();
   }catch(e){msg(e.message);}
 };
 $('#aAddCard').onclick=async()=>{
+  const imgUrl=$('#aImageUrl').value.trim();
   const imgFile=$('#aImage').files[0]; let imgData=null;
-  if(imgFile){ imgData=await openCropEditor(imgFile); if(!imgData){msg('画像編集をキャンセルしたため、カード登録を中止しました');return;} }
+  // 画像URLが入力されている場合はそちらを優先し、切り取り編集は経由しない
+  if(!imgUrl&&imgFile){ imgData=await openCropEditor(imgFile); if(!imgData){msg('画像編集をキャンセルしたため、カード登録を中止しました');return;} }
   try{
-    const r=await api('/api/admin/cards',{method:'POST',headers:aHead(),body:JSON.stringify({name:$('#aName').value,category:$('#aCat').value,storePrice:$('#aStore').value,mailPrice:$('#aMail').value,bonusPercent:$('#aBonus').value,limitQuantity:$('#aLimit').value,badge:$('#aBadge').value})});
+    const r=await api('/api/admin/cards',{method:'POST',headers:aHead(),body:JSON.stringify({name:$('#aName').value,category:$('#aCat').value,storePrice:$('#aStore').value,mailPrice:$('#aMail').value,psaStorePrice:$('#aPsaStore').value,psaMailPrice:$('#aPsaMail').value,imageUrl:imgUrl,bonusPercent:$('#aBonus').value,limitQuantity:$('#aLimit').value,badge:$('#aBadge').value})});
     if(imgData)await uploadCardImageData(r.card.id,imgData);
-    $('#aImage').value='';msg('カードを登録しました',1);loadAdmin();loadPublic();
+    $('#aImage').value=''; $('#aImageUrl').value=''; $('#aPsaStore').value=''; $('#aPsaMail').value='';
+    msg('カードを登録しました',1);loadAdmin();loadPublic();
   }catch(e){msg(e.message);}};
 /* ---- カード一括登録：貼り付け/CSVを解析し、プレビュー（件数・エラー行・重複）を確認してから登録する ---- */
 const BULK_MAX_ROWS=500;
@@ -1097,9 +1127,10 @@ function parseBulkText(text){
     const cells=splitBulkLine(line);
     const r={row:lineNo,name:(cells[0]||'').trim(),category:(cells[1]||'').trim(),
       storePrice:cells[2]||'',mailPrice:cells[3]||'',bonusPercent:cells[4]||'',
-      badgeRaw:(cells[5]||'').trim(),badge:'',limitQuantity:cells[6]||'',errors:[],dup:null};
+      badgeRaw:(cells[5]||'').trim(),badge:'',limitQuantity:cells[6]||'',
+      psaStorePrice:cells[7]||'',psaMailPrice:cells[8]||'',imageUrl:(cells[9]||'').trim(),errors:[],dup:null};
     if(!r.name)r.errors.push('カード名がありません');
-    for(const [key,label] of [['storePrice','店頭価格'],['mailPrice','郵送価格'],['bonusPercent','アップ率'],['limitQuantity','買取上限枚数']]){
+    for(const [key,label] of [['storePrice','店頭価格'],['mailPrice','郵送価格'],['bonusPercent','アップ率'],['limitQuantity','買取上限枚数'],['psaStorePrice','PSA10店頭価格'],['psaMailPrice','PSA10郵送価格']]){
       const s=bulkNumStr(r[key]);
       if(s!==''&&(!Number.isFinite(Number(s))||Number(s)<0))r.errors.push(label+'が数値ではありません');
     }
@@ -1134,8 +1165,8 @@ function renderBulkPreview(){
     h+='<p><b>重複のためスキップされる行</b></p><ul>'+dups.map(r=>'<li>行'+r.row+'：「'+r.name+'」は'+r.dup+'（上書きはしません）</li>').join('')+'</ul>';
   }
   if(ok.length){
-    h+='<table><tr><th>行</th><th>カード名</th><th>カテゴリ</th><th>店頭</th><th>郵送</th><th>アップ率</th><th>バッジ</th><th>上限</th></tr>'+
-      ok.map(r=>'<tr><td>'+r.row+'</td><td>'+r.name+'</td><td>'+(r.category||'')+'</td><td>'+(bulkNumStr(r.storePrice)||'0')+'</td><td>'+(bulkNumStr(r.mailPrice)||'0')+'</td><td>'+(bulkNumStr(r.bonusPercent)||'0')+'%</td><td>'+(r.badge||'')+'</td><td>'+(bulkNumStr(r.limitQuantity)||'無制限')+'</td></tr>').join('')+'</table>';
+    h+='<table><tr><th>行</th><th>カード名</th><th>カテゴリ</th><th>店頭（素体）</th><th>郵送（素体）</th><th>アップ率</th><th>バッジ</th><th>上限</th><th>PSA10 店頭／郵送</th><th>画像URL</th></tr>'+
+      ok.map(r=>'<tr><td>'+r.row+'</td><td>'+r.name+'</td><td>'+(r.category||'')+'</td><td>'+(bulkNumStr(r.storePrice)||'0')+'</td><td>'+(bulkNumStr(r.mailPrice)||'0')+'</td><td>'+(bulkNumStr(r.bonusPercent)||'0')+'%</td><td>'+(r.badge||'')+'</td><td>'+(bulkNumStr(r.limitQuantity)||'無制限')+'</td><td>'+((bulkNumStr(r.psaStorePrice)||bulkNumStr(r.psaMailPrice))?((bulkNumStr(r.psaStorePrice)||'-')+'／'+(bulkNumStr(r.psaMailPrice)||'-')):'受付なし')+'</td><td>'+(r.imageUrl?'あり':'')+'</td></tr>').join('')+'</table>';
     if(rows.length<=BULK_MAX_ROWS)h+='<button class="btn primary" id="aBulkConfirm" style="margin-top:8px">この内容で登録する（'+ok.length+'件）</button>';
   } else if(!errs.length&&!dups.length){
     h+='<p class="mut">登録できる行がありません。テキストを入力してください。</p>';
@@ -1151,9 +1182,10 @@ async function confirmBulk(){
   if(!ok.length)return;
   const btn=$('#aBulkConfirm'); if(btn)btn.disabled=true;
   try{
-    const r=await api('/api/admin/cards/bulk',{method:'POST',headers:aHead(),body:JSON.stringify({cards:ok.map(x=>({row:x.row,name:x.name,category:x.category,storePrice:x.storePrice,mailPrice:x.mailPrice,bonusPercent:x.bonusPercent,badge:x.badge,limitQuantity:x.limitQuantity}))})});
+    const r=await api('/api/admin/cards/bulk',{method:'POST',headers:aHead(),body:JSON.stringify({cards:ok.map(x=>({row:x.row,name:x.name,category:x.category,storePrice:x.storePrice,mailPrice:x.mailPrice,bonusPercent:x.bonusPercent,badge:x.badge,limitQuantity:x.limitQuantity,psaStorePrice:x.psaStorePrice,psaMailPrice:x.psaMailPrice,imageUrl:x.imageUrl}))})});
     let text='一括登録が完了しました：'+r.created+'件を登録しました。';
     if(r.skipped&&r.skipped.length)text+=' スキップ '+r.skipped.length+'件（'+r.skipped.map(s=>'行'+s.row+'：'+s.reason).join('／')+'）';
+    if(r.warnings&&r.warnings.length)text+=' 画像の警告 '+r.warnings.length+'件（'+r.warnings.map(s=>'行'+s.row+'：'+s.reason).join('／')+'）';
     $('#aBulkResult').innerHTML='<p><b>'+text+'</b></p>';
     if(btn)btn.remove();
     $('#aBulkText').value=''; bulkParsed=null;
