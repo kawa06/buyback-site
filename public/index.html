@@ -64,6 +64,7 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
     <button data-t="aSecCards">カード管理</button>
     <button data-t="aSecApps">申込一覧</button>
     <button data-t="aSecPayments">振込待ち一覧</button>
+    <button data-t="aSecReturns">返送一覧</button>
     <button data-t="aSecMembers">お客様一覧</button>
     <button data-t="aSecSettings">ランク・店舗情報</button>
     <button data-t="aSecSecurity">セキュリティ</button>
@@ -298,6 +299,11 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
       <p class="mut">お客様がサイン承諾した申込がここに溜まります。実際に振り込んだら、振込明細などの写真を添付して「振込完了にする」を押してください（写真がないと完了できません）。</p>
       <div id="aPayments"></div>
       </div>
+      <div id="aSecReturns">
+      <h3>返送一覧</h3>
+      <p class="mut">返送が必要な申込がここに集まります。「どのカードを何枚返送するか」が申込ごとに分かります。実際に返送したら、明細ごとに「返送済みにする」を押してください。</p>
+      <div id="aReturns"></div>
+      </div>
       <div id="aSecMembers">
       <h3>お客様（会員）一覧</h3><div id="aMembers"></div>
       </div>
@@ -464,17 +470,28 @@ $('#submitApp').onclick=async()=>{
     cart={}; freeItems=[]; updateCartCount(); renderCart(); loadPublic();
   }catch(e){$('#appResult').innerHTML=`<div class="err">${e.message}</div>`;}
 };
+/* 返送されるカードの内訳（お客様向け）：どのカードが・何枚・返送済みかどうか */
+function memberReturnBoxHtml(a){
+  const rs=(a.assessmentItems||[]).filter(x=>x.returnStatus);
+  if(!rs.length)return '';
+  const g={};
+  for(const x of rs){const k=x.name+'|'+(x.grade||'')+'|'+x.returnStatus; g[k]=g[k]||{name:x.name,grade:x.grade,st:x.returnStatus,n:0}; g[k].n++;}
+  const lines=Object.values(g).map(v=>`${v.name}${v.grade?`（状態${v.grade}）`:''} × ${v.n}枚（${v.returnStatus==='返送済み'?'返送済み':'返送予定'}）`).join('、');
+  return `<div style="background:#fff7e6;border:1px solid #e5c07b;border-radius:8px;padding:10px;margin-top:8px"><b>返送されるカード：</b>${lines}<br><span class="mut">上記のカードは買取対象外となり、店舗からご登録の住所へ返送されます。お支払い額は返送分を除いた金額です。</span></div>`;
+}
 function assessmentHtml(a){
   if(!a.assessmentItems||!a.assessmentItems.some(x=>x.price!=null))return '';
-  return '<table><tr><th>カード</th><th>状態</th><th>査定額</th><th>備考</th><th>写真</th></tr>'+
-    a.assessmentItems.map(x=>`<tr><td>${x.name}</td><td>${x.grade||'-'}</td><td>${x.price!=null?yen(x.price):'-'}</td><td>${x.note||''}</td><td>${(x.photos||[]).map(p=>`<img class="photo" src="${p}">`).join('')}</td></tr>`).join('')+'</table>'+
-    (a.totalAmount!=null?`<p><b>査定合計：${yen(a.totalAmount)}</b></p>`:'');
+  const hasRet=a.assessmentItems.some(x=>x.returnStatus);
+  return '<table><tr><th>カード</th><th>状態</th><th>査定額</th><th>備考</th><th>写真</th><th>返送</th></tr>'+
+    a.assessmentItems.map(x=>`<tr><td>${x.name}</td><td>${x.grade||'-'}</td><td>${x.price!=null?yen(x.price):'-'}</td><td>${x.note||''}</td><td>${(x.photos||[]).map(p=>`<img class="photo" src="${p}">`).join('')}</td><td>${x.returnStatus?`<span class="badge stop">${x.returnStatus==='返送済み'?'返送済み':'返送予定'}</span>`:''}</td></tr>`).join('')+'</table>'+
+    (a.totalAmount!=null?`<p><b>査定合計：${yen(a.totalAmount)}</b>${hasRet&&a.payableAmount!=null?` ｜ <b>お支払い額（返送分を除く）：${yen(a.payableAmount)}</b>`:''}</p>`:'')+
+    memberReturnBoxHtml(a);
 }
 function appHtml(a,respond){
   return `<div class="card"><b>${a.number}</b> ｜ ${a.method==='store'?'店頭買取':'郵送買取'} ｜ 状態：${a.status}<br>
   ${a.items.map(i=>`${i.image?`<img class="thumb-s" src="${i.image}" alt=""> `:''}${i.name} × ${i.qty}`).join('、')}${assessmentHtml(a)}
   ${a.signature?`<div class="row" style="margin-top:8px"><span class="mut">承諾サイン：</span><img class="photo" src="${a.signature}"><span class="mut">承諾日時：${fmtDate(a.acceptedAt)}</span></div>`:''}
-  ${a.status==='支払い完了'&&a.paidAt?`<div class="ok" style="margin-top:8px">お支払いが完了しました（振込完了日時：${fmtDate(a.paidAt)}）</div>`:''}
+  ${a.status==='支払い完了'&&a.paidAt?`<div class="ok" style="margin-top:8px">お支払いが完了しました（振込完了日時：${fmtDate(a.paidAt)}${a.paidAmount!=null?` ｜ お支払い金額：${yen(a.paidAmount)}`:''}）</div>`:''}
   ${respond&&a.status==='査定額提示済み'?`<div style="margin-top:10px">
     <p class="mut">査定内容をご確認のうえ、下の欄に指またはマウスでサインを描き、「サインして承諾する」を押してください。サインをもって承諾が成立し、振込手続きが開始されます。</p>
     <canvas class="sigpad" id="sig-${a.id}" width="600" height="200" style="width:100%;max-width:600px;height:200px;border:1px solid var(--line);border-radius:8px;background:#fff;touch-action:none"></canvas>
@@ -562,6 +579,7 @@ async function loadAdmin(){
   fsel.innerHTML='<option value="">すべて</option>'+adminData.statuses.map(s=>`<option value="${s}" ${s===appFilter?'selected':''}>${s}</option>`).join('');
   renderAdminApps();
   renderAdminPayments();
+  renderAdminReturns();
   renderAdminMembers();
   $('#aRanks').innerHTML=adminData.rankTiers.map((t,i)=>`<div class="row"><input value="${t.name}" id="rk-n-${i}" style="width:110px"><span>件数</span><input type="number" value="${t.minCount}" id="rk-c-${i}" style="width:80px"><span>累計¥</span><input type="number" value="${t.minAmount}" id="rk-a-${i}" style="width:110px"><span>+％</span><input type="number" value="${t.bonusPercent}" id="rk-b-${i}" style="width:70px"><input value="${t.perks||''}" id="rk-p-${i}" placeholder="特典" style="flex:1"></div>`).join('');
   const s=adminData.settings; $('#sName').value=s.shopName;$('#sAddr').value=s.address;$('#sHours').value=s.hours;$('#sPermit').value=s.permitNumber;$('#sShip').value=s.shippingAddress;
@@ -574,39 +592,96 @@ function renderAdminApps(){
   $('#aApps').innerHTML=list.length? list.map(a=>`
     <div class="card"><b>${a.number}</b> ｜ ${a.method==='store'?'店頭':'郵送'} ｜ ${a.customer.name}（${a.customer.phone}）${a.memberRank?` ｜ 会員ランク：${a.memberRank}`:''} ｜ 状態：${a.status}
     <br><span class="mut">メール：${a.customer.email||'-'} ｜ 住所：${a.customer.address||'-'} ｜ 振込先：${a.customer.bank||'-'} ｜ 備考：${a.customer.note||'-'} ｜ 申込日時：${fmtDate(a.createdAt)}</span>
-    <br>${a.items.map(i=>`${i.name} × ${i.qty}（掲載 ${yen(i.unitListPrice)}）`).join('、')}
+    <br>${a.items.map(i=>`${i.name} × ${i.qty}（掲載 ${yen(i.unitListPrice)}）`).join('、')}${returnBadgeHtml(a)}
     ${a.signature?`<div class="row" style="margin-top:6px"><span class="mut">承諾サイン：</span><img class="photo" src="${a.signature}"><span class="mut">承諾日時：${fmtDate(a.acceptedAt)}</span></div>`:''}
-    ${a.status==='支払い完了'?`<div style="margin-top:6px"><span class="mut">振込完了日時：${fmtDate(a.paidAt)}${a.paymentAmountMemo!=null?` ｜ 振込金額メモ：${yen(a.paymentAmountMemo)}`:''}</span><br>${(a.paymentPhotos||[]).map(p=>`<img class="photo" src="${p}">`).join('')}</div>`:''}
+    ${a.status==='支払い完了'?`<div style="margin-top:6px"><span class="mut">振込完了日時：${fmtDate(a.paidAt)}${a.paidAmount!=null?` ｜ お支払い額：${yen(a.paidAmount)}`:''}${a.paymentAmountMemo!=null?` ｜ 振込金額メモ：${yen(a.paymentAmountMemo)}`:''}</span><br>${(a.paymentPhotos||[]).map(p=>`<img class="photo" src="${p}">`).join('')}</div>`:''}
     <div class="row"><select id="st-${a.id}" style="width:auto">${adminData.statuses.filter(s=>s!=='支払い完了'||s===a.status).map(s=>`<option ${s===a.status?'selected':''}>${s}</option>`).join('')}</select>
     <button class="btn" onclick="setStatus('${a.id}')">ステータス変更</button>
     <button class="btn" onclick="toggleAssess('${a.id}')">査定入力</button></div>
     <div id="as-${a.id}" class="hidden">${assessForm(a)}</div></div>`).join('') : '<p class="mut">該当する申込はありません。</p>';
 }
+/* 返送対象の明細（1枚単位）を取り出す。_i は明細のインデックス */
+function returnItemsOf(a){return (a.assessmentItems||[]).map((x,i)=>({...x,_i:i})).filter(x=>x.returnStatus);}
+/* 返送対象を「カード名（状態）× n枚」でまとめた表示文字列 */
+function returnGroupText(a,onlyStatus){
+  const rs=returnItemsOf(a).filter(x=>!onlyStatus||x.returnStatus===onlyStatus);
+  const g={};
+  for(const x of rs){const k=x.name+'|'+(x.grade||''); g[k]=g[k]||{name:x.name,grade:x.grade,n:0}; g[k].n++;}
+  return Object.values(g).map(v=>`${v.name}${v.grade?`（状態${v.grade}）`:''} × ${v.n}枚`).join('、');
+}
+/* 申込カード内に出す返送サマリ（管理・申込一覧用） */
+function returnBadgeHtml(a){
+  const rs=returnItemsOf(a); if(!rs.length)return '';
+  const wait=rs.filter(x=>x.returnStatus==='返送待ち').length, done=rs.length-wait;
+  return `<br><span class="badge stop">返送対象 ${rs.length} 枚（返送待ち ${wait} ／ 返送済み ${done}）</span> <span class="mut">${returnGroupText(a)}</span>`;
+}
 /* 振込待ち一覧：サイン承諾済み（成立・振込待ち／振込手続き中）だけが集まる。振込写真を添付して完了する */
 function renderAdminPayments(){
   if(!adminData)return;
   const list=adminData.applications.filter(a=>['成立・振込待ち','振込手続き中','承諾済み'].includes(a.status));
-  $('#aPayments').innerHTML=list.length? list.map(a=>`
+  $('#aPayments').innerHTML=list.length? list.map(a=>{
+    const pay=a.payableAmount??a.totalAmount??0, retN=returnItemsOf(a).length;
+    return `
     <div class="card"><b>${a.number}</b> ｜ ${a.method==='store'?'店頭':'郵送'} ｜ ${a.customer.name}（${a.customer.phone}） ｜ 状態：${a.status}
     <br><span class="mut">振込先：${a.customer.bank||'-'} ｜ メール：${a.customer.email||'-'} ｜ 住所：${a.customer.address||'-'}</span>
     <br>${a.items.map(i=>`${i.name} × ${i.qty}`).join('、')}
-    <br>振込金額（査定合計）：<b>${yen(a.totalAmount)}</b>
+    <br>振込金額（お支払い額）：<b>${yen(pay)}</b>${retN?`<br><span class="mut">査定合計 ${yen(a.totalAmount)} − 返送分 ${yen((a.totalAmount||0)-pay)}（返送対象 ${retN} 枚：${returnGroupText(a)}）</span>`:''}
     ${a.signature?`<div class="row" style="margin-top:6px"><span class="mut">承諾サイン：</span><img class="photo" src="${a.signature}"><span class="mut">承諾日時：${fmtDate(a.acceptedAt)}</span></div>`:''}
     <div class="row" style="margin-top:8px"><input type="file" accept="image/jpeg,image/png" multiple id="pay-${a.id}" style="width:auto"><span class="mut">振込明細などの写真（必須・最大6枚）</span></div>
-    <div class="row"><input type="number" placeholder="振込金額メモ（任意）" id="payamt-${a.id}" style="width:200px" value="${a.totalAmount??''}">
-    <button class="btn green" onclick="completePayment('${a.id}')">振込完了にする</button></div></div>`).join('') : '<p class="mut">振込待ちの申込はありません。</p>';
+    <div class="row"><input type="number" placeholder="振込金額メモ（任意）" id="payamt-${a.id}" style="width:200px" value="${pay}">
+    <button class="btn green" id="paybtn-${a.id}" onclick="completePayment('${a.id}')">振込完了にする</button></div>
+    <div id="paymsg-${a.id}"></div></div>`;}).join('') : '<p class="mut">振込待ちの申込はありません。</p>';
 }
+/* 振込カード内のその場にメッセージを出す（画面上部の共通メッセージにも出す） */
+function payMsg(aid,t,ok){const el=$('#paymsg-'+aid); if(el)el.innerHTML=t?`<div class="${ok?'ok':'err'}">${t}</div>`:''; msg(t,ok);}
 window.completePayment=async aid=>{
+  const btn=$('#paybtn-'+aid); if(btn)btn.disabled=true;
   try{
     const a=adminData.applications.find(x=>x.id===aid);
     let photos=((a&&a.paymentPhotos)||[]).slice();
     const files=$('#pay-'+aid).files;
-    for(const f of files){ if(photos.length>=6)break; const data=await readFileDataURL(f);
+    for(const f of files){ if(photos.length>=6)break; const data=await fileToDataURLCompressed(f);
       const up=await api(`/api/admin/applications/${aid}/photo`,{method:'POST',headers:aHead(),body:JSON.stringify({data})}); photos.push(up.url); }
-    if(!photos.length){msg('振込明細などの写真を添付してください（写真がないと完了できません）');return;}
+    if(!photos.length){payMsg(aid,'振込明細などの写真を添付してください（写真がないと完了できません）');return;}
     if(!confirm('振込写真を添付して、この申込を支払い完了にしますか？'))return;
     await api(`/api/admin/applications/${aid}/complete-payment`,{method:'POST',headers:aHead(),body:JSON.stringify({photos,amount:$('#payamt-'+aid).value})});
     msg('振込完了を記録しました',1); loadAdmin(); loadPublic();
+  }catch(e){payMsg(aid,'振込完了に失敗しました：'+e.message);}
+  finally{const b2=$('#paybtn-'+aid); if(b2)b2.disabled=false;}
+};
+/* 返送一覧：返送待ちの明細がある申込を集め、「何を何枚返すか」と残り作業が一目で分かるようにする */
+function renderAdminReturns(){
+  if(!adminData)return;
+  const apps=adminData.applications.filter(a=>returnItemsOf(a).length);
+  const pending=apps.filter(a=>returnItemsOf(a).some(x=>x.returnStatus==='返送待ち'));
+  const done=apps.filter(a=>!returnItemsOf(a).some(x=>x.returnStatus==='返送待ち'));
+  let html='';
+  if(pending.length){
+    html+=pending.map(a=>{
+      const rs=returnItemsOf(a);
+      const wait=rs.filter(x=>x.returnStatus==='返送待ち');
+      return `<div class="card"><b>${a.number}</b> ｜ ${a.method==='store'?'店頭':'郵送'} ｜ ${a.customer.name}（${a.customer.phone}） ｜ 状態：${a.status}
+      <br><span class="mut">返送先住所：${a.customer.address||'-'} ｜ メール：${a.customer.email||'-'}</span>
+      <div style="margin-top:6px"><b>返送するカード：</b>${returnGroupText(a,'返送待ち')||'なし'}<br>
+      <span class="mut">返送残り ${wait.length} 枚 ／ 返送済み ${rs.length-wait.length} 枚</span></div>
+      ${rs.map(x=>`<div class="row" style="margin-top:6px"><span>${x.name}${x.grade?`（状態${x.grade}）`:''}（${x.unitIndex+1}枚目）</span>
+        <span class="badge ${x.returnStatus==='返送待ち'?'stop':''}">${x.returnStatus}</span>
+        ${x.returnStatus==='返送待ち'
+          ? `<button class="btn" onclick="setReturnItem('${a.id}',${x._i},'返送済み')">返送済みにする</button>`
+          : `<button class="btn" onclick="setReturnItem('${a.id}',${x._i},'返送待ち')">返送待ちに戻す</button>`}
+      </div>`).join('')}
+      </div>`;}).join('');
+  } else html+='<p class="mut">返送待ちの申込はありません。</p>';
+  if(done.length){
+    html+='<h4>返送が終わった申込</h4>'+done.map(a=>`<div class="card"><b>${a.number}</b> ｜ ${a.customer.name} ｜ 状態：${a.status}<br><span class="mut">返送済み：${returnGroupText(a,'返送済み')}</span></div>`).join('');
+  }
+  $('#aReturns').innerHTML=html;
+}
+/* 明細ごとの返送ステータス変更（返送対象にする／返送済み／買取に戻す） */
+window.setReturnItem=async(aid,idx,st)=>{
+  try{
+    await api(`/api/admin/applications/${aid}/return-item`,{method:'POST',headers:aHead(),body:JSON.stringify({index:idx,returnStatus:st})});
+    msg('返送ステータスを更新しました',1); loadAdmin(); loadPublic();
   }catch(e){msg(e.message);}
 };
 /* お客様（会員）一覧：連絡先・ランク・申込件数・累計買取金額・登録日 */
@@ -624,6 +699,11 @@ function assessForm(a){
     <button type="button" class="btn" onclick="fullPrice('${a.id}',${i})">満額</button>
     <span class="mut">掲載価格：${yen(a.items[x.itemIndex].unitListPrice)}</span></div>
     <input placeholder="備考" id="nt-${a.id}-${i}" value="${x.note||''}">
+    <div class="row"><span>返送：</span>${x.returnStatus?`<span class="badge stop">${x.returnStatus}</span>`:'<span class="mut">買取対象</span>'}
+    ${x.returnStatus!=='返送待ち'?`<button type="button" class="btn" onclick="setReturnItem('${a.id}',${i},'返送待ち')">返送対象にする</button>`:''}
+    ${x.returnStatus==='返送待ち'?`<button type="button" class="btn" onclick="setReturnItem('${a.id}',${i},'返送済み')">返送済みにする</button>`:''}
+    ${x.returnStatus?`<button type="button" class="btn" onclick="setReturnItem('${a.id}',${i},null)">買取に戻す</button>`:''}
+    <span class="mut">返送対象にすると買取上限の枠に戻り、お支払い額から外れます</span></div>
     <div class="row"><input type="file" accept="image/jpeg,image/png" multiple id="ph-${a.id}-${i}" style="width:auto"><span class="mut">写真は最大6枚</span></div>
     <div id="phv-${a.id}-${i}">${(x.photos||[]).map(p=>`<img class="photo" src="${p}">`).join('')}</div></div>`).join('')+
     `<button class="btn primary" onclick="saveAssess('${a.id}')">査定を保存して提示する</button>`;
@@ -639,7 +719,7 @@ window.saveAssess=async aid=>{
     for(let i=0;i<a.assessmentItems.length;i++){
       let photos=(photoCache[aid+':'+i]||a.assessmentItems[i].photos||[]).slice();
       const files=$('#ph-'+aid+'-'+i).files;
-      for(const f of files){ if(photos.length>=6)break; const data=await new Promise(r=>{const fr=new FileReader();fr.onload=()=>r(fr.result);fr.readAsDataURL(f);});
+      for(const f of files){ if(photos.length>=6)break; const data=await fileToDataURLCompressed(f);
         const up=await api(`/api/admin/applications/${aid}/photo`,{method:'POST',headers:aHead(),body:JSON.stringify({data})}); photos.push(up.url); }
       items.push({grade:grades[aid+':'+i]||a.assessmentItems[i].grade||'',price:$('#pr-'+aid+'-'+i).value===''?null:Number($('#pr-'+aid+'-'+i).value),note:$('#nt-'+aid+'-'+i).value,photos});
     }
@@ -648,6 +728,29 @@ window.saveAssess=async aid=>{
   }catch(e){msg(e.message);}
 };
 function readFileDataURL(f){return new Promise(r=>{const fr=new FileReader();fr.onload=()=>r(fr.result);fr.readAsDataURL(f);});}
+/* 写真をアップロード前に縮小・JPEG圧縮する（長い辺1600px・品質0.85）。
+   スマホ写真は元のままだと数MB〜10MB超になり、送信エラーで失敗する原因になるため。
+   画像として読み込めない場合は元のデータURLのまま返す */
+function fileToDataURLCompressed(f){
+  return new Promise(resolve=>{
+    const url=URL.createObjectURL(f);
+    const img=new Image();
+    img.onload=()=>{
+      URL.revokeObjectURL(url);
+      const w0=img.naturalWidth,h0=img.naturalHeight;
+      if(!w0||!h0){readFileDataURL(f).then(resolve);return;}
+      const s=Math.min(1,1600/Math.max(w0,h0));
+      const cv=document.createElement('canvas');
+      cv.width=Math.max(1,Math.round(w0*s)); cv.height=Math.max(1,Math.round(h0*s));
+      const ctx=cv.getContext('2d');
+      ctx.fillStyle='#ffffff'; ctx.fillRect(0,0,cv.width,cv.height);
+      ctx.drawImage(img,0,0,cv.width,cv.height);
+      resolve(cv.toDataURL('image/jpeg',0.85));
+    };
+    img.onerror=()=>{URL.revokeObjectURL(url); readFileDataURL(f).then(resolve);};
+    img.src=url;
+  });
+}
 async function uploadCardImageData(cardId,data){await api(`/api/admin/cards/${cardId}/image`,{method:'POST',headers:aHead(),body:JSON.stringify({data})});}
 
 /* カード画像トリミング編集：枠はお客様側リスト表示と同じ16:9。
