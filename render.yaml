@@ -3,13 +3,25 @@ services:
     name: buyback-site
     env: node
     plan: starter
-    buildCommand: ""
+    buildCommand: npm install
     startCommand: npm start
     envVars:
       - key: NODE_ENV
         value: production
       - key: DATA_DIR
         value: /var/data
+      # 2段階認証コードのメール送信に使う SMTP 設定（Render ダッシュボードで値を設定する。
+      # 未設定の間はメール送信不可となり、2段階認証は有効化できない）
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: MAIL_FROM
+        sync: false
     disk:
       name: buyback-data
       mountPath: /var/data
