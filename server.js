@@ -19,7 +19,7 @@ const DEFAULT_RANK_TIERS = [
   { id: 'gold', name: 'ゴールド', minCount: 25, minAmount: 500000, bonusPercent: 10, perks: '買取金額 +10%' },
 ];
 const BADGES = ['店頭買取限定', '郵送買取限定', '強化買取中', '期間限定', '新着'];
-const STATUSES = ['受付済み', '査定中', '査定額提示済み', '承諾済み', '支払い完了', '辞退（返送）', 'キャンセル', '返送済み'];
+const STATUSES = ['受付済み', '査定中', '査定額提示済み', '承諾済み', '成立・振込待ち', '振込手続き中', '支払い完了', '辞退（返送）', 'キャンセル', '返送済み'];
 const INACTIVE = ['辞退（返送）', 'キャンセル', '返送済み'];
 
 function defaultDB() {
@@ -39,6 +39,20 @@ function loadDB() {
     db = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
     // 旧データに無い設定項目（2段階認証など）をデフォルトで補完する
     db.settings = Object.assign(defaultDB().settings, db.settings);
+    if (!Array.isArray(db.members)) db.members = [];
+    for (const m of db.members) {
+      if (m.totpSecret === undefined) m.totpSecret = null;
+      if (m.totpPendingSecret === undefined) m.totpPendingSecret = null;
+      if (m.totpEnabled === undefined) m.totpEnabled = false;
+    }
+    if (!Array.isArray(db.applications)) db.applications = [];
+    for (const a of db.applications) {
+      if (a.signature === undefined) a.signature = null;
+      if (a.acceptedAt === undefined) a.acceptedAt = null;
+      if (!Array.isArray(a.paymentPhotos)) a.paymentPhotos = [];
+      if (a.paidAt === undefined) a.paidAt = null;
+      if (a.paymentAmountMemo === undefined) a.paymentAmountMemo = null;
+    }
   }
   catch { db = defaultDB(); saveDB(); }
 }
@@ -124,21 +138,33 @@ function verifyTotp(secretB32, code) {
   }
   return false;
 }
-/* 2段階認証用の仮トークン：短命（5分）・失敗5回で無効化（総当たり対策） */
+/* 2段階認証用の仮トークン：短命（5分）・失敗5回で無効化（総当たり対策）。管理用・会員用で共用 */
 const PENDING_TTL_MS = 5 * 60 * 1000;
-function createPendingToken() {
-  db.sessions = db.sessions.filter((s) => s.kind !== 'admin-pending' || s.expiresAt > Date.now());
+function createPendingToken(kind, ownerId) {
+  db.sessions = db.sessions.filter((s) => s.kind !== kind || s.expiresAt > Date.now());
   const token = newToken();
-  db.sessions.push({ tokenHash: sha256(token), kind: 'admin-pending', ownerId: 'admin', createdAt: Date.now(), expiresAt: Date.now() + PENDING_TTL_MS, attempts: 0 });
+  db.sessions.push({ tokenHash: sha256(token), kind, ownerId, createdAt: Date.now(), expiresAt: Date.now() + PENDING_TTL_MS, attempts: 0 });
   saveDB();
   return token;
 }
-function getPendingSession(token) {
+function getPendingSession(token, kind) {
   if (!token) return null;
-  const s = db.sessions.find((x) => x.tokenHash === sha256(token) && x.kind === 'admin-pending');
+  const s = db.sessions.find((x) => x.tokenHash === sha256(token) && x.kind === kind);
   if (!s) return null;
   if (!s.expiresAt || s.expiresAt < Date.now()) { db.sessions = db.sessions.filter((x) => x !== s); saveDB(); return null; }
   return s;
+}
+/* 仮トークンに対するコード検証。失敗が5回に達したら仮トークンを無効化する */
+function verifyPendingTotp(session, secret, code) {
+  if (verifyTotp(secret, code)) return true;
+  session.attempts = (session.attempts || 0) + 1;
+  if (session.attempts >= 5) db.sessions = db.sessions.filter((x) => x !== session);
+  saveDB();
+  return false;
+}
+function otpauthUrlFor(secret, accountLabel) {
+  const issuer = 'トレカ買取';
+  return `otpauth://totp/${encodeURIComponent(issuer)}:${encodeURIComponent(accountLabel)}?secret=${secret}&issuer=${encodeURIComponent(issuer)}&digits=6&period=30`;
 }
 
 /* ---- 在庫（買取上限）集計・ランク計算 ---- */
@@ -171,6 +197,18 @@ function rankFor(memberId) {
     if (st.count >= t.minCount && st.amount >= t.minAmount) cur = t; else { next = t; break; }
   }
   return { tier: cur, nextTier: next, ...st };
+}
+
+/* 会員情報の公開用表現（パスワードハッシュ・2段階認証の秘密鍵は含めない） */
+function memberPublic(m) {
+  return { id: m.id, name: m.name, email: m.email, phone: m.phone, totpEnabled: !!m.totpEnabled };
+}
+function needMember(req, res) {
+  const s = getSession(req, 'member');
+  if (!s) { send(res, 401, { ok: false, error: 'ログインが必要です' }); return null; }
+  const m = db.members.find((x) => x.id === s.ownerId);
+  if (!m) { send(res, 401, { ok: false, error: 'ログインが必要です' }); return null; }
+  return m;
 }
 
 /* ---- HTTP helpers ---- */
@@ -246,6 +284,8 @@ function buildApplication(body, memberId) {
     id: uid(), number, method, memberId: memberId || null,
     customer: { name: cust.name, phone: cust.phone, email: cust.email || '', address: cust.address || '', bank: cust.bank || '', note: cust.note || '' },
     items, assessmentItems, status: '受付済み', totalAmount: null, createdAt: new Date().toISOString(),
+    signature: null, acceptedAt: null,
+    paymentPhotos: [], paidAt: null, paymentAmountMemo: null,
   };
   db.applications.push(app);
   saveDB();
@@ -274,27 +314,93 @@ route('POST', '/api/member/register', async (req, res) => {
   const b = await readBody(req);
   if (!b.name || !b.email || !b.phone || !b.password || String(b.password).length < 4) return send(res, 400, { ok: false, error: '名前・メール・電話・4文字以上のパスワードが必要です' });
   if (db.members.some((m) => m.email === b.email)) return send(res, 400, { ok: false, error: 'そのメールアドレスは登録済みです' });
-  const m = { id: uid(), name: b.name, email: b.email, phone: b.phone, passHash: hashPassword(b.password), createdAt: new Date().toISOString() };
+  const m = { id: uid(), name: b.name, email: b.email, phone: b.phone, passHash: hashPassword(b.password), createdAt: new Date().toISOString(), totpSecret: null, totpPendingSecret: null, totpEnabled: false };
   db.members.push(m); saveDB();
-  send(res, 200, { ok: true, token: createSession('member', m.id), member: { id: m.id, name: m.name, email: m.email, phone: m.phone } });
+  send(res, 200, { ok: true, token: createSession('member', m.id), member: memberPublic(m) });
 });
 route('POST', '/api/member/login', async (req, res) => {
   const b = await readBody(req);
   const m = db.members.find((x) => x.email === b.email);
   if (!m || !verifyPassword(b.password || '', m.passHash)) return send(res, 401, { ok: false, error: 'メールアドレスまたはパスワードが違います' });
-  send(res, 200, { ok: true, token: createSession('member', m.id), member: { id: m.id, name: m.name, email: m.email, phone: m.phone } });
+  // 2段階認証が有効な場合はセッションを即発行せず、仮トークン＋コード入力へ進む
+  if (m.totpEnabled && m.totpSecret) {
+    return send(res, 200, { ok: true, totpRequired: true, pendingToken: createPendingToken('member-pending', m.id) });
+  }
+  send(res, 200, { ok: true, token: createSession('member', m.id), member: memberPublic(m) });
+});
+/* 会員ログインの2段階認証：仮トークン＋6桁コードが正しければ会員セッションを発行 */
+route('POST', '/api/member/login/totp', async (req, res) => {
+  const b = await readBody(req);
+  const s = getPendingSession(b.pendingToken, 'member-pending');
+  if (!s) return send(res, 401, { ok: false, error: '認証の有効期限が切れました。もう一度ログインしてください' });
+  const m = db.members.find((x) => x.id === s.ownerId);
+  if (!m) { db.sessions = db.sessions.filter((x) => x !== s); saveDB(); return send(res, 401, { ok: false, error: '認証の有効期限が切れました。もう一度ログインしてください' }); }
+  if (!verifyPendingTotp(s, m.totpSecret, b.code)) {
+    return send(res, 401, { ok: false, error: 'コードが違います' });
+  }
+  db.sessions = db.sessions.filter((x) => x !== s);
+  send(res, 200, { ok: true, token: createSession('member', m.id), member: memberPublic(m) });
+});
+/* 会員の2段階認証の設定開始：秘密鍵を生成し、この応答でのみ秘密鍵と otpauth URL を返す */
+route('POST', '/api/member/totp/setup', async (req, res) => {
+  const m = needMember(req, res);
+  if (!m) return;
+  const secret = base32Encode(crypto.randomBytes(20));
+  m.totpPendingSecret = secret; saveDB();
+  send(res, 200, { ok: true, secret, otpauthUrl: otpauthUrlFor(secret, m.email) });
+});
+/* 会員の2段階認証の有効化：認証アプリのコードで確認できたら有効化する */
+route('POST', '/api/member/totp/enable', async (req, res) => {
+  const m = needMember(req, res);
+  if (!m) return;
+  const b = await readBody(req);
+  if (!m.totpPendingSecret) return send(res, 400, { ok: false, error: '先に2段階認証の設定を開始してください' });
+  if (!verifyTotp(m.totpPendingSecret, b.code)) return send(res, 401, { ok: false, error: 'コードが違います。認証アプリに表示されているコードを確認してください' });
+  m.totpSecret = m.totpPendingSecret;
+  m.totpEnabled = true;
+  m.totpPendingSecret = null;
+  saveDB();
+  send(res, 200, { ok: true });
+});
+/* 会員の2段階認証の無効化：会員ログイン＋会員パスワード＋コードの確認が必須 */
+route('POST', '/api/member/totp/disable', async (req, res) => {
+  const m = needMember(req, res);
+  if (!m) return;
+  const b = await readBody(req);
+  if (!verifyPassword(b.password || '', m.passHash)) return send(res, 401, { ok: false, error: 'パスワードが違います' });
+  if (!verifyTotp(m.totpSecret, b.code)) return send(res, 401, { ok: false, error: 'コードが違います' });
+  m.totpEnabled = false;
+  m.totpSecret = null;
+  m.totpPendingSecret = null;
+  saveDB();
+  send(res, 200, { ok: true });
 });
 route('GET', '/api/member/me', async (req, res) => {
   const s = getSession(req, 'member');
   if (!s) return send(res, 401, { ok: false, error: 'ログインが必要です' });
   const m = db.members.find((x) => x.id === s.ownerId);
-  const apps = db.applications.filter((a) => a.memberId === m.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  send(res, 200, { ok: true, member: { id: m.id, name: m.name, email: m.email, phone: m.phone }, rank: rankFor(m.id), applications: apps });
+  // 申込履歴は終了したものも含め全件を時系列（新しい順）で返す。件数制限・自動削除はしない
+  // 振込写真は管理側の記録用なのでお客様側には含めない（状態と完了日時のみ返す）
+  const apps = db.applications.filter((a) => a.memberId === m.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .map((a) => { const c = { ...a }; delete c.paymentPhotos; return c; });
+  send(res, 200, { ok: true, member: memberPublic(m), rank: rankFor(m.id), applications: apps });
 });
 route('POST', '/api/applications', async (req, res) => {
+  // 買取申込は会員ログイン必須
+  const m = needMember(req, res);
+  if (!m) return;
   const b = await readBody(req);
-  const s = getSession(req, 'member');
-  const { app, error } = buildApplication(b, s ? s.ownerId : null);
+  // お客様情報は会員情報を土台に、申込フォームの入力で上書きする（スナップショットとして申込に保存）
+  const form = b.customer || {};
+  b.customer = {
+    name: form.name || m.name,
+    phone: form.phone || m.phone,
+    email: form.email || m.email,
+    address: form.address || '',
+    bank: form.bank || '',
+    note: form.note || '',
+  };
+  const { app, error } = buildApplication(b, m.id);
   if (error) return send(res, 400, { ok: false, error });
   send(res, 200, { ok: true, number: app.number, application: app });
 });
@@ -302,7 +408,11 @@ route('POST', '/api/lookup', async (req, res) => {
   const b = await readBody(req);
   const app = db.applications.find((a) => a.number === b.number && a.customer.phone === b.phone);
   if (!app) return send(res, 404, { ok: false, error: '申込が見つかりません' });
-  send(res, 200, { ok: true, application: app });
+  // 状況確認にはサイン画像・振込写真を含めない（サインは本人のマイページと管理画面でのみ、振込写真は管理画面でのみ表示）
+  const pub = { ...app };
+  delete pub.signature;
+  delete pub.paymentPhotos;
+  send(res, 200, { ok: true, application: pub });
 });
 route('POST', '/api/member/applications/:id/respond', async (req, res, p) => {
   const s = getSession(req, 'member');
@@ -311,7 +421,20 @@ route('POST', '/api/member/applications/:id/respond', async (req, res, p) => {
   if (!app) return send(res, 404, { ok: false, error: '申込が見つかりません' });
   if (app.status !== '査定額提示済み') return send(res, 400, { ok: false, error: '査定額の提示後にのみ応答できます' });
   const b = await readBody(req);
-  app.status = b.action === 'accept' ? '承諾済み' : '辞退（返送）';
+  if (b.action === 'accept') {
+    // 承諾は手書きサインが必須。サイン画像を保存し、承諾日時とともに「成立・振込待ち」へ進める（ここから振込手続き開始）
+    const m2 = /^data:image\/(jpeg|png);base64,(.+)$/.exec(b.signature || '');
+    if (!m2) return send(res, 400, { ok: false, error: '承諾にはサインが必要です。サイン欄にサインを描いてから承諾してください' });
+    const ext = m2[1] === 'jpeg' ? 'jpg' : 'png';
+    const fname = `sign-${app.id}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}.${ext}`;
+    fs.writeFileSync(path.join(UPLOAD_DIR, fname), Buffer.from(m2[2], 'base64'));
+    deleteUploadFile(app.signature);
+    app.signature = '/uploads/' + fname;
+    app.acceptedAt = new Date().toISOString();
+    app.status = '成立・振込待ち';
+  } else {
+    app.status = '辞退（返送）';
+  }
   saveDB();
   send(res, 200, { ok: true, application: app });
 });
@@ -333,19 +456,16 @@ route('POST', '/api/admin/login', async (req, res) => {
   if (!verifyPassword(b.password || '', db.settings.adminPassHash)) return send(res, 401, { ok: false, error: 'パスワードが違います' });
   // 2段階認証が有効な場合はセッションを即発行せず、仮トークン＋コード入力へ進む
   if (db.settings.totpEnabled && db.settings.totpSecret) {
-    return send(res, 200, { ok: true, totpRequired: true, pendingToken: createPendingToken() });
+    return send(res, 200, { ok: true, totpRequired: true, pendingToken: createPendingToken('admin-pending', 'admin') });
   }
   send(res, 200, { ok: true, token: createSession('admin', 'admin') });
 });
 /* 2段階認証のコード確認：仮トークン＋6桁コードが正しければ通常の管理セッションを発行 */
 route('POST', '/api/admin/login/totp', async (req, res) => {
   const b = await readBody(req);
-  const s = getPendingSession(b.pendingToken);
+  const s = getPendingSession(b.pendingToken, 'admin-pending');
   if (!s) return send(res, 401, { ok: false, error: '認証の有効期限が切れました。もう一度ログインしてください' });
-  if (!verifyTotp(db.settings.totpSecret, b.code)) {
-    s.attempts = (s.attempts || 0) + 1;
-    if (s.attempts >= 5) db.sessions = db.sessions.filter((x) => x !== s);
-    saveDB();
+  if (!verifyPendingTotp(s, db.settings.totpSecret, b.code)) {
     return send(res, 401, { ok: false, error: 'コードが違います' });
   }
   db.sessions = db.sessions.filter((x) => x !== s);
@@ -356,9 +476,7 @@ route('POST', '/api/admin/totp/setup', async (req, res) => {
   if (!needAdmin(req, res)) return;
   const secret = base32Encode(crypto.randomBytes(20));
   db.settings.totpPendingSecret = secret; saveDB();
-  const issuer = 'トレカ買取';
-  const otpauthUrl = `otpauth://totp/${encodeURIComponent(issuer)}:${encodeURIComponent('店舗管理')}?secret=${secret}&issuer=${encodeURIComponent(issuer)}&digits=6&period=30`;
-  send(res, 200, { ok: true, secret, otpauthUrl });
+  send(res, 200, { ok: true, secret, otpauthUrl: otpauthUrlFor(secret, '店舗管理') });
 });
 /* 2段階認証の有効化：認証アプリに表示されたコードで確認できたら有効化する */
 route('POST', '/api/admin/totp/enable', async (req, res) => {
@@ -409,6 +527,9 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   db.settings.totpPendingSecret = null;
   db.settings.shopName = 'カードショップ';
   db.settings.address = ''; db.settings.hours = ''; db.settings.permitNumber = ''; db.settings.shippingAddress = '';
+  // 会員の2段階認証情報も消去する（データ保持モードでも、買い手・会員が一から設定し直せるように）
+  for (const m of db.members) { m.totpEnabled = false; m.totpSecret = null; m.totpPendingSecret = null; }
+  db.sessions = db.sessions.filter((s) => s.kind !== 'member-pending');
   if (wipe) {
     db.cards = []; db.applications = []; db.members = [];
     db.rankTiers = JSON.parse(JSON.stringify(DEFAULT_RANK_TIERS));
@@ -432,7 +553,16 @@ route('GET', '/api/admin/overview', async (req, res) => {
     cards: db.cards.map(publicCard),
     applications: [...db.applications].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       .map((a) => ({ ...a, memberRank: a.memberId ? rankFor(a.memberId).tier.name : null })),
-    members: db.members.map((m) => ({ id: m.id, name: m.name, email: m.email, phone: m.phone, rank: rankFor(m.id) })),
+    members: db.members.map((m) => {
+      const st = memberStats(m.id);
+      return {
+        id: m.id, name: m.name, email: m.email, phone: m.phone, createdAt: m.createdAt || '',
+        rank: rankFor(m.id),
+        appCount: db.applications.filter((a) => a.memberId === m.id).length,
+        paidCount: st.count, totalAmount: st.amount,
+        totpEnabled: !!m.totpEnabled,
+      };
+    }),
     settings: { shopName: db.settings.shopName, address: db.settings.address, hours: db.settings.hours, permitNumber: db.settings.permitNumber, shippingAddress: db.settings.shippingAddress },
     totpEnabled: !!db.settings.totpEnabled,
     rankTiers: db.rankTiers, badges: BADGES, statuses: STATUSES,
@@ -505,8 +635,26 @@ route('POST', '/api/admin/applications/:id/status', async (req, res, p) => {
   if (!app) return send(res, 404, { ok: false, error: '申込が見つかりません' });
   const b = await readBody(req);
   if (!STATUSES.includes(b.status)) return send(res, 400, { ok: false, error: '不正なステータスです' });
+  // 支払い完了へは通常のステータス変更からは進めない（振込写真なしの完了を防ぐため、専用操作からのみ）
+  if (b.status === '支払い完了') return send(res, 400, { ok: false, error: '支払い完了は「振込待ち一覧」から振込写真を添付して完了してください' });
   if (b.status === '査定額提示済み' && app.totalAmount == null) return send(res, 400, { ok: false, error: '先に査定を入力してください' });
   app.status = b.status; saveDB();
+  send(res, 200, { ok: true, application: app });
+});
+/* 振込完了：振込証跡写真（必須・最大6枚）と振込完了日時・振込金額メモを保存して「支払い完了」にする専用操作 */
+route('POST', '/api/admin/applications/:id/complete-payment', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const app = db.applications.find((a) => a.id === p.id);
+  if (!app) return send(res, 404, { ok: false, error: '申込が見つかりません' });
+  if (!['成立・振込待ち', '振込手続き中', '承諾済み'].includes(app.status)) return send(res, 400, { ok: false, error: '振込待ちの申込のみ振込完了にできます' });
+  const b = await readBody(req);
+  const photos = Array.isArray(b.photos) ? b.photos.map(imageUrlOrEmpty).filter(Boolean).slice(0, 6) : [];
+  if (!photos.length) return send(res, 400, { ok: false, error: '振込完了には振込明細などの写真が必須です' });
+  app.paymentPhotos = photos;
+  app.paidAt = new Date().toISOString();
+  if (b.amount !== undefined && b.amount !== '' && b.amount !== null) app.paymentAmountMemo = yen(b.amount);
+  app.status = '支払い完了';
+  saveDB();
   send(res, 200, { ok: true, application: app });
 });
 route('POST', '/api/admin/applications/:id/photo', async (req, res, p) => {
