@@ -141,9 +141,10 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
     <button class="btn" id="loginBtn">ログイン</button>
     <div id="loginTotp" class="hidden">
       <h2>2段階認証</h2>
-      <p>2段階認証が有効です。認証アプリに表示されている6桁コードを入力してください（有効期限は5分です）。</p>
+      <p>2段階認証が有効です。登録メールアドレス（<span id="ltMasked"></span>）に6桁コードを送りました。メールに記載のコードを入力してください（有効期限は10分です）。</p>
       <label>認証コード（6桁）</label><input id="ltCode" inputmode="numeric" autocomplete="one-time-code">
       <button class="btn primary" id="ltGo">認証してログイン</button>
+      <button class="btn" id="ltResend">コードを再送する</button>
       <button class="btn" id="ltBack">戻る</button>
     </div>
   </section>
@@ -153,8 +154,8 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
     <h3>登録情報の編集</h3>
     <div class="card" id="myProfile"></div>
     <div id="myApps"></div>
-    <h3>2段階認証（認証アプリ）</h3>
-    <div class="card" id="myTotp"></div>
+    <h3>2段階認証（メール）</h3>
+    <div class="card" id="myMailAuth"></div>
     <p><button class="btn" id="logoutBtn">ログアウト</button></p>
   </section>
 
@@ -175,6 +176,19 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
         <button class="btn primary" id="aAddCard">カードを登録</button>
       </div>
       <h3>登録済みカード</h3><div id="aCards"></div>
+      <div id="aCardEdit" class="hidden">
+      <h3>カードを編集</h3>
+      <div class="card">
+        <label>カード名</label><input id="eName">
+        <label>カテゴリ</label><input id="eCat">
+        <div class="row"><div style="flex:1"><label>店頭買取価格（円）</label><input id="eStore" type="number" min="0"></div><div style="flex:1"><label>郵送買取価格（円）</label><input id="eMail" type="number" min="0"></div></div>
+        <div class="row"><div style="flex:1"><label>買取アップ率（%）</label><input id="eBonus" type="number" min="0"></div><div style="flex:1"><label>買取上限枚数（0=無制限）</label><input id="eLimit" type="number" min="0"></div></div>
+        <label>バッジ</label><select id="eBadge"><option value="">なし</option></select>
+        <label>公開状態</label><select id="eActive"><option value="1">公開中</option><option value="0">停止</option></select>
+        <div class="row"><button class="btn primary" id="eSave">変更を保存</button><button class="btn" id="eCancel">キャンセル</button></div>
+        <p class="mut">画像の差し替えは、上の「登録済みカード」一覧の画像欄から行えます。</p>
+      </div>
+      </div>
       </div>
       <div id="aSecApps">
       <h3>申込一覧</h3>
@@ -202,8 +216,8 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
         <label>新しいパスワード（4文字以上）</label><input id="pwNew" type="password">
         <button class="btn" id="aChangePw">パスワードを変更</button>
       </div>
-      <h3>2段階認証（認証アプリ）</h3>
-      <div class="card" id="aTotp"></div>
+      <h3>2段階認証（メール）</h3>
+      <div class="card" id="aMailAuth"></div>
       <h3>サイト譲渡用リセット</h3>
       <div class="card dangerbox">
         <p>このサイトを別の方へ譲渡（売却）する前に実行してください。実行すると<b>管理パスワードと店舗情報が初期化</b>され、次に管理画面（#shop-admin）を開いた方が自分のパスワードを新規設定できる状態になります。実行後は自動的にログアウトします。</p>
@@ -392,9 +406,10 @@ $('#lkBtn').onclick=async()=>{try{const r=await api('/api/lookup',{method:'POST'
 $('#regBtn').onclick=async()=>{try{const r=await api('/api/member/register',{method:'POST',body:JSON.stringify({name:$('#rName').value,email:$('#rEmail').value,phone:$('#rPhone').value,address:$('#rAddress').value,bank:$('#rBank').value,password:$('#rPass').value})});memberToken=r.token;localStorage.setItem('memberToken',memberToken);myMember=r.member;msg('会員登録しました',1);show('mypage');}catch(e){msg(e.message);}};
 let memberPendingToken='';
 $('#loginBtn').onclick=async()=>{try{const r=await api('/api/member/login',{method:'POST',body:JSON.stringify({email:$('#lEmail').value,password:$('#lPass').value})});
-  if(r.totpRequired){memberPendingToken=r.pendingToken;$('#loginTotp').classList.remove('hidden');$('#ltCode').value='';msg('2段階認証コードを入力してください',1);return;}
+  if(r.codeRequired){memberPendingToken=r.pendingToken;$('#ltMasked').textContent=r.maskedEmail||'';$('#loginTotp').classList.remove('hidden');$('#ltCode').value='';msg('登録メールアドレスに2段階認証コードを送りました',1);return;}
   memberToken=r.token;localStorage.setItem('memberToken',memberToken);myMember=r.member;msg('ログインしました',1);show('mypage');}catch(e){msg(e.message);}};
-$('#ltGo').onclick=async()=>{try{const r=await api('/api/member/login/totp',{method:'POST',body:JSON.stringify({pendingToken:memberPendingToken,code:$('#ltCode').value})});memberPendingToken='';$('#loginTotp').classList.add('hidden');memberToken=r.token;localStorage.setItem('memberToken',memberToken);myMember=r.member;msg('ログインしました',1);show('mypage');}catch(e){msg(e.message);}};
+$('#ltGo').onclick=async()=>{try{const r=await api('/api/member/login/verify',{method:'POST',body:JSON.stringify({pendingToken:memberPendingToken,code:$('#ltCode').value})});memberPendingToken='';$('#loginTotp').classList.add('hidden');memberToken=r.token;localStorage.setItem('memberToken',memberToken);myMember=r.member;msg('ログインしました',1);show('mypage');}catch(e){msg(e.message);}};
+$('#ltResend').onclick=async()=>{try{const r=await api('/api/member/login/resend',{method:'POST',body:JSON.stringify({pendingToken:memberPendingToken})});if(r.maskedEmail)$('#ltMasked').textContent=r.maskedEmail;msg('コードを再送しました',1);}catch(e){msg(e.message);}};
 $('#ltBack').onclick=()=>{memberPendingToken='';$('#loginTotp').classList.add('hidden');};
 $('#logoutBtn').onclick=()=>{memberToken='';myMember=null;localStorage.removeItem('memberToken');show('list');};
 window.respondApp=async(id,action)=>{try{await api(`/api/member/applications/${id}/respond`,{method:'POST',headers:mHead(),body:JSON.stringify({action})});loadMypage();}catch(e){msg(e.message);}};
@@ -409,7 +424,7 @@ async function loadMypage(){
     renderMemberProfile(r.member);
     $('#myApps').innerHTML='<h3>申込履歴（全件）</h3>'+(r.applications.length?r.applications.map(a=>appHtml(a,true)).join(''):'<p class="mut">まだ申込がありません。</p>');
     initSigPads();
-    renderMemberTotp(r.member.totpEnabled);
+    renderMemberMailAuth(r.member.mailAuthEnabled);
   }catch(e){memberToken='';localStorage.removeItem('memberToken');show('auth');}
 }
 /* 登録情報の編集：住所・振込先を保存しておくと、申込フォームに自動入力される */
@@ -424,27 +439,27 @@ function renderMemberProfile(m){
     <button class="btn primary" id="pSave">登録情報を保存</button>`;
   $('#pSave').onclick=async()=>{try{const r=await api('/api/member/profile',{method:'PUT',headers:mHead(),body:JSON.stringify({name:$('#pName').value,phone:$('#pPhone').value,address:$('#pAddress').value,bank:$('#pBank').value})});myMember=r.member;msg('登録情報を保存しました',1);loadMypage();}catch(e){msg(e.message);}};
 }
-/* 会員の2段階認証の設定UI（有効化：秘密鍵表示→コード確認／無効化：パスワード＋コード確認） */
-function renderMemberTotp(enabled){
-  const el=$('#myTotp'); if(!el)return;
+/* 会員の2段階認証の設定UI（メールコード方式。有効化：コード送信→コード確認／無効化：パスワード＋コード確認） */
+function renderMemberMailAuth(enabled){
+  const el=$('#myMailAuth'); if(!el)return;
   if(enabled){
-    el.innerHTML=`<p>現在の状態：<b>有効</b>です。ログインの際に、パスワードに加えて認証アプリの6桁コードが必要になります。</p>
-      <label>パスワード</label><input id="mTotpDisPw" type="password">
-      <label>認証アプリのコード（6桁）</label><input id="mTotpDisCode" inputmode="numeric" autocomplete="one-time-code">
-      <button class="btn danger" id="mTotpDisable">2段階認証を無効化する</button>`;
-    $('#mTotpDisable').onclick=async()=>{try{await api('/api/member/totp/disable',{method:'POST',headers:mHead(),body:JSON.stringify({password:$('#mTotpDisPw').value,code:$('#mTotpDisCode').value})});msg('2段階認証を無効化しました',1);loadMypage();}catch(e){msg(e.message);}};
+    el.innerHTML=`<p>現在の状態：<b>有効</b>です。ログインの際に、パスワードに加えて登録メールアドレスに届く6桁コードが必要になります。</p>
+      <label>パスワード</label><input id="mMailDisPw" type="password">
+      <button class="btn" id="mMailDisReq">確認コードを送信する</button>
+      <label>メールに届いた確認コード（6桁）</label><input id="mMailDisCode" inputmode="numeric" autocomplete="one-time-code">
+      <button class="btn danger" id="mMailDisable">2段階認証を無効化する</button>`;
+    $('#mMailDisReq').onclick=async()=>{try{const r=await api('/api/member/mail-auth/disable-request',{method:'POST',headers:mHead(),body:'{}'});msg(`確認コードを ${r.maskedEmail||'登録メールアドレス'} に送りました`,1);}catch(e){msg(e.message);}};
+    $('#mMailDisable').onclick=async()=>{try{await api('/api/member/mail-auth/disable',{method:'POST',headers:mHead(),body:JSON.stringify({password:$('#mMailDisPw').value,code:$('#mMailDisCode').value})});msg('2段階認証を無効化しました',1);loadMypage();}catch(e){msg(e.message);}};
   }else{
-    el.innerHTML=`<p>現在の状態：<b>無効</b>です。有効にすると、ログインの際にパスワードに加えて認証アプリ（Google Authenticator など）の6桁コードが必要になり、セキュリティが上がります。</p>
-      <button class="btn" id="mTotpSetup">2段階認証を設定する</button><div id="mTotpSetupArea"></div>`;
-    $('#mTotpSetup').onclick=async()=>{
+    el.innerHTML=`<p>現在の状態：<b>無効</b>です。有効にすると、ログインの際にパスワードに加えて登録メールアドレスに届く6桁コードが必要になり、セキュリティが上がります。</p>
+      <button class="btn" id="mMailEnableReq">有効化する（確認コードを送信）</button><div id="mMailEnableArea"></div>`;
+    $('#mMailEnableReq').onclick=async()=>{
       try{
-        const r=await api('/api/member/totp/setup',{method:'POST',headers:mHead(),body:'{}'});
-        $('#mTotpSetupArea').innerHTML=`<p>認証アプリで「キー入力（手動登録）」を選び、下の秘密鍵を入力してください。</p>
-          <label>秘密鍵</label><input readonly value="${r.secret}" onclick="this.select()">
-          <p class="mut">対応アプリがURL取り込みに対応している場合は、次のURLからも登録できます：<br><span style="word-break:break-all">${r.otpauthUrl}</span></p>
-          <label>認証アプリに表示された6桁コード</label><input id="mTotpEnableCode" inputmode="numeric" autocomplete="one-time-code">
-          <button class="btn primary" id="mTotpEnable">コードを確認して有効化</button>`;
-        $('#mTotpEnable').onclick=async()=>{try{await api('/api/member/totp/enable',{method:'POST',headers:mHead(),body:JSON.stringify({code:$('#mTotpEnableCode').value})});msg('2段階認証を有効化しました',1);loadMypage();}catch(e){msg(e.message);}};
+        const r=await api('/api/member/mail-auth/enable-request',{method:'POST',headers:mHead(),body:'{}'});
+        $('#mMailEnableArea').innerHTML=`<p>${r.maskedEmail||'登録メールアドレス'} に確認コードを送りました。メールに記載の6桁コードを入力してください（有効期限は10分です）。</p>
+          <label>確認コード（6桁）</label><input id="mMailEnableCode" inputmode="numeric" autocomplete="one-time-code">
+          <button class="btn primary" id="mMailEnable">コードを確認して有効化</button>`;
+        $('#mMailEnable').onclick=async()=>{try{await api('/api/member/mail-auth/enable-confirm',{method:'POST',headers:mHead(),body:JSON.stringify({code:$('#mMailEnableCode').value})});msg('2段階認証を有効化しました',1);loadMypage();}catch(e){msg(e.message);}};
       }catch(e){msg(e.message);}
     };
   }
@@ -459,27 +474,29 @@ async function initAdmin(){
     ? `<label>店舗パスワード</label><input id="apPass" type="password"><button class="btn primary" id="apLogin">管理ログイン</button>`
     : `<p>初回設定：店舗管理パスワードを設定してください（4文字以上）。</p><label>パスワード</label><input id="apPass" type="password"><button class="btn primary" id="apSetup">設定してログイン</button>`;
   const go=async(path)=>{try{const r=await api(path,{method:'POST',body:JSON.stringify({password:$('#apPass').value})});
-    if(r.totpRequired){showAdminTotpForm(r.pendingToken);return;}
+    if(r.codeRequired){showAdminCodeForm(r.pendingToken,r.maskedEmail);return;}
     adminToken=r.token;sessionStorage.setItem('adminToken',adminToken);loadAdmin();}catch(e){msg(e.message);}};
   if($('#apLogin'))$('#apLogin').onclick=()=>go('/api/admin/login');
   if($('#apSetup'))$('#apSetup').onclick=()=>go('/api/admin/setup');
 }
-/* 2段階認証が有効な場合のコード入力フォーム（仮トークンは5分有効） */
-function showAdminTotpForm(pendingToken){
+/* 2段階認証が有効な場合のコード入力フォーム（管理用メールにコードを送信済み。仮トークンは10分有効） */
+function showAdminCodeForm(pendingToken,maskedEmail){
   $('#adminBody').classList.add('hidden');
-  $('#adminAuth').innerHTML=`<p>2段階認証が有効です。認証アプリに表示されている6桁コードを入力してください（有効期限は5分です）。</p>
-    <label>認証コード（6桁）</label><input id="apTotpCode" inputmode="numeric" autocomplete="one-time-code">
-    <button class="btn primary" id="apTotpGo">認証してログイン</button>
-    <button class="btn" id="apTotpBack">戻る</button>`;
-  $('#apTotpGo').onclick=async()=>{try{const r=await api('/api/admin/login/totp',{method:'POST',body:JSON.stringify({pendingToken,code:$('#apTotpCode').value})});adminToken=r.token;sessionStorage.setItem('adminToken',adminToken);loadAdmin();}catch(e){msg(e.message);}};
-  $('#apTotpBack').onclick=()=>initAdmin();
+  $('#adminAuth').innerHTML=`<p>2段階認証が有効です。管理用メールアドレス（<span id="apMasked">${maskedEmail||''}</span>）に6桁コードを送りました。メールに記載のコードを入力してください（有効期限は10分です）。</p>
+    <label>認証コード（6桁）</label><input id="apCode" inputmode="numeric" autocomplete="one-time-code">
+    <button class="btn primary" id="apCodeGo">認証してログイン</button>
+    <button class="btn" id="apCodeResend">コードを再送する</button>
+    <button class="btn" id="apCodeBack">戻る</button>`;
+  $('#apCodeGo').onclick=async()=>{try{const r=await api('/api/admin/login/verify',{method:'POST',body:JSON.stringify({pendingToken,code:$('#apCode').value})});adminToken=r.token;sessionStorage.setItem('adminToken',adminToken);loadAdmin();}catch(e){msg(e.message);}};
+  $('#apCodeResend').onclick=async()=>{try{const r=await api('/api/admin/login/resend',{method:'POST',body:JSON.stringify({pendingToken})});if(r.maskedEmail)$('#apMasked').textContent=r.maskedEmail;msg('コードを再送しました',1);}catch(e){msg(e.message);}};
+  $('#apCodeBack').onclick=()=>initAdmin();
 }
 let adminData=null, appFilter='';
 async function loadAdmin(){
   adminData=await api('/api/admin/overview',{headers:aHead()});
   $('#adminAuth').innerHTML=''; $('#adminBody').classList.remove('hidden');
   $('#aCards').innerHTML='<table><tr><th>カード</th><th>画像</th><th>店頭</th><th>郵送</th><th>アップ率</th><th>バッジ</th><th>上限</th><th>申込済</th><th>状態</th><th>操作</th></tr>'+
-    adminData.cards.map(c=>`<tr><td>${c.name}<br><span class="mut">${c.category||''}</span></td><td>${c.image?`<img class="thumb-s" src="${c.image}" alt="">`:'<span class="mut">なし</span>'}<br><input type="file" accept="image/jpeg,image/png" id="ci-${c.id}" style="width:180px"><div class="row"><button class="btn" onclick="setCardImage('${c.id}')">${c.image?'差し替え':'設定'}</button>${c.image?`<button class="btn" onclick="delCardImage('${c.id}')">画像を削除</button>`:''}</div></td><td>${yen(c.storePrice)}</td><td>${yen(c.mailPrice)}</td><td>+${c.bonusPercent}%</td><td>${c.badge||''}</td><td>${c.limitQuantity||'無制限'}</td><td>${c.appliedCount}枚${c.soldOut?'（受付終了）':''}</td><td>${c.active?'公開中':'停止'}</td><td><button class="btn danger" onclick="delCard('${c.id}')">カードを削除</button></td></tr>`).join('')+'</table>';
+    adminData.cards.map(c=>`<tr><td>${c.name}<br><span class="mut">${c.category||''}</span></td><td>${c.image?`<img class="thumb-s" src="${c.image}" alt="">`:'<span class="mut">なし</span>'}<br><input type="file" accept="image/jpeg,image/png" id="ci-${c.id}" style="width:180px"><div class="row"><button class="btn" onclick="setCardImage('${c.id}')">${c.image?'差し替え':'設定'}</button>${c.image?`<button class="btn" onclick="delCardImage('${c.id}')">画像を削除</button>`:''}</div></td><td>${yen(c.storePrice)}</td><td>${yen(c.mailPrice)}</td><td>+${c.bonusPercent}%</td><td>${c.badge||''}</td><td>${c.limitQuantity||'無制限'}</td><td>${c.appliedCount}枚${c.soldOut?'（受付終了）':''}</td><td>${c.active?'公開中':'停止'}</td><td><button class="btn" onclick="editCard('${c.id}')">編集</button> <button class="btn danger" onclick="delCard('${c.id}')">カードを削除</button></td></tr>`).join('')+'</table>';
   const fsel=$('#aAppFilter');
   fsel.innerHTML='<option value="">すべて</option>'+adminData.statuses.map(s=>`<option value="${s}" ${s===appFilter?'selected':''}>${s}</option>`).join('');
   renderAdminApps();
@@ -487,7 +504,7 @@ async function loadAdmin(){
   renderAdminMembers();
   $('#aRanks').innerHTML=adminData.rankTiers.map((t,i)=>`<div class="row"><input value="${t.name}" id="rk-n-${i}" style="width:110px"><span>件数</span><input type="number" value="${t.minCount}" id="rk-c-${i}" style="width:80px"><span>累計¥</span><input type="number" value="${t.minAmount}" id="rk-a-${i}" style="width:110px"><span>+％</span><input type="number" value="${t.bonusPercent}" id="rk-b-${i}" style="width:70px"><input value="${t.perks||''}" id="rk-p-${i}" placeholder="特典" style="flex:1"></div>`).join('');
   const s=adminData.settings; $('#sName').value=s.shopName;$('#sAddr').value=s.address;$('#sHours').value=s.hours;$('#sPermit').value=s.permitNumber;$('#sShip').value=s.shippingAddress;
-  renderTotpSettings();
+  renderMailAuthSettings();
 }
 $('#aAppFilter').onchange=()=>{appFilter=$('#aAppFilter').value;renderAdminApps();};
 /* 申込一覧：お客様情報・サイン・振込記録まで含めて全件表示（ステータス絞り込み対応） */
@@ -540,30 +557,37 @@ function renderAdminMembers(){
     ms.map(m=>`<tr><td>${m.name}</td><td>${m.email}</td><td>${m.phone}</td><td>${m.address||''}</td><td>${m.bank||''}</td><td>${m.rank?m.rank.tier.name:''}</td><td>${m.appCount} 件</td><td>${yen(m.totalAmount)}</td><td>${m.createdAt?fmtDate(m.createdAt):''}</td></tr>`).join('')+'</table>'
     : '<p class="mut">会員はまだいません。</p>';
 }
-/* 2段階認証の設定UI（有効化：秘密鍵表示→コード確認／無効化：パスワード＋コード確認） */
-function renderTotpSettings(){
-  const el=$('#aTotp'); if(!el||!adminData)return;
-  if(adminData.totpEnabled){
-    el.innerHTML=`<p>現在の状態：<b>有効</b>です。管理ログインの際に、パスワードに加えて認証アプリの6桁コードが必要になります。</p>
-      <label>現在のパスワード</label><input id="totpDisPw" type="password">
-      <label>認証アプリのコード（6桁）</label><input id="totpDisCode" inputmode="numeric" autocomplete="one-time-code">
-      <button class="btn danger" id="aTotpDisable">2段階認証を無効化する</button>`;
-    $('#aTotpDisable').onclick=async()=>{try{await api('/api/admin/totp/disable',{method:'POST',headers:aHead(),body:JSON.stringify({currentPassword:$('#totpDisPw').value,code:$('#totpDisCode').value})});msg('2段階認証を無効化しました',1);loadAdmin();}catch(e){msg(e.message);}};
-  }else{
-    el.innerHTML=`<p>現在の状態：<b>無効</b>です。有効にすると、管理ログインの際にパスワードに加えて認証アプリ（Google Authenticator など）の6桁コードが必要になり、セキュリティが上がります。</p>
-      <button class="btn" id="aTotpSetup">2段階認証を設定する</button><div id="totpSetupArea"></div>`;
-    $('#aTotpSetup').onclick=async()=>{
-      try{
-        const r=await api('/api/admin/totp/setup',{method:'POST',headers:aHead(),body:'{}'});
-        $('#totpSetupArea').innerHTML=`<p>認証アプリで「キー入力（手動登録）」を選び、下の秘密鍵を入力してください（アカウント名：店舗管理／発行者：トレカ買取）。</p>
-          <label>秘密鍵</label><input id="totpSecretView" readonly value="${r.secret}" onclick="this.select()">
-          <p class="mut">対応アプリがURL取り込みに対応している場合は、次のURLからも登録できます：<br><span style="word-break:break-all">${r.otpauthUrl}</span></p>
-          <label>認証アプリに表示された6桁コード</label><input id="totpEnableCode" inputmode="numeric" autocomplete="one-time-code">
-          <button class="btn primary" id="aTotpEnable">コードを確認して有効化</button>`;
-        $('#aTotpEnable').onclick=async()=>{try{await api('/api/admin/totp/enable',{method:'POST',headers:aHead(),body:JSON.stringify({code:$('#totpEnableCode').value})});msg('2段階認証を有効化しました',1);loadAdmin();}catch(e){msg(e.message);}};
-      }catch(e){msg(e.message);}
-    };
+/* 2段階認証の設定UI（メールコード方式。管理用メールアドレス設定／有効化：コード送信→コード確認／無効化：パスワード確認） */
+function renderMailAuthSettings(){
+  const el=$('#aMailAuth'); if(!el||!adminData)return;
+  const s=adminData.settings||{};
+  let html=`<label>管理用メールアドレス（2段階認証コードの送信先）</label>
+    <div class="row"><input id="maEmail" type="email" value="${escAttr(s.adminEmail||'')}" placeholder="例：shop@example.com" style="flex:2">
+    <input id="maEmailPw" type="password" placeholder="現在のパスワード（変更の確認）" style="flex:1"></div>
+    <button class="btn" id="maSaveEmail">管理用メールアドレスを保存</button>`;
+  if(!adminData.mailConfigured){
+    html+=`<p class="err" style="margin-top:10px">メール送信が未設定のため、2段階認証を有効化できません。サーバーの環境変数（SMTP_HOST / SMTP_PORT / SMTP_USER / SMTP_PASS / MAIL_FROM）を設定してください。</p>`;
   }
+  if(adminData.mailAuthEnabled){
+    html+=`<p style="margin-top:12px">現在の状態：<b>有効</b>です。管理ログインの際に、パスワードに加えて管理用メールアドレスに届く6桁コードが必要になります。</p>
+      <label>現在のパスワード</label><input id="maDisPw" type="password">
+      <button class="btn danger" id="maDisable">2段階認証を無効化する</button>`;
+  }else{
+    html+=`<p style="margin-top:12px">現在の状態：<b>無効</b>です。有効にすると、管理ログインの際にパスワードに加えて管理用メールアドレスに届く6桁コードが必要になり、セキュリティが上がります。</p>
+      <button class="btn" id="maEnableReq" ${adminData.mailConfigured?'':'disabled'}>有効化する（確認コードを送信）</button><div id="maEnableArea"></div>`;
+  }
+  el.innerHTML=html;
+  $('#maSaveEmail').onclick=async()=>{try{await api('/api/admin/mail-auth/set-email',{method:'POST',headers:aHead(),body:JSON.stringify({email:$('#maEmail').value,currentPassword:$('#maEmailPw').value})});msg('管理用メールアドレスを保存しました',1);loadAdmin();}catch(e){msg(e.message);}};
+  if($('#maDisable'))$('#maDisable').onclick=async()=>{try{await api('/api/admin/mail-auth/disable',{method:'POST',headers:aHead(),body:JSON.stringify({currentPassword:$('#maDisPw').value})});msg('2段階認証を無効化しました',1);loadAdmin();}catch(e){msg(e.message);}};
+  if($('#maEnableReq'))$('#maEnableReq').onclick=async()=>{
+    try{
+      const r=await api('/api/admin/mail-auth/enable-request',{method:'POST',headers:aHead(),body:'{}'});
+      $('#maEnableArea').innerHTML=`<p>${r.maskedEmail||'管理用メールアドレス'} に確認コードを送りました。メールに記載の6桁コードを入力してください（有効期限は10分です）。</p>
+        <label>確認コード（6桁）</label><input id="maEnableCode" inputmode="numeric" autocomplete="one-time-code">
+        <button class="btn primary" id="maEnable">コードを確認して有効化</button>`;
+      $('#maEnable').onclick=async()=>{try{await api('/api/admin/mail-auth/enable-confirm',{method:'POST',headers:aHead(),body:JSON.stringify({code:$('#maEnableCode').value})});msg('2段階認証を有効化しました',1);loadAdmin();}catch(e){msg(e.message);}};
+    }catch(e){msg(e.message);}
+  };
 }
 function assessForm(a){
   return a.assessmentItems.map((x,i)=>`<div class="card"><b>${x.name}（${x.unitIndex+1}枚目）</b>
@@ -704,6 +728,29 @@ window.delCard=async cid=>{
   const c=adminData.cards.find(x=>x.id===cid);
   if(!confirm(`「${c?c.name:''}」を削除しますか？\nこのカード（画像も含む）が買取リストから削除されます。元に戻せません。`))return;
   try{await api(`/api/admin/cards/${cid}`,{method:'DELETE',headers:aHead()});msg('カードを削除しました',1);loadAdmin();loadPublic();}catch(e){msg(e.message);}
+};
+/* カード編集：現在の値をフォームに読み込んで開き、保存で PUT /api/admin/cards/:id に反映する */
+let editingCardId=null;
+window.editCard=cid=>{
+  const c=(adminData.cards||[]).find(x=>x.id===cid);
+  if(!c){msg('カードが見つかりません');return;}
+  editingCardId=cid;
+  $('#eBadge').innerHTML='<option value="">なし</option>'+adminData.badges.map(b=>`<option ${b===c.badge?'selected':''}>${b}</option>`).join('');
+  $('#eName').value=c.name||''; $('#eCat').value=c.category||'';
+  $('#eStore').value=c.storePrice; $('#eMail').value=c.mailPrice;
+  $('#eBonus').value=c.bonusPercent||0; $('#eLimit').value=c.limitQuantity||0;
+  $('#eActive').value=c.active?'1':'0';
+  $('#aCardEdit').classList.remove('hidden');
+  $('#aCardEdit').scrollIntoView({behavior:'smooth',block:'start'});
+};
+$('#eCancel').onclick=()=>{editingCardId=null;$('#aCardEdit').classList.add('hidden');};
+$('#eSave').onclick=async()=>{
+  if(!editingCardId)return;
+  try{
+    await api(`/api/admin/cards/${editingCardId}`,{method:'PUT',headers:aHead(),body:JSON.stringify({name:$('#eName').value,category:$('#eCat').value,storePrice:$('#eStore').value,mailPrice:$('#eMail').value,bonusPercent:$('#eBonus').value,limitQuantity:$('#eLimit').value,badge:$('#eBadge').value,active:$('#eActive').value==='1'})});
+    editingCardId=null; $('#aCardEdit').classList.add('hidden');
+    msg('カードを更新しました',1); loadAdmin(); loadPublic();
+  }catch(e){msg(e.message);}
 };
 $('#aAddCard').onclick=async()=>{
   const imgFile=$('#aImage').files[0]; let imgData=null;
