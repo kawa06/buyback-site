@@ -301,6 +301,21 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
         <label>カード画像（JPEG/PNG・任意。選ぶと切り取り調整が開きます）</label><input id="aImage" type="file" accept="image/jpeg,image/png">
         <button class="btn primary" id="aAddCard">カードを登録</button>
       </div>
+      <h3>買取リスト：カード一括登録</h3>
+      <div class="card">
+        <p class="mut">大量のカードをまとめて登録できます。1行に1カード、カンマ区切りまたはタブ区切り（Excel・スプレッドシートからそのまま貼り付けできます）で入力してください。<br>
+        列の順番：カード名, カテゴリ, 店頭価格, 郵送価格, アップ率(%), バッジ, 買取上限枚数<br>
+        カード名だけが必須です。他の欄は空欄でも登録でき、空欄の場合は店頭・郵送価格0円／アップ率0%／バッジなし／上限なし（無制限）になります。1行目が見出し行（「カード名」を含む行）の場合は自動で飛ばします。バッジは「店頭買取限定」「郵送買取限定」「強化買取中」「期間限定」「新着」のいずれか、または空欄です（「強化買取」と書いても「強化買取中」として登録されます）。1回に最大500件まで登録できます。既に同じ名前で登録されているカードはスキップされます。<br>
+        入力例：<br>
+        ピカチュウex,ポケモン,12000,11500,5,強化買取中,10<br>
+        リザードン,ポケモン,30000,29000,,,<br>
+        イーブイ,ポケモン,,,,新着,</p>
+        <label>CSVファイルから読み込む（選ぶと下の欄に内容が入ります）</label><input id="aBulkFile" type="file" accept=".csv,.txt,text/csv,text/plain">
+        <label>一括登録テキスト</label><textarea id="aBulkText" rows="8" placeholder="カード名,カテゴリ,店頭価格,郵送価格,アップ率(%),バッジ,買取上限枚数"></textarea>
+        <button class="btn" id="aBulkPreviewBtn">内容を確認する</button>
+        <div id="aBulkPreview"></div>
+        <p class="mut">画像は一括登録では付けられません。登録したあと、下の「登録済みカード」一覧からカードごとに画像を設定できます。</p>
+      </div>
       <h3>登録済みカード</h3><div id="aCards"></div>
       <div id="aCardEdit" class="hidden">
       <h3>カードを編集</h3>
@@ -1045,6 +1060,128 @@ $('#aAddCard').onclick=async()=>{
     if(imgData)await uploadCardImageData(r.card.id,imgData);
     $('#aImage').value='';msg('カードを登録しました',1);loadAdmin();loadPublic();
   }catch(e){msg(e.message);}};
+/* ---- カード一括登録：貼り付け/CSVを解析し、プレビュー（件数・エラー行・重複）を確認してから登録する ---- */
+const BULK_MAX_ROWS=500;
+const BADGE_ALIASES={'強化買取':'強化買取中','店頭限定':'店頭買取限定','郵送限定':'郵送買取限定','なし':''};
+let bulkParsed=null;
+/* 1行をセルに分解する。タブを含む行はタブ区切り（Excel貼り付け）、それ以外はカンマ区切り（引用符対応） */
+function splitBulkLine(line){
+  if(line.includes('\t'))return line.split('\t').map(s=>s.trim());
+  const out=[];let cur='';let q=false;
+  for(let i=0;i<line.length;i++){
+    const ch=line[i];
+    if(q){ if(ch==='"'){ if(line[i+1]==='"'){cur+='"';i++;} else q=false; } else cur+=ch; }
+    else if(ch==='"')q=true;
+    else if(ch===','){out.push(cur);cur='';}
+    else cur+=ch;
+  }
+  out.push(cur);
+  return out.map(s=>s.trim());
+}
+/* 数値欄の表記ゆれ（全角数字・カンマ・¥・円）を吸収する。空欄は '' のまま */
+function bulkNumStr(s){
+  return String(s==null?'':s).replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0)).replace(/[,，¥円\s]/g,'');
+}
+function parseBulkText(text){
+  const badges=(adminData&&adminData.badges)||[];
+  const existing=new Set(((adminData&&adminData.cards)||[]).map(c=>String(c.name).trim()));
+  const seen=new Set();
+  const rows=[];let headerSkipped=false;let firstLine=true;
+  String(text||'').split(/\r\n|\r|\n/).forEach((line,idx)=>{
+    const lineNo=idx+1;
+    if(!line.trim())return;
+    if(firstLine){
+      firstLine=false;
+      if(line.includes('カード名')){headerSkipped=true;return;}
+    }
+    const cells=splitBulkLine(line);
+    const r={row:lineNo,name:(cells[0]||'').trim(),category:(cells[1]||'').trim(),
+      storePrice:cells[2]||'',mailPrice:cells[3]||'',bonusPercent:cells[4]||'',
+      badgeRaw:(cells[5]||'').trim(),badge:'',limitQuantity:cells[6]||'',errors:[],dup:null};
+    if(!r.name)r.errors.push('カード名がありません');
+    for(const [key,label] of [['storePrice','店頭価格'],['mailPrice','郵送価格'],['bonusPercent','アップ率'],['limitQuantity','買取上限枚数']]){
+      const s=bulkNumStr(r[key]);
+      if(s!==''&&(!Number.isFinite(Number(s))||Number(s)<0))r.errors.push(label+'が数値ではありません');
+    }
+    if(r.badgeRaw){
+      if(badges.includes(r.badgeRaw))r.badge=r.badgeRaw;
+      else if(Object.prototype.hasOwnProperty.call(BADGE_ALIASES,r.badgeRaw))r.badge=BADGE_ALIASES[r.badgeRaw];
+      else r.errors.push('バッジ「'+r.badgeRaw+'」が不正です');
+    }
+    if(r.name){
+      if(existing.has(r.name))r.dup='既に登録されているカードです';
+      else if(seen.has(r.name))r.dup='入力の中で名前が重複しています';
+      else seen.add(r.name);
+    }
+    rows.push(r);
+  });
+  return {rows,headerSkipped};
+}
+function renderBulkPreview(){
+  const box=$('#aBulkPreview');
+  if(!bulkParsed){box.innerHTML='';return;}
+  const {rows,headerSkipped}=bulkParsed;
+  const ok=rows.filter(r=>!r.errors.length&&!r.dup);
+  const errs=rows.filter(r=>r.errors.length);
+  const dups=rows.filter(r=>!r.errors.length&&r.dup);
+  let h='<div style="margin-top:10px;border:1px solid #ccc;border-radius:8px;padding:10px">';
+  h+='<p><b>プレビュー</b>：読み取れた行 '+rows.length+'件（登録できる行 '+ok.length+'件'+(headerSkipped?'、見出し行1行をスキップ':'')+'）</p>';
+  if(rows.length>BULK_MAX_ROWS)h+='<p style="color:#c00">一度に登録できるのは最大'+BULK_MAX_ROWS+'件です。行数を減らしてください。</p>';
+  if(errs.length){
+    h+='<p style="color:#c00"><b>エラー行（登録されません）</b></p><ul>'+errs.map(r=>'<li>行'+r.row+'：'+r.errors.join('、')+'</li>').join('')+'</ul>';
+  }
+  if(dups.length){
+    h+='<p><b>重複のためスキップされる行</b></p><ul>'+dups.map(r=>'<li>行'+r.row+'：「'+r.name+'」は'+r.dup+'（上書きはしません）</li>').join('')+'</ul>';
+  }
+  if(ok.length){
+    h+='<table><tr><th>行</th><th>カード名</th><th>カテゴリ</th><th>店頭</th><th>郵送</th><th>アップ率</th><th>バッジ</th><th>上限</th></tr>'+
+      ok.map(r=>'<tr><td>'+r.row+'</td><td>'+r.name+'</td><td>'+(r.category||'')+'</td><td>'+(bulkNumStr(r.storePrice)||'0')+'</td><td>'+(bulkNumStr(r.mailPrice)||'0')+'</td><td>'+(bulkNumStr(r.bonusPercent)||'0')+'%</td><td>'+(r.badge||'')+'</td><td>'+(bulkNumStr(r.limitQuantity)||'無制限')+'</td></tr>').join('')+'</table>';
+    if(rows.length<=BULK_MAX_ROWS)h+='<button class="btn primary" id="aBulkConfirm" style="margin-top:8px">この内容で登録する（'+ok.length+'件）</button>';
+  } else if(!errs.length&&!dups.length){
+    h+='<p class="mut">登録できる行がありません。テキストを入力してください。</p>';
+  }
+  h+='<div id="aBulkResult" style="margin-top:8px"></div></div>';
+  box.innerHTML=h;
+  const btn=$('#aBulkConfirm');
+  if(btn)btn.onclick=confirmBulk;
+}
+async function confirmBulk(){
+  if(!bulkParsed)return;
+  const ok=bulkParsed.rows.filter(r=>!r.errors.length&&!r.dup);
+  if(!ok.length)return;
+  const btn=$('#aBulkConfirm'); if(btn)btn.disabled=true;
+  try{
+    const r=await api('/api/admin/cards/bulk',{method:'POST',headers:aHead(),body:JSON.stringify({cards:ok.map(x=>({row:x.row,name:x.name,category:x.category,storePrice:x.storePrice,mailPrice:x.mailPrice,bonusPercent:x.bonusPercent,badge:x.badge,limitQuantity:x.limitQuantity}))})});
+    let text='一括登録が完了しました：'+r.created+'件を登録しました。';
+    if(r.skipped&&r.skipped.length)text+=' スキップ '+r.skipped.length+'件（'+r.skipped.map(s=>'行'+s.row+'：'+s.reason).join('／')+'）';
+    $('#aBulkResult').innerHTML='<p><b>'+text+'</b></p>';
+    if(btn)btn.remove();
+    $('#aBulkText').value=''; bulkParsed=null;
+    msg('一括登録で'+r.created+'件登録しました',1); loadAdmin(); loadPublic();
+  }catch(e){ if(btn)btn.disabled=false; msg(e.message); }
+}
+$('#aBulkPreviewBtn').onclick=()=>{
+  bulkParsed=parseBulkText($('#aBulkText').value);
+  renderBulkPreview();
+};
+$('#aBulkFile').onchange=async()=>{
+  const f=$('#aBulkFile').files[0];
+  if(!f)return;
+  const readAs=enc=>new Promise((resolve,reject)=>{
+    const rd=new FileReader();
+    rd.onload=()=>resolve(String(rd.result||''));
+    rd.onerror=reject;
+    rd.readAsText(f,enc);
+  });
+  try{
+    let text=await readAs('UTF-8');
+    if(text.includes('\uFFFD'))text=await readAs('Shift_JIS'); // ExcelのCSV（Shift_JIS）対策
+    $('#aBulkText').value=text;
+    bulkParsed=null; $('#aBulkPreview').innerHTML='';
+    msg('CSVファイルを読み込みました。「内容を確認する」を押してください',1);
+  }catch(e){msg('ファイルの読み込みに失敗しました');}
+  $('#aBulkFile').value='';
+};
 $('#aSaveRanks').onclick=async()=>{const tiers=adminData.rankTiers.map((t,i)=>({id:t.id,name:$('#rk-n-'+i).value,minCount:$('#rk-c-'+i).value,minAmount:$('#rk-a-'+i).value,bonusPercent:$('#rk-b-'+i).value,perks:$('#rk-p-'+i).value}));try{await api('/api/admin/rank-tiers',{method:'PUT',headers:aHead(),body:JSON.stringify({tiers})});msg('保存しました',1);loadAdmin();loadPublic();}catch(e){msg(e.message);}};
 $('#aSaveSettings').onclick=async()=>{try{await api('/api/admin/settings',{method:'PUT',headers:aHead(),body:JSON.stringify({shopName:$('#sName').value,address:$('#sAddr').value,hours:$('#sHours').value,permitNumber:$('#sPermit').value,shippingAddress:$('#sShip').value})});msg('保存しました',1);loadPublic();}catch(e){msg(e.message);}};
 $('#aChangePw').onclick=async()=>{try{await api('/api/admin/change-password',{method:'POST',headers:aHead(),body:JSON.stringify({currentPassword:$('#pwCur').value,newPassword:$('#pwNew').value})});$('#pwCur').value='';$('#pwNew').value='';msg('パスワードを変更しました',1);}catch(e){msg(e.message);}};
