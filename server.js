@@ -268,6 +268,38 @@ route('POST', '/api/admin/login', async (req, res) => {
   if (!verifyPassword(b.password || '', db.settings.adminPassHash)) return send(res, 401, { ok: false, error: 'パスワードが違います' });
   send(res, 200, { ok: true, token: createSession('admin', 'admin') });
 });
+/* パスワード変更：管理ログイン＋現在のパスワード再確認が必須 */
+route('POST', '/api/admin/change-password', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const b = await readBody(req);
+  if (!verifyPassword(b.currentPassword || '', db.settings.adminPassHash)) return send(res, 401, { ok: false, error: '現在のパスワードが違います' });
+  if (!b.newPassword || String(b.newPassword).length < 4) return send(res, 400, { ok: false, error: '新しいパスワードは4文字以上で設定してください' });
+  db.settings.adminPassHash = hashPassword(b.newPassword); saveDB();
+  send(res, 200, { ok: true });
+});
+/* 譲渡用リセット：管理ログイン＋現在のパスワード再入力でのみ実行可能。
+   管理パスワードと店舗情報を初期化し、買い手が初回設定できる状態に戻す。
+   wipeData=true の場合はカード・申込・会員・アップロード画像も全消去する。 */
+route('POST', '/api/admin/transfer-reset', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const b = await readBody(req);
+  if (!verifyPassword(b.currentPassword || '', db.settings.adminPassHash)) return send(res, 401, { ok: false, error: '現在のパスワードが違います' });
+  const wipe = b.wipeData === true;
+  db.settings.adminPassHash = null;
+  db.settings.shopName = 'カードショップ';
+  db.settings.address = ''; db.settings.hours = ''; db.settings.permitNumber = ''; db.settings.shippingAddress = '';
+  if (wipe) {
+    db.cards = []; db.applications = []; db.members = [];
+    db.rankTiers = JSON.parse(JSON.stringify(DEFAULT_RANK_TIERS));
+    db.settings.appSeq = 0;
+    db.sessions = [];
+    for (const f of fs.readdirSync(UPLOAD_DIR)) { try { fs.unlinkSync(path.join(UPLOAD_DIR, f)); } catch {} }
+  } else {
+    db.sessions = db.sessions.filter((s) => s.kind !== 'admin');
+  }
+  saveNow();
+  send(res, 200, { ok: true, wiped: wipe });
+});
 function needAdmin(req, res) {
   if (!getSession(req, 'admin')) { send(res, 401, { ok: false, error: '管理ログインが必要です' }); return false; }
   return true;
