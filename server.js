@@ -369,9 +369,11 @@ route('GET', '/api/public', async (req, res) => {
 route('POST', '/api/member/register', async (req, res) => {
   const b = await readBody(req);
   if (!b.name || !b.email || !b.phone || !b.password || String(b.password).length < 4) return send(res, 400, { ok: false, error: '名前・メール・電話・4文字以上のパスワードが必要です' });
+  // 利用規約・プライバシーポリシーへの同意は必須（クライアント側のチェックだけに頼らずサーバーでも検証する）
+  if (b.agreed !== true) return send(res, 400, { ok: false, error: '利用規約とプライバシーポリシーへの同意が必要です' });
   if (db.members.some((m) => m.email === b.email)) return send(res, 400, { ok: false, error: 'そのメールアドレスは登録済みです' });
   // 住所・振込先は任意（登録後でもマイページから登録・変更できる）
-  const m = { id: uid(), name: b.name, email: b.email, phone: b.phone, address: typeof b.address === 'string' ? b.address.trim() : '', bank: typeof b.bank === 'string' ? b.bank.trim() : '', passHash: hashPassword(b.password), createdAt: new Date().toISOString(), mailAuthEnabled: false };
+  const m = { id: uid(), name: b.name, email: b.email, phone: b.phone, address: typeof b.address === 'string' ? b.address.trim() : '', bank: typeof b.bank === 'string' ? b.bank.trim() : '', passHash: hashPassword(b.password), createdAt: new Date().toISOString(), mailAuthEnabled: false, agreedAt: new Date().toISOString() };
   db.members.push(m); saveDB();
   send(res, 200, { ok: true, token: createSession('member', m.id), member: memberPublic(m) });
 });
