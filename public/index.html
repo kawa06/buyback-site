@@ -32,7 +32,14 @@ table{width:100%;border-collapse:collapse}th,td{border-bottom:1px solid var(--li
 .err{background:#fdecec;border:1px solid #e5a3a3;padding:10px;border-radius:8px;margin:10px 0}
 .ok{background:#e7f6ec;border:1px solid #9fd3ae;padding:10px;border-radius:8px;margin:10px 0}
 img.photo{width:84px;height:84px;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
-img.thumb{width:100%;height:150px;object-fit:cover;border-radius:10px;border:1px solid var(--line);margin-bottom:8px;background:#eee}
+img.thumb{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:10px;border:1px solid var(--line);margin-bottom:8px;background:#eee}
+.cropWrap{position:fixed;inset:0;background:rgba(0,0,0,.65);display:flex;align-items:center;justify-content:center;z-index:60;padding:12px}
+.cropWrap.hidden{display:none}
+.cropPanel{background:#fff;border-radius:14px;padding:16px;max-width:560px;width:100%;max-height:94vh;overflow:auto}
+.cropFrame{position:relative;width:100%;overflow:hidden;background:#eee;border:1px solid var(--line);border-radius:10px;margin:10px auto;touch-action:none;cursor:grab}
+.cropFrame:active{cursor:grabbing}
+.cropFrame img{position:absolute;max-width:none;user-select:none;-webkit-user-drag:none;pointer-events:none}
+#cropBgBtns button.on{outline:3px solid var(--acc)}
 img.thumb-s{width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px solid var(--line);vertical-align:middle}
 .hidden{display:none}
 h2{margin:18px 0 8px}h3{margin:14px 0 6px}
@@ -130,7 +137,7 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
         <div class="row"><div style="flex:1"><label>店頭買取価格（円）</label><input id="aStore" type="number" min="0"></div><div style="flex:1"><label>郵送買取価格（円）</label><input id="aMail" type="number" min="0"></div></div>
         <div class="row"><div style="flex:1"><label>買取アップ率（%）</label><input id="aBonus" type="number" min="0" value="0"></div><div style="flex:1"><label>買取上限枚数（0=無制限）</label><input id="aLimit" type="number" min="0" value="0"></div></div>
         <label>バッジ</label><select id="aBadge"><option value="">なし</option></select>
-        <label>カード画像（JPEG/PNG・任意）</label><input id="aImage" type="file" accept="image/jpeg,image/png">
+        <label>カード画像（JPEG/PNG・任意。選ぶと切り取り調整が開きます）</label><input id="aImage" type="file" accept="image/jpeg,image/png">
         <button class="btn primary" id="aAddCard">カードを登録</button>
       </div>
       <h3>登録済みカード</h3><div id="aCards"></div>
@@ -159,6 +166,32 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
   </section>
 </main>
 <footer><span id="footShop"></span> ｜ トレカ買取申込サイト</footer>
+
+<!-- カード画像トリミング編集（管理画面からのみ使用。枠は買取リスト表示と同じ16:9） -->
+<div id="cropWrap" class="cropWrap hidden">
+  <div class="cropPanel">
+    <h3 style="margin-top:0">画像の切り取り</h3>
+    <div class="seg" id="cropModeSeg">
+      <button type="button" data-cm="crop" class="on">切り取り</button>
+      <button type="button" data-cm="fit">全体を表示</button>
+    </div>
+    <div class="cropFrame" id="cropFrame"><img id="cropImg" alt=""></div>
+    <div id="cropZoomRow">
+      <label>拡大・縮小</label>
+      <input type="range" id="cropZoom" min="100" max="300" value="100" style="width:100%">
+    </div>
+    <div id="cropBgRow" class="hidden">
+      <label>余白の色</label>
+      <div class="row" id="cropBgBtns">
+        <button type="button" class="btn on" data-bg="#ffffff">白</button>
+        <button type="button" class="btn" data-bg="#eeeeee">グレー</button>
+        <button type="button" class="btn" data-bg="#222222">黒</button>
+      </div>
+    </div>
+    <p class="mut" id="cropHint">画像をドラッグして位置を調整し、スライダーで拡大・縮小できます。枠（16:9）が買取リストでの表示範囲です。</p>
+    <div class="row"><button type="button" class="btn primary" id="cropOk">この範囲で決定</button><button type="button" class="btn" id="cropCancel">キャンセル</button></div>
+  </div>
+</div>
 <script>
 const $=s=>document.querySelector(s);
 let pub=null, method='store', cart={}, freeItems=[];
@@ -319,10 +352,118 @@ window.saveAssess=async aid=>{
   }catch(e){msg(e.message);}
 };
 function readFileDataURL(f){return new Promise(r=>{const fr=new FileReader();fr.onload=()=>r(fr.result);fr.readAsDataURL(f);});}
-async function uploadCardImage(cardId,file){const data=await readFileDataURL(file);await api(`/api/admin/cards/${cardId}/image`,{method:'POST',headers:aHead(),body:JSON.stringify({data})});}
-window.setCardImage=async cid=>{const inp=$('#ci-'+cid);if(!inp||!inp.files.length){msg('画像ファイルを選んでください');return;}try{await uploadCardImage(cid,inp.files[0]);msg('画像を設定しました',1);loadAdmin();loadPublic();}catch(e){msg(e.message);}};
+async function uploadCardImageData(cardId,data){await api(`/api/admin/cards/${cardId}/image`,{method:'POST',headers:aHead(),body:JSON.stringify({data})});}
+
+/* カード画像トリミング編集：枠はお客様側リスト表示と同じ16:9。
+   切り取り結果は Canvas で 960×540 の JPEG を生成してアップロードする。
+   「全体を表示」モードでは写真全体を余白付きで 16:9 に収める。 */
+const CROP_RATIO=16/9, CROP_OUT_W=960, CROP_OUT_H=540;
+let cropState=null;
+function cropBaseScale(){const st=cropState,iw=st.img.naturalWidth,ih=st.img.naturalHeight;
+  return st.mode==='crop'?Math.max(st.fw/iw,st.fh/ih):Math.min(st.fw/iw,st.fh/ih);}
+function cropClamp(){const st=cropState,w=st.img.naturalWidth*st.ds,h=st.img.naturalHeight*st.ds;
+  if(st.mode==='crop'){st.x=Math.min(0,Math.max(st.fw-w,st.x));st.y=Math.min(0,Math.max(st.fh-h,st.y));}
+  else{st.x=(st.fw-w)/2;st.y=(st.fh-h)/2;}}
+function cropResetView(){const st=cropState;st.ds=cropBaseScale()*st.zoom;
+  st.x=(st.fw-st.img.naturalWidth*st.ds)/2;st.y=(st.fh-st.img.naturalHeight*st.ds)/2;cropClamp();cropRender();}
+function cropRender(){const st=cropState;if(!st)return;const im=$('#cropImg');
+  im.style.width=(st.img.naturalWidth*st.ds)+'px';im.style.height=(st.img.naturalHeight*st.ds)+'px';
+  im.style.left=st.x+'px';im.style.top=st.y+'px';
+  $('#cropFrame').style.background=st.mode==='fit'?st.bg:'#eee';}
+function cropClose(result){const st=cropState;if(!st||st.done)return;st.done=true;
+  $('#cropWrap').classList.add('hidden');URL.revokeObjectURL(st.url);
+  const r=st.resolve;cropState=null;r(result);}
+function openCropEditor(file){
+  return new Promise(resolve=>{
+    const url=URL.createObjectURL(file);
+    const img=new Image();
+    img.onload=()=>{
+      $('#cropWrap').classList.remove('hidden');
+      const frame=$('#cropFrame');
+      const fw=frame.clientWidth, fh=Math.round(fw/CROP_RATIO);
+      frame.style.height=fh+'px';
+      $('#cropImg').src=url;
+      document.querySelectorAll('#cropModeSeg button').forEach(b=>b.classList.toggle('on',b.dataset.cm==='crop'));
+      document.querySelectorAll('#cropBgBtns button').forEach(b=>b.classList.toggle('on',b.dataset.bg==='#ffffff'));
+      $('#cropZoom').value=100;
+      $('#cropZoomRow').classList.remove('hidden');$('#cropBgRow').classList.add('hidden');
+      $('#cropHint').textContent='画像をドラッグして位置を調整し、スライダーで拡大・縮小できます。枠（16:9）が買取リストでの表示範囲です。';
+      cropState={img,url,fw,fh,mode:'crop',bg:'#ffffff',zoom:1,ds:1,x:0,y:0,resolve,done:false};
+      cropResetView();
+    };
+    img.onerror=()=>{URL.revokeObjectURL(url);resolve(null);};
+    img.src=url;
+  });
+}
+document.querySelectorAll('#cropModeSeg button').forEach(b=>b.onclick=()=>{
+  if(!cropState)return;
+  cropState.mode=b.dataset.cm;cropState.zoom=1;$('#cropZoom').value=100;
+  document.querySelectorAll('#cropModeSeg button').forEach(x=>x.classList.toggle('on',x===b));
+  const fit=cropState.mode==='fit';
+  $('#cropZoomRow').classList.toggle('hidden',fit);
+  $('#cropBgRow').classList.toggle('hidden',!fit);
+  $('#cropHint').textContent=fit
+    ? '写真全体を枠（16:9）に収めて表示します。余白の色を選べます。'
+    : '画像をドラッグして位置を調整し、スライダーで拡大・縮小できます。枠（16:9）が買取リストでの表示範囲です。';
+  cropResetView();
+});
+document.querySelectorAll('#cropBgBtns button').forEach(b=>b.onclick=()=>{
+  if(!cropState)return;cropState.bg=b.dataset.bg;
+  document.querySelectorAll('#cropBgBtns button').forEach(x=>x.classList.toggle('on',x===b));
+  cropRender();
+});
+$('#cropZoom').addEventListener('input',()=>{
+  const st=cropState;if(!st||st.mode!=='crop')return;
+  const z=Number($('#cropZoom').value)/100;
+  const cx=(st.fw/2-st.x)/st.ds, cy=(st.fh/2-st.y)/st.ds;
+  st.zoom=z;st.ds=cropBaseScale()*z;
+  st.x=st.fw/2-cx*st.ds;st.y=st.fh/2-cy*st.ds;
+  cropClamp();cropRender();
+});
+(()=>{const frame=$('#cropFrame');let drag=null;
+  frame.addEventListener('pointerdown',e=>{
+    if(!cropState||cropState.mode!=='crop')return;
+    drag={px:e.clientX,py:e.clientY,ox:cropState.x,oy:cropState.y};
+    frame.setPointerCapture(e.pointerId);e.preventDefault();
+  });
+  frame.addEventListener('pointermove',e=>{
+    if(!drag||!cropState)return;
+    cropState.x=drag.ox+(e.clientX-drag.px);cropState.y=drag.oy+(e.clientY-drag.py);
+    cropClamp();cropRender();
+  });
+  const end=()=>{drag=null;};
+  frame.addEventListener('pointerup',end);frame.addEventListener('pointercancel',end);
+})();
+$('#cropCancel').onclick=()=>cropClose(null);
+$('#cropOk').onclick=()=>{
+  const st=cropState;if(!st)return;
+  const cv=document.createElement('canvas');cv.width=CROP_OUT_W;cv.height=CROP_OUT_H;
+  const ctx=cv.getContext('2d');
+  const iw=st.img.naturalWidth, ih=st.img.naturalHeight;
+  if(st.mode==='fit'){
+    ctx.fillStyle=st.bg;ctx.fillRect(0,0,CROP_OUT_W,CROP_OUT_H);
+    const s=Math.min(CROP_OUT_W/iw,CROP_OUT_H/ih), w=iw*s, h=ih*s;
+    ctx.drawImage(st.img,(CROP_OUT_W-w)/2,(CROP_OUT_H-h)/2,w,h);
+  }else{
+    ctx.fillStyle='#ffffff';ctx.fillRect(0,0,CROP_OUT_W,CROP_OUT_H);
+    const sw=st.fw/st.ds, sh=st.fh/st.ds, sx=-st.x/st.ds, sy=-st.y/st.ds;
+    ctx.drawImage(st.img,sx,sy,sw,sh,0,0,CROP_OUT_W,CROP_OUT_H);
+  }
+  cropClose(cv.toDataURL('image/jpeg',0.9));
+};
+window.setCardImage=async cid=>{const inp=$('#ci-'+cid);if(!inp||!inp.files.length){msg('画像ファイルを選んでください');return;}
+  const data=await openCropEditor(inp.files[0]);
+  if(!data){msg('画像の設定をキャンセルしました');return;}
+  try{await uploadCardImageData(cid,data);msg('画像を設定しました',1);loadAdmin();loadPublic();}catch(e){msg(e.message);}};
 window.delCardImage=async cid=>{try{await api(`/api/admin/cards/${cid}/image`,{method:'DELETE',headers:aHead()});msg('画像を削除しました',1);loadAdmin();loadPublic();}catch(e){msg(e.message);}};
-$('#aAddCard').onclick=async()=>{try{const r=await api('/api/admin/cards',{method:'POST',headers:aHead(),body:JSON.stringify({name:$('#aName').value,category:$('#aCat').value,storePrice:$('#aStore').value,mailPrice:$('#aMail').value,bonusPercent:$('#aBonus').value,limitQuantity:$('#aLimit').value,badge:$('#aBadge').value})});const imgFile=$('#aImage').files[0];if(imgFile)await uploadCardImage(r.card.id,imgFile);$('#aImage').value='';msg('カードを登録しました',1);loadAdmin();loadPublic();}catch(e){msg(e.message);}};
+$('#aAddCard').onclick=async()=>{
+  const imgFile=$('#aImage').files[0]; let imgData=null;
+  if(imgFile){ imgData=await openCropEditor(imgFile); if(!imgData){msg('画像編集をキャンセルしたため、カード登録を中止しました');return;} }
+  try{
+    const r=await api('/api/admin/cards',{method:'POST',headers:aHead(),body:JSON.stringify({name:$('#aName').value,category:$('#aCat').value,storePrice:$('#aStore').value,mailPrice:$('#aMail').value,bonusPercent:$('#aBonus').value,limitQuantity:$('#aLimit').value,badge:$('#aBadge').value})});
+    if(imgData)await uploadCardImageData(r.card.id,imgData);
+    $('#aImage').value='';msg('カードを登録しました',1);loadAdmin();loadPublic();
+  }catch(e){msg(e.message);}};
 $('#aSaveRanks').onclick=async()=>{const tiers=adminData.rankTiers.map((t,i)=>({id:t.id,name:$('#rk-n-'+i).value,minCount:$('#rk-c-'+i).value,minAmount:$('#rk-a-'+i).value,bonusPercent:$('#rk-b-'+i).value,perks:$('#rk-p-'+i).value}));try{await api('/api/admin/rank-tiers',{method:'PUT',headers:aHead(),body:JSON.stringify({tiers})});msg('保存しました',1);loadAdmin();loadPublic();}catch(e){msg(e.message);}};
 $('#aSaveSettings').onclick=async()=>{try{await api('/api/admin/settings',{method:'PUT',headers:aHead(),body:JSON.stringify({shopName:$('#sName').value,address:$('#sAddr').value,hours:$('#sHours').value,permitNumber:$('#sPermit').value,shippingAddress:$('#sShip').value})});msg('保存しました',1);loadPublic();}catch(e){msg(e.message);}};
 $('#aChangePw').onclick=async()=>{try{await api('/api/admin/change-password',{method:'POST',headers:aHead(),body:JSON.stringify({currentPassword:$('#pwCur').value,newPassword:$('#pwNew').value})});$('#pwCur').value='';$('#pwNew').value='';msg('パスワードを変更しました',1);}catch(e){msg(e.message);}};
