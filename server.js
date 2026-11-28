@@ -1,13 +1,10 @@
 'use strict';
-/* トレカ買取申込サイト (standalone) — 本体は Node 標準ライブラリのみ。
-   メール送信（2段階認証コード）だけ nodemailer を使用する（未インストールでも
-   メール機能が無効になるだけでサイト自体は起動する）。 */
+/* トレカ買取申込サイト (standalone) — Node 標準ライブラリのみで動作する。
+   2段階認証（メールコード方式）は廃止済み。ログインはパスワードのみ。 */
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-let nodemailer = null;
-try { nodemailer = require('nodemailer'); } catch { nodemailer = null; }
 
 const PORT = process.env.PORT || 3000;
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
@@ -43,18 +40,26 @@ function loadDB() {
     db = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
     // 旧データに無い設定項目（2段階認証など）をデフォルトで補完する
     db.settings = Object.assign(defaultDB().settings, db.settings);
-    // 旧 TOTP（認証アプリ）方式の2段階認証はメール方式へ移行できないため、移行時に無効化し旧項目を除去する
-    if (db.settings.totpEnabled || db.settings.totpSecret || db.settings.totpPendingSecret) db.settings.mailAuthEnabled = false;
+    // 2段階認証は廃止したため、旧データで有効になっていても起動時に強制的に無効化し、
+    // パスワードのみでログインできる状態に戻す（ロックアウト防止）。旧項目も除去する
+    let migrated = false;
+    if (db.settings.mailAuthEnabled) { db.settings.mailAuthEnabled = false; migrated = true; }
+    if (db.settings.totpEnabled || db.settings.totpSecret || db.settings.totpPendingSecret) migrated = true;
     delete db.settings.totpSecret; delete db.settings.totpPendingSecret; delete db.settings.totpEnabled;
     if (typeof db.settings.adminEmail !== 'string') db.settings.adminEmail = '';
-    if (db.settings.mailAuthEnabled === undefined) db.settings.mailAuthEnabled = false;
-    if (!Array.isArray(db.mailCodes)) db.mailCodes = [];
+    // 発行済みの認証コードと、2段階認証用の仮セッションはすべて破棄する
+    if (Array.isArray(db.mailCodes) && db.mailCodes.length) migrated = true;
+    db.mailCodes = [];
+    if (!Array.isArray(db.sessions)) db.sessions = [];
+    const sessionsBefore = db.sessions.length;
+    db.sessions = db.sessions.filter((s) => s.kind !== 'admin-pending' && s.kind !== 'member-pending');
+    if (db.sessions.length !== sessionsBefore) migrated = true;
     if (!Array.isArray(db.members)) db.members = [];
     for (const m of db.members) {
-      // 会員側も同様に、旧 TOTP 方式は無効化して旧項目を除去する
-      if (m.totpEnabled || m.totpSecret || m.totpPendingSecret) m.mailAuthEnabled = false;
+      // 会員側も同様に強制無効化し、旧項目を除去する
+      if (m.mailAuthEnabled) { m.mailAuthEnabled = false; migrated = true; }
+      if (m.totpEnabled || m.totpSecret || m.totpPendingSecret) migrated = true;
       delete m.totpSecret; delete m.totpPendingSecret; delete m.totpEnabled;
-      if (m.mailAuthEnabled === undefined) m.mailAuthEnabled = false;
       // 住所・振込先は後から追加したプロフィール項目。旧データには無いので空文字で補完する
       if (typeof m.address !== 'string') m.address = '';
       if (typeof m.bank !== 'string') m.bank = '';
@@ -67,6 +72,7 @@ function loadDB() {
       if (a.paidAt === undefined) a.paidAt = null;
       if (a.paymentAmountMemo === undefined) a.paymentAmountMemo = null;
     }
+    if (migrated) saveDB();
   }
   catch { db = defaultDB(); saveDB(); }
 }
@@ -110,119 +116,6 @@ function getSession(req, kind) {
   return s || null;
 }
 
-/* ---- メール送信（SMTP / nodemailer） ----
-   環境変数 SMTP_HOST / SMTP_PORT / SMTP_USER / SMTP_PASS / MAIL_FROM で設定する。
-   未設定の場合はメール送信不可として扱い、2段階認証は有効化できない。
-   ローカル検証用に MAIL_TRANSPORT=json を指定すると、実送信せず送信内容を
-   標準出力へ出す json トランスポートを使う。 */
-const MAIL_JSON = process.env.MAIL_TRANSPORT === 'json';
-function mailConfigured() {
-  if (!nodemailer) return false;
-  if (MAIL_JSON) return true;
-  return !!(process.env.SMTP_HOST && (process.env.MAIL_FROM || process.env.SMTP_USER));
-}
-let mailTransporter = null;
-function getMailTransporter() {
-  if (!mailConfigured()) return null;
-  if (mailTransporter) return mailTransporter;
-  if (MAIL_JSON) {
-    mailTransporter = nodemailer.createTransport({ jsonTransport: true });
-  } else {
-    const port = Number(process.env.SMTP_PORT || 587);
-    mailTransporter = nodemailer.createTransport({
-      host: process.env.SMTP_HOST,
-      port,
-      secure: port === 465,
-      auth: process.env.SMTP_USER ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS || '' } : undefined,
-    });
-  }
-  return mailTransporter;
-}
-async function sendMail(to, subject, text) {
-  const t = getMailTransporter();
-  if (!t) throw new Error('メール送信が未設定です');
-  const from = process.env.MAIL_FROM || process.env.SMTP_USER;
-  const info = await t.sendMail({ from, to, subject, text });
-  if (MAIL_JSON) console.log('[mail:json]', info.message);
-  return info;
-}
-/* 送信先メールのマスク表示（例：ri***@icloud.com） */
-function maskEmail(email) {
-  const s = String(email || '');
-  const at = s.indexOf('@');
-  if (at < 1) return s;
-  const local = s.slice(0, at);
-  const head = local.length <= 2 ? local.slice(0, 1) : local.slice(0, 2);
-  return head + '***@' + s.slice(at + 1);
-}
-
-/* ---- 2段階認証（メールで届く6桁コード） ----
-   コードは6桁数字・有効期限10分・再送は60秒間隔・試行5回で無効化。
-   DBには平文で残さず SHA-256 ハッシュのみ保存する。 */
-const CODE_TTL_MS = 10 * 60 * 1000;
-const CODE_RESEND_MS = 60 * 1000;
-const CODE_MAX_ATTEMPTS = 5;
-function findMailCode(purpose, ownerId) {
-  return db.mailCodes.find((c) => c.purpose === purpose && c.ownerId === ownerId) || null;
-}
-/* コードを発行してメール送信する。成功時は { maskedEmail }、再送間隔内の場合は
-   { error, retryAfterSec } を返す。送信自体に失敗した場合は throw する。 */
-async function issueMailCode(purpose, ownerId, email, purposeLabel) {
-  const now = Date.now();
-  const prev = findMailCode(purpose, ownerId);
-  if (prev && now - prev.lastSentAt < CODE_RESEND_MS) {
-    return { error: 'コードの再送は60秒以上あけてください', retryAfterSec: Math.ceil((CODE_RESEND_MS - (now - prev.lastSentAt)) / 1000) };
-  }
-  const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
-  const rec = { id: uid(), purpose, ownerId, email, codeHash: sha256(code), createdAt: now, lastSentAt: now, expiresAt: now + CODE_TTL_MS, attempts: 0 };
-  db.mailCodes = db.mailCodes.filter((c) => !(c.purpose === purpose && c.ownerId === ownerId) && c.expiresAt > now);
-  db.mailCodes.push(rec);
-  saveDB();
-  try {
-    await sendMail(email, `【トレカ買取】2段階認証コード（${purposeLabel}）`,
-      `2段階認証コードは ${code} です。\n有効期限は10分です。\n心当たりがない場合は、このメールを無視してください。`);
-  } catch (e) {
-    db.mailCodes = db.mailCodes.filter((c) => c !== rec);
-    saveDB();
-    throw e;
-  }
-  return { maskedEmail: maskEmail(email) };
-}
-/* コード検証。成功したらそのコードは消費（削除）される。失敗が5回に達したら無効化する */
-function verifyMailCode(purpose, ownerId, code) {
-  const rec = findMailCode(purpose, ownerId);
-  if (!rec) return false;
-  if (rec.expiresAt < Date.now()) { db.mailCodes = db.mailCodes.filter((c) => c !== rec); saveDB(); return false; }
-  const c = String(code == null ? '' : code).replace(/\D/g, '');
-  const ok = c.length === 6 && crypto.timingSafeEqual(Buffer.from(rec.codeHash), Buffer.from(sha256(c)));
-  if (ok) { db.mailCodes = db.mailCodes.filter((x) => x !== rec); saveDB(); return true; }
-  rec.attempts = (rec.attempts || 0) + 1;
-  if (rec.attempts >= CODE_MAX_ATTEMPTS) db.mailCodes = db.mailCodes.filter((x) => x !== rec);
-  saveDB();
-  return false;
-}
-function clearMailCodes(purpose, ownerId) {
-  db.mailCodes = db.mailCodes.filter((c) => !(c.purpose === purpose && c.ownerId === ownerId));
-}
-
-/* 2段階認証用の仮トークン：短命（10分＝コードの有効期限に合わせる）。管理用・会員用で共用 */
-const PENDING_TTL_MS = 10 * 60 * 1000;
-function createPendingToken(kind, ownerId) {
-  db.sessions = db.sessions.filter((s) => s.kind !== kind || s.expiresAt > Date.now());
-  const token = newToken();
-  db.sessions.push({ tokenHash: sha256(token), kind, ownerId, createdAt: Date.now(), expiresAt: Date.now() + PENDING_TTL_MS, attempts: 0 });
-  saveDB();
-  return token;
-}
-function getPendingSession(token, kind) {
-  if (!token) return null;
-  const s = db.sessions.find((x) => x.tokenHash === sha256(token) && x.kind === kind);
-  if (!s) return null;
-  if (!s.expiresAt || s.expiresAt < Date.now()) { db.sessions = db.sessions.filter((x) => x !== s); saveDB(); return null; }
-  return s;
-}
-
-
 /* ---- 在庫（買取上限）集計・ランク計算 ---- */
 function appliedCount(cardId) {
   let n = 0;
@@ -257,7 +150,7 @@ function rankFor(memberId) {
 
 /* 会員情報の公開用表現（パスワードハッシュは含めない） */
 function memberPublic(m) {
-  return { id: m.id, name: m.name, email: m.email, phone: m.phone, address: m.address || '', bank: m.bank || '', mailAuthEnabled: !!m.mailAuthEnabled };
+  return { id: m.id, name: m.name, email: m.email, phone: m.phone, address: m.address || '', bank: m.bank || '' };
 }
 function needMember(req, res) {
   const s = getSession(req, 'member');
@@ -373,7 +266,7 @@ route('POST', '/api/member/register', async (req, res) => {
   if (b.agreed !== true) return send(res, 400, { ok: false, error: '利用規約とプライバシーポリシーへの同意が必要です' });
   if (db.members.some((m) => m.email === b.email)) return send(res, 400, { ok: false, error: 'そのメールアドレスは登録済みです' });
   // 住所・振込先は任意（登録後でもマイページから登録・変更できる）
-  const m = { id: uid(), name: b.name, email: b.email, phone: b.phone, address: typeof b.address === 'string' ? b.address.trim() : '', bank: typeof b.bank === 'string' ? b.bank.trim() : '', passHash: hashPassword(b.password), createdAt: new Date().toISOString(), mailAuthEnabled: false, agreedAt: new Date().toISOString() };
+  const m = { id: uid(), name: b.name, email: b.email, phone: b.phone, address: typeof b.address === 'string' ? b.address.trim() : '', bank: typeof b.bank === 'string' ? b.bank.trim() : '', passHash: hashPassword(b.password), createdAt: new Date().toISOString(), agreedAt: new Date().toISOString() };
   db.members.push(m); saveDB();
   send(res, 200, { ok: true, token: createSession('member', m.id), member: memberPublic(m) });
 });
@@ -401,93 +294,17 @@ route('POST', '/api/member/login', async (req, res) => {
   const b = await readBody(req);
   const m = db.members.find((x) => x.email === b.email);
   if (!m || !verifyPassword(b.password || '', m.passHash)) return send(res, 401, { ok: false, error: 'メールアドレスまたはパスワードが違います' });
-  // 2段階認証が有効な場合はセッションを即発行せず、登録メールへコードを送って仮トークン＋コード入力へ進む
-  if (m.mailAuthEnabled) {
-    if (!mailConfigured()) return send(res, 500, { ok: false, error: 'メール送信が未設定のため、2段階認証コードを送信できません' });
-    const pendingToken = createPendingToken('member-pending', m.id);
-    try {
-      const r = await issueMailCode('member-login', m.id, m.email, 'ログイン');
-      // 再送間隔内の再ログインでも、先に送ったコードがそのまま使えるためコード入力へ進める
-      return send(res, 200, { ok: true, codeRequired: true, pendingToken, maskedEmail: maskEmail(m.email) });
-    } catch (e) {
-      db.sessions = db.sessions.filter((s) => s.tokenHash !== sha256(pendingToken));
-      saveDB();
-      return send(res, 500, { ok: false, error: 'コードの送信に失敗しました' });
-    }
-  }
+  // 2段階認証は廃止済み。ログインはパスワードのみで完了する
   send(res, 200, { ok: true, token: createSession('member', m.id), member: memberPublic(m) });
 });
-/* 会員ログインの2段階認証：仮トークン＋メールに届いた6桁コードが正しければ会員セッションを発行 */
-route('POST', '/api/member/login/verify', async (req, res) => {
-  const b = await readBody(req);
-  const s = getPendingSession(b.pendingToken, 'member-pending');
-  if (!s) return send(res, 401, { ok: false, error: '認証の有効期限が切れました。もう一度ログインしてください' });
-  const m = db.members.find((x) => x.id === s.ownerId);
-  if (!m) { db.sessions = db.sessions.filter((x) => x !== s); saveDB(); return send(res, 401, { ok: false, error: '認証の有効期限が切れました。もう一度ログインしてください' }); }
-  if (!verifyMailCode('member-login', m.id, b.code)) {
-    return send(res, 401, { ok: false, error: 'コードが違います' });
-  }
-  db.sessions = db.sessions.filter((x) => x !== s);
-  send(res, 200, { ok: true, token: createSession('member', m.id), member: memberPublic(m) });
-});
-/* 会員ログインの2段階認証コードの再送（60秒間隔） */
-route('POST', '/api/member/login/resend', async (req, res) => {
-  const b = await readBody(req);
-  const s = getPendingSession(b.pendingToken, 'member-pending');
-  if (!s) return send(res, 401, { ok: false, error: '認証の有効期限が切れました。もう一度ログインしてください' });
-  const m = db.members.find((x) => x.id === s.ownerId);
-  if (!m) return send(res, 401, { ok: false, error: '認証の有効期限が切れました。もう一度ログインしてください' });
-  try {
-    const r = await issueMailCode('member-login', m.id, m.email, 'ログイン');
-    if (r.error) return send(res, 429, { ok: false, error: r.error, retryAfterSec: r.retryAfterSec });
-    send(res, 200, { ok: true, maskedEmail: r.maskedEmail });
-  } catch (e) { send(res, 500, { ok: false, error: 'コードの送信に失敗しました' }); }
-});
-/* 会員の2段階認証の有効化リクエスト：登録メールへ確認コードを送る */
-route('POST', '/api/member/mail-auth/enable-request', async (req, res) => {
-  const m = needMember(req, res);
-  if (!m) return;
-  if (m.mailAuthEnabled) return send(res, 400, { ok: false, error: '2段階認証はすでに有効です' });
-  if (!mailConfigured()) return send(res, 400, { ok: false, error: 'メール送信が未設定のため有効化できません' });
-  try {
-    const r = await issueMailCode('member-enable', m.id, m.email, '2段階認証の有効化');
-    if (r.error) return send(res, 429, { ok: false, error: r.error, retryAfterSec: r.retryAfterSec });
-    send(res, 200, { ok: true, maskedEmail: r.maskedEmail });
-  } catch (e) { send(res, 500, { ok: false, error: 'コードの送信に失敗しました' }); }
-});
-/* 会員の2段階認証の有効化確定：メールに届いたコードで確認できたら有効化する */
-route('POST', '/api/member/mail-auth/enable-confirm', async (req, res) => {
-  const m = needMember(req, res);
-  if (!m) return;
-  const b = await readBody(req);
-  if (!verifyMailCode('member-enable', m.id, b.code)) return send(res, 401, { ok: false, error: 'コードが違います。メールに届いたコードを確認してください' });
-  m.mailAuthEnabled = true;
-  saveDB();
-  send(res, 200, { ok: true });
-});
-/* 会員の2段階認証の無効化リクエスト：登録メールへ確認コードを送る */
-route('POST', '/api/member/mail-auth/disable-request', async (req, res) => {
-  const m = needMember(req, res);
-  if (!m) return;
-  if (!m.mailAuthEnabled) return send(res, 400, { ok: false, error: '2段階認証は有効になっていません' });
-  if (!mailConfigured()) return send(res, 400, { ok: false, error: 'メール送信が未設定のため、無効化用のコードを送信できません' });
-  try {
-    const r = await issueMailCode('member-disable', m.id, m.email, '2段階認証の無効化');
-    if (r.error) return send(res, 429, { ok: false, error: r.error, retryAfterSec: r.retryAfterSec });
-    send(res, 200, { ok: true, maskedEmail: r.maskedEmail });
-  } catch (e) { send(res, 500, { ok: false, error: 'コードの送信に失敗しました' }); }
-});
-/* 会員の2段階認証の無効化：会員ログイン＋会員パスワード＋コードの確認が必須 */
-route('POST', '/api/member/mail-auth/disable', async (req, res) => {
-  const m = needMember(req, res);
-  if (!m) return;
-  const b = await readBody(req);
-  if (!verifyPassword(b.password || '', m.passHash)) return send(res, 401, { ok: false, error: 'パスワードが違います' });
-  if (!verifyMailCode('member-disable', m.id, b.code)) return send(res, 401, { ok: false, error: 'コードが違います' });
-  m.mailAuthEnabled = false;
-  saveDB();
-  send(res, 200, { ok: true });
-});
+/* 2段階認証（メールコード方式）は廃止済み。旧エンドポイントは 410 で拒否する */
+const mailAuthGone = (req, res) => send(res, 410, { ok: false, error: '2段階認証は廃止されました' });
+route('POST', '/api/member/login/verify', mailAuthGone);
+route('POST', '/api/member/login/resend', mailAuthGone);
+route('POST', '/api/member/mail-auth/enable-request', mailAuthGone);
+route('POST', '/api/member/mail-auth/enable-confirm', mailAuthGone);
+route('POST', '/api/member/mail-auth/disable-request', mailAuthGone);
+route('POST', '/api/member/mail-auth/disable', mailAuthGone);
 route('GET', '/api/member/me', async (req, res) => {
   const s = getSession(req, 'member');
   if (!s) return send(res, 401, { ok: false, error: 'ログインが必要です' });
@@ -560,8 +377,7 @@ route('POST', '/api/member/applications/:id/respond', async (req, res, p) => {
 
 /* ---- 店舗管理 API ---- */
 route('GET', '/api/admin/state', async (req, res) => {
-  // 2段階認証が有効かどうかだけを返す（コード等の機密は含めない）
-  send(res, 200, { ok: true, passwordSet: !!db.settings.adminPassHash, mailAuthEnabled: !!db.settings.mailAuthEnabled });
+  send(res, 200, { ok: true, passwordSet: !!db.settings.adminPassHash });
 });
 route('POST', '/api/admin/setup', async (req, res) => {
   if (db.settings.adminPassHash) return send(res, 400, { ok: false, error: 'パスワードは設定済みです' });
@@ -573,88 +389,16 @@ route('POST', '/api/admin/setup', async (req, res) => {
 route('POST', '/api/admin/login', async (req, res) => {
   const b = await readBody(req);
   if (!verifyPassword(b.password || '', db.settings.adminPassHash)) return send(res, 401, { ok: false, error: 'パスワードが違います' });
-  // 2段階認証が有効な場合はセッションを即発行せず、管理用メールへコードを送って仮トークン＋コード入力へ進む
-  if (db.settings.mailAuthEnabled) {
-    if (!db.settings.adminEmail) return send(res, 500, { ok: false, error: '管理用メールアドレスが未設定のため、2段階認証コードを送信できません' });
-    if (!mailConfigured()) return send(res, 500, { ok: false, error: 'メール送信が未設定のため、2段階認証コードを送信できません' });
-    const pendingToken = createPendingToken('admin-pending', 'admin');
-    try {
-      await issueMailCode('admin-login', 'admin', db.settings.adminEmail, '管理ログイン');
-      // 再送間隔内の再ログインでも、先に送ったコードがそのまま使えるためコード入力へ進める
-      return send(res, 200, { ok: true, codeRequired: true, pendingToken, maskedEmail: maskEmail(db.settings.adminEmail) });
-    } catch (e) {
-      db.sessions = db.sessions.filter((s) => s.tokenHash !== sha256(pendingToken));
-      saveDB();
-      return send(res, 500, { ok: false, error: 'コードの送信に失敗しました' });
-    }
-  }
+  // 2段階認証は廃止済み。ログインはパスワードのみで完了する
   send(res, 200, { ok: true, token: createSession('admin', 'admin') });
 });
-/* 2段階認証のコード確認：仮トークン＋メールに届いた6桁コードが正しければ通常の管理セッションを発行 */
-route('POST', '/api/admin/login/verify', async (req, res) => {
-  const b = await readBody(req);
-  const s = getPendingSession(b.pendingToken, 'admin-pending');
-  if (!s) return send(res, 401, { ok: false, error: '認証の有効期限が切れました。もう一度ログインしてください' });
-  if (!verifyMailCode('admin-login', 'admin', b.code)) {
-    return send(res, 401, { ok: false, error: 'コードが違います' });
-  }
-  db.sessions = db.sessions.filter((x) => x !== s);
-  send(res, 200, { ok: true, token: createSession('admin', 'admin') });
-});
-/* 2段階認証コードの再送（60秒間隔） */
-route('POST', '/api/admin/login/resend', async (req, res) => {
-  const b = await readBody(req);
-  const s = getPendingSession(b.pendingToken, 'admin-pending');
-  if (!s) return send(res, 401, { ok: false, error: '認証の有効期限が切れました。もう一度ログインしてください' });
-  try {
-    const r = await issueMailCode('admin-login', 'admin', db.settings.adminEmail, '管理ログイン');
-    if (r.error) return send(res, 429, { ok: false, error: r.error, retryAfterSec: r.retryAfterSec });
-    send(res, 200, { ok: true, maskedEmail: r.maskedEmail });
-  } catch (e) { send(res, 500, { ok: false, error: 'コードの送信に失敗しました' }); }
-});
-/* 管理用メールアドレスの設定：管理ログイン＋現在のパスワード確認が必須 */
-route('POST', '/api/admin/mail-auth/set-email', async (req, res) => {
-  if (!needAdmin(req, res)) return;
-  const b = await readBody(req);
-  if (!verifyPassword(b.currentPassword || '', db.settings.adminPassHash)) return send(res, 401, { ok: false, error: '現在のパスワードが違います' });
-  const email = String(b.email || '').trim();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return send(res, 400, { ok: false, error: 'メールアドレスの形式が正しくありません' });
-  db.settings.adminEmail = email;
-  saveDB();
-  send(res, 200, { ok: true, adminEmail: email });
-});
-/* 2段階認証の有効化リクエスト：管理用メールへ確認コードを送る */
-route('POST', '/api/admin/mail-auth/enable-request', async (req, res) => {
-  if (!needAdmin(req, res)) return;
-  if (db.settings.mailAuthEnabled) return send(res, 400, { ok: false, error: '2段階認証はすでに有効です' });
-  if (!db.settings.adminEmail) return send(res, 400, { ok: false, error: '先に管理用メールアドレスを設定してください' });
-  if (!mailConfigured()) return send(res, 400, { ok: false, error: 'メール送信が未設定のため有効化できません' });
-  try {
-    const r = await issueMailCode('admin-enable', 'admin', db.settings.adminEmail, '2段階認証の有効化');
-    if (r.error) return send(res, 429, { ok: false, error: r.error, retryAfterSec: r.retryAfterSec });
-    send(res, 200, { ok: true, maskedEmail: r.maskedEmail });
-  } catch (e) { send(res, 500, { ok: false, error: 'コードの送信に失敗しました' }); }
-});
-/* 2段階認証の有効化確定：メールに届いたコードで確認できたら有効化する */
-route('POST', '/api/admin/mail-auth/enable-confirm', async (req, res) => {
-  if (!needAdmin(req, res)) return;
-  const b = await readBody(req);
-  if (!verifyMailCode('admin-enable', 'admin', b.code)) return send(res, 401, { ok: false, error: 'コードが違います。メールに届いたコードを確認してください' });
-  db.settings.mailAuthEnabled = true;
-  saveDB();
-  send(res, 200, { ok: true });
-});
-/* 2段階認証の無効化：管理ログイン＋現在のパスワード確認が必須 */
-route('POST', '/api/admin/mail-auth/disable', async (req, res) => {
-  if (!needAdmin(req, res)) return;
-  const b = await readBody(req);
-  if (!verifyPassword(b.currentPassword || '', db.settings.adminPassHash)) return send(res, 401, { ok: false, error: '現在のパスワードが違います' });
-  db.settings.mailAuthEnabled = false;
-  clearMailCodes('admin-login', 'admin');
-  clearMailCodes('admin-enable', 'admin');
-  saveDB();
-  send(res, 200, { ok: true });
-});
+/* 2段階認証（メールコード方式）は廃止済み。旧エンドポイントは 410 で拒否する */
+route('POST', '/api/admin/login/verify', mailAuthGone);
+route('POST', '/api/admin/login/resend', mailAuthGone);
+route('POST', '/api/admin/mail-auth/set-email', mailAuthGone);
+route('POST', '/api/admin/mail-auth/enable-request', mailAuthGone);
+route('POST', '/api/admin/mail-auth/enable-confirm', mailAuthGone);
+route('POST', '/api/admin/mail-auth/disable', mailAuthGone);
 /* パスワード変更：管理ログイン＋現在のパスワード再確認が必須 */
 route('POST', '/api/admin/change-password', async (req, res) => {
   if (!needAdmin(req, res)) return;
@@ -712,12 +456,9 @@ route('GET', '/api/admin/overview', async (req, res) => {
         rank: rankFor(m.id),
         appCount: db.applications.filter((a) => a.memberId === m.id).length,
         paidCount: st.count, totalAmount: st.amount,
-        mailAuthEnabled: !!m.mailAuthEnabled,
       };
     }),
-    settings: { shopName: db.settings.shopName, address: db.settings.address, hours: db.settings.hours, permitNumber: db.settings.permitNumber, shippingAddress: db.settings.shippingAddress, adminEmail: db.settings.adminEmail || '' },
-    mailAuthEnabled: !!db.settings.mailAuthEnabled,
-    mailConfigured: mailConfigured(),
+    settings: { shopName: db.settings.shopName, address: db.settings.address, hours: db.settings.hours, permitNumber: db.settings.permitNumber, shippingAddress: db.settings.shippingAddress },
     rankTiers: db.rankTiers, badges: BADGES, statuses: STATUSES,
   });
 });
