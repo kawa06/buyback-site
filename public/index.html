@@ -88,7 +88,7 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
     </div>
     <p class="mut">表示価格は選択中の買取方法の価格です。限定バッジのあるカードは、その方法でのみ申し込めます。</p>
     <div class="grid" id="cardGrid"></div>
-    <h3>店舗情報</h3>
+    <h3>店舗情報（特定商取引法に基づく表示）</h3>
     <div class="card" id="shopInfo"></div>
   </section>
 
@@ -111,6 +111,7 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
     <label>住所（郵送買取の場合）</label><input id="cAddress">
     <label>振込先（銀行・支店・口座番号・名義）</label><input id="cBank">
     <label>備考</label><textarea id="cNote" rows="2"></textarea>
+    <p class="mut">お申し込みをもって、<a href="#" onclick="show('terms');return false;">利用規約</a>に同意したものとみなします。個人情報の取り扱いについては<a href="#" onclick="show('privacy');return false;">プライバシーポリシー</a>をご確認ください。</p>
     <button class="btn primary" id="submitApp" style="width:100%">この内容で申し込む</button>
     <div id="appResult"></div>
     </div>
@@ -134,6 +135,7 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
     <label>住所（任意）</label><input id="rAddress">
     <label>振込先（任意・銀行・支店・口座番号・名義）</label><input id="rBank">
     <label>パスワード（4文字以上）</label><input id="rPass" type="password">
+    <label><input type="checkbox" id="rAgree" style="width:auto"> <a href="#" onclick="show('terms');return false;">利用規約</a>と<a href="#" onclick="show('privacy');return false;">プライバシーポリシー</a>を確認し、同意します（必須）</label>
     <button class="btn primary" id="regBtn">登録する</button>
     <h2>ログイン</h2>
     <label>メールアドレス</label><input id="lEmail">
@@ -157,6 +159,113 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
     <h3>2段階認証（メール）</h3>
     <div class="card" id="myMailAuth"></div>
     <p><button class="btn" id="logoutBtn">ログアウト</button></p>
+  </section>
+
+  <!-- 利用規約 -->
+  <section id="view-terms" class="hidden">
+    <h2>利用規約</h2>
+    <div class="card" style="text-align:left">
+      <p>この利用規約（以下「本規約」といいます）は、<span class="lgName">未設定（設定後に表示されます）</span>（以下「当店」といいます）が運営するトレーディングカード買取申込サイト（以下「本サイト」といいます）において提供する買取申込サービス（以下「本サービス」といいます）の利用条件を定めるものです。本サービスをご利用になるお客様（以下「お客様」といいます）は、本規約に同意のうえ本サービスをご利用ください。</p>
+      <h3>第1条（適用範囲）</h3>
+      <p>本規約は、本サービスの利用に関する当店とお客様との間の一切の関係に適用されます。当店が本サイト上に掲載する買取の流れ、注意事項等の案内も、本規約の一部を構成するものとします。</p>
+      <h3>第2条（会員登録とアカウント管理）</h3>
+      <p>1. 買取申込は、会員登録をされたお客様のみご利用いただけます。登録にあたっては、本規約およびプライバシーポリシーへの同意が必要です。</p>
+      <p>2. お客様は、氏名・住所・電話番号・メールアドレス・振込先等の登録情報を正確に入力し、変更があった場合は速やかにマイページから更新するものとします。登録情報の誤りによりお客様に生じた不利益について、当店は責任を負いかねます。</p>
+      <p>3. メールアドレスおよびパスワードは、お客様ご自身の責任において管理し、第三者への譲渡・貸与・共用はしないでください。アカウントの不正使用により生じた損害について、当店は責任を負いません。</p>
+      <p>4. 当店は、セキュリティ強化のため、登録メールアドレスへ認証コードを送信する方式の2段階認証を提供します。2段階認証はお客様が任意で有効化できるもので、有効化した場合は、ログイン時にパスワードに加えて認証コードの入力が必要となります。</p>
+      <p>5. お客様が本規約に違反した場合、当店は事前の通知なく会員登録の抹消、買取申込の取消し等の措置を取ることができます。</p>
+      <h3>第3条（買取申込の流れと契約の成立）</h3>
+      <p>1. お客様は、本サイトの買取リストからカードを選んでカートに入れ、またはリストにないカードを自由記入して、買取申込を行います。</p>
+      <p>2. 当店は、申込内容および実物（店頭買取の場合はお持ち込みいただいたカード、郵送買取の場合は到着したカード）を査定し、査定額をお客様に提示します。</p>
+      <p>3. お客様が、提示された査定内容を確認し、本サイト上のサイン欄に手書きサインを入力して承諾ボタンを押した時点で、当店とお客様との間に買取契約が成立します。</p>
+      <p>4. 郵送買取の場合、お客様には契約成立後（または当店が案内する手順に従い）お品物を当店の宅配送付先へご発送いただき、当店での到着確認および内容確認をもって、代金のお支払い手続きに進みます。</p>
+      <h3>第4条（査定と買取価格の確定）</h3>
+      <p>1. 買取リストに表示される価格は参考価格（目安）であり、その金額での買取を保証するものではありません。買取上限枚数が設定されているカードは、受付状況により申込を締め切る場合があります。</p>
+      <p>2. 実際の買取価格は、カードの状態（傷・折れ・擦れ・汚れ・臭い等）、真贋、相場の変動等を踏まえた査定により確定し、当店が提示する査定額（1枚ごとの査定額の合計）をもって最終的な買取価格とします。</p>
+      <p>3. 査定の結果、買取できないカード（著しい傷みがあるもの、偽造品の疑いがあるもの等）が含まれる場合は、その旨をお知らせします。当該カードの取り扱いは第5条に従います。</p>
+      <h3>第5条（承諾後のキャンセル・辞退と返送）</h3>
+      <p>1. 第3条第3項により買取契約が成立した後は、原則としてお客様のご都合によるキャンセルはできません。</p>
+      <p>2. 査定額の提示後、承諾前に辞退を選択された場合、および買取できないカードがある場合、当店はお預かりしているお品物を、お申込時にご登録の住所へ返送します。この場合の返送料は、原則としてお客様のご負担となる場合があります（当店の責めに帰すべき事由による場合を除きます）。</p>
+      <p>3. 返送先住所の誤り等により返送物がお客様に届かなかった場合、当店はその責任を負いかねます。住所に変更がある場合は、必ず事前にご連絡ください。</p>
+      <h3>第6条（お品物の発送・お持ち込み）</h3>
+      <p>郵送買取でお品物を発送される際は、輸送中の破損・水濡れ・紛失を防ぐため、カードを保護したうえで十分な梱包をお願いします。梱包が不十分であったことによる破損等について、当店は責任を負いかねます。店頭買取の場合は、営業時間内に店舗へお持ち込みください。</p>
+      <h3>第7条（代金のお支払い）</h3>
+      <p>1. 買取代金は、買取契約の成立後、お客様がご登録された金融機関口座への振込によりお支払いします。振込が完了した際は、本サイトのマイページ上でお知らせします。</p>
+      <p>2. 振込先口座の情報に誤りがあり振込ができなかった場合、再振込に要する手数料はお客様のご負担となる場合があります。</p>
+      <h3>第8条（本人確認・古物営業法に関する事項）</h3>
+      <p>1. 当店は、古物営業法その他の関係法令に基づき、買取のお申込の際に本人確認（運転免許証等の身分証明書の確認を含みます）を行わせていただく場合があります。本人確認にご協力いただけない場合、買取をお断りすることがあります。</p>
+      <p>2. 当店の古物商許可番号は、本サイトの「店舗情報（特定商取引法に基づく表示）」に表示します。</p>
+      <p>3. 盗品その他不正な手段により取得された物品の買取は行いません。お申込内容に虚偽が判明した場合、当店は買取契約を取り消し、関係機関へ通報することがあります。</p>
+      <h3>第9条（禁止事項）</h3>
+      <p>お客様は、本サービスの利用にあたり、次の行為をしてはなりません。</p>
+      <ul>
+        <li>虚偽の情報を登録・申告する行為</li>
+        <li>他人になりすます行為、他人のアカウントを使用する行為</li>
+        <li>盗品その他不正に取得した物品の買取を申し込む行為</li>
+        <li>本サイトの運営を妨害する行為、不正アクセスを試みる行為</li>
+        <li>法令または公序良俗に違反する行為</li>
+        <li>その他、当店が不適切と判断する行為</li>
+      </ul>
+      <h3>第10条（免責事項）</h3>
+      <p>1. 当店は、天災、通信障害、システムの保守・障害その他やむを得ない事由により、本サービスの全部または一部を一時停止することがあります。これによりお客様に生じた損害について、当店は責任を負いません。</p>
+      <p>2. トレーディングカードの相場は常に変動します。申込から査定までの間の価格変動により生じた損害について、当店は責任を負いません。</p>
+      <p>3. 本サービスに関して当店が損害賠償責任を負う場合、その範囲は、当店の故意または重過失による場合を除き、当該買取申込に係る買取代金の額を上限とします。</p>
+      <h3>第11条（規約の変更）</h3>
+      <p>当店は、必要と判断した場合、本規約を変更することがあります。変更後の規約は、本サイトに表示した時点から効力を生じるものとし、変更後に本サービスをご利用のお客様は、変更後の規約に同意したものとみなします。</p>
+      <h3>第12条（準拠法・管轄裁判所）</h3>
+      <p>本規約の解釈にあたっては日本法を準拠法とします。本サービスに関して紛争が生じた場合には、当店の所在地を管轄する裁判所を第一審の専属的合意管轄裁判所とします。</p>
+      <h3>事業者情報</h3>
+      <p>事業者名：<span class="lgName">未設定（設定後に表示されます）</span><br>所在地：<span class="lgAddr">未設定（設定後に表示されます）</span><br>古物商許可番号：<span class="lgPermit">未設定（設定後に表示されます）</span></p>
+      <p><button class="btn" onclick="show('list')">買取リストに戻る</button></p>
+    </div>
+  </section>
+
+  <!-- プライバシーポリシー -->
+  <section id="view-privacy" class="hidden">
+    <h2>プライバシーポリシー</h2>
+    <div class="card" style="text-align:left">
+      <p><span class="lgName">未設定（設定後に表示されます）</span>（以下「当店」といいます）は、トレーディングカード買取申込サイト（以下「本サイト」といいます）の運営にあたり、お客様の個人情報を適切に取り扱うことが重要な責務であると考え、個人情報の保護に関する法律（個人情報保護法）その他の関係法令を遵守し、本プライバシーポリシー（以下「本ポリシー」といいます）に基づき個人情報を取り扱います。</p>
+      <h3>1. 取得する個人情報</h3>
+      <p>当店は、本サービスの提供にあたり、次の個人情報を取得します。</p>
+      <ul>
+        <li>氏名、住所、電話番号、メールアドレス</li>
+        <li>振込先の金融機関口座に関する情報（銀行名・支店名・口座の種類・口座番号・口座名義）</li>
+        <li>本人確認に関する情報（古物営業法等に基づき本人確認を行った場合の、身分証明書の記載事項等）</li>
+        <li>買取申込の内容、査定の対象となるカードの写真、査定結果に関する情報</li>
+        <li>買取承諾時にご入力いただく手書きサインの画像</li>
+        <li>代金振込の証跡となる写真（振込明細等）および振込完了に関する記録</li>
+        <li>お問い合わせの内容その他、お客様からご提供いただいた情報</li>
+      </ul>
+      <h3>2. 利用目的</h3>
+      <p>当店は、取得した個人情報を次の目的の範囲内で利用します。</p>
+      <ul>
+        <li>買取申込の受付、査定、買取契約の履行および買取代金のお振込みのため</li>
+        <li>古物営業法その他の法令に基づく本人確認、取引記録の作成・保管のため</li>
+        <li>申込状況・査定結果・お支払い完了等に関するご連絡のため</li>
+        <li>2段階認証の認証コード送信その他の本人確認・不正利用防止のため</li>
+        <li>お問い合わせへの対応のため</li>
+        <li>法令に基づく対応のため</li>
+      </ul>
+      <h3>3. 第三者への提供</h3>
+      <p>当店は、次の場合を除き、あらかじめご本人の同意を得ることなく、個人情報を第三者に提供しません。</p>
+      <ul>
+        <li>法令に基づく場合（古物営業法に基づく警察署長等からの要請、裁判所・行政機関の命令等に応じる場合を含みます）</li>
+        <li>人の生命、身体または財産の保護のために必要がある場合であって、ご本人の同意を得ることが困難であるとき</li>
+        <li>国の機関もしくは地方公共団体またはその委託を受けた者が、法令の定める事務を遂行することに対して協力する必要がある場合</li>
+      </ul>
+      <p>なお、買取代金の振込処理のために金融機関へ口座情報を伝達する等、契約の履行に必要不可欠な取り扱いは、上記の第三者提供には該当しません。</p>
+      <h3>4. 保管と安全管理</h3>
+      <p>当店は、個人情報への不正アクセス、紛失、破壊、改ざんおよび漏えいを防止するため、合理的な安全管理措置を講じます。パスワードは復元できない方式で暗号化（ハッシュ化）して保管し、認証コードもハッシュ化して保管します。手書きサインの画像、査定写真、振込証跡の写真は、取引の記録として、ご本人（マイページ）と店舗管理者のみが閲覧できる形で保管します。</p>
+      <p>個人情報は、利用目的の達成に必要な期間および法令で定められた期間（古物営業法に基づく取引記録の保管期間等）保管し、保管の必要がなくなった後は、適切な方法で削除または廃棄します。</p>
+      <h3>5. 開示・訂正・削除等のご請求</h3>
+      <p>ご本人から、当店が保有するご自身の個人情報について、開示、訂正、追加、削除、利用の停止等のご請求があった場合は、ご本人であることを確認させていただいたうえで、法令に従い速やかに対応します。ご請求および個人情報の取り扱いに関するお問い合わせは、下記の事業者（窓口）までご連絡ください。</p>
+      <p>事業者名：<span class="lgName">未設定（設定後に表示されます）</span><br>所在地：<span class="lgAddr">未設定（設定後に表示されます）</span><br>営業時間：<span class="lgHours">未設定（設定後に表示されます）</span><br>古物商許可番号：<span class="lgPermit">未設定（設定後に表示されます）</span><br>宅配送付先：<span class="lgShip">未設定（設定後に表示されます）</span></p>
+      <h3>6. Cookie・アクセス解析について</h3>
+      <p>本サイトは、ログイン状態の保持等、サイトの基本的な動作のために、お客様のブラウザのローカルストレージ等にセッション情報を保存します。広告配信を目的とした第三者によるトラッキング（追跡）は行っておりません。アクセス解析ツールを導入する場合は、本ポリシーを改定のうえ、その旨と利用するツールの名称をお知らせします。</p>
+      <h3>7. 本ポリシーの変更</h3>
+      <p>当店は、法令の改正やサービス内容の変更等に応じて、本ポリシーを変更することがあります。重要な変更を行う場合は、本サイト上でお知らせします。変更後のポリシーは、本サイトに表示した時点から効力を生じます。</p>
+      <p><button class="btn" onclick="show('list')">買取リストに戻る</button></p>
+    </div>
   </section>
 
   <!-- 店舗管理（#shop-admin のときだけ表示。お客様画面に導線なし） -->
@@ -232,7 +341,7 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
     </div>
   </section>
 </main>
-<footer><span id="footShop"></span> ｜ トレカ買取申込サイト</footer>
+<footer><span id="footShop"></span> ｜ トレカ買取申込サイト ｜ <a href="#" onclick="show('terms');return false;">利用規約</a> ｜ <a href="#" onclick="show('privacy');return false;">プライバシーポリシー</a></footer>
 
 <!-- カード画像トリミング編集（管理画面からのみ使用。枠は買取リスト表示と同じ16:9） -->
 <div id="cropWrap" class="cropWrap hidden">
@@ -277,6 +386,7 @@ function show(view){
   const isAdmin=view==='admin';
   $('#custHeader').classList.toggle('hidden',isAdmin);
   $('#adminHeader').classList.toggle('hidden',!isAdmin);
+  if(view==='terms'||view==='privacy')renderLegal();
   if(isAdmin)window.scrollTo(0,0);
   if(view==='cart')renderCart(); if(view==='mypage')loadMypage(); if(view==='admin')initAdmin();
 }
@@ -284,10 +394,19 @@ const fmtDate=s=>s?new Date(s).toLocaleString('ja-JP'):'';
 document.querySelectorAll('#custNav button').forEach(b=>b.onclick=()=>show(b.dataset.view));
 $('#shopTitle').onclick=()=>show('list');
 
+/* 利用規約・プライバシーポリシー内の事業者情報は店舗設定の値を差し込む（未設定はその旨を表示） */
+function renderLegal(){
+  if(!pub)return;
+  const unset='未設定（設定後に表示されます）';
+  const s=pub.shop;
+  const vals={lgName:s.name,lgAddr:s.address,lgHours:s.hours,lgPermit:s.permitNumber,lgShip:s.shippingAddress};
+  for(const [cls,v] of Object.entries(vals))document.querySelectorAll('.'+cls).forEach(el=>el.textContent=v||unset);
+}
 async function loadPublic(){
   pub=await api('/api/public');
   $('#shopTitle').textContent=pub.shop.name+' トレカ買取';
   $('#footShop').textContent=pub.shop.name;
+  renderLegal();
   $('#shopInfo').innerHTML=`所在地：${pub.shop.address||'未設定'}<br>営業時間：${pub.shop.hours||'未設定'}<br>古物商許可番号：${pub.shop.permitNumber||'未設定'}<br>宅配送付先：${pub.shop.shippingAddress||'未設定'}`;
   const cs=$('#catSel'); cs.innerHTML='<option value="">すべてのカテゴリ</option>'+pub.categories.map(c=>`<option>${c}</option>`).join('');
   const ab=$('#aBadge'); ab.innerHTML='<option value="">なし</option>'+pub.badges.map(b=>`<option>${b}</option>`).join('');
@@ -403,7 +522,7 @@ window.acceptWithSign=async id=>{
 $('#lkBtn').onclick=async()=>{try{const r=await api('/api/lookup',{method:'POST',body:JSON.stringify({number:$('#lkNumber').value.trim(),phone:$('#lkPhone').value.trim()})});$('#lkResult').innerHTML=appHtml(r.application,false);}catch(e){$('#lkResult').innerHTML=`<div class="err">${e.message}</div>`;}};
 
 /* 会員 */
-$('#regBtn').onclick=async()=>{try{const r=await api('/api/member/register',{method:'POST',body:JSON.stringify({name:$('#rName').value,email:$('#rEmail').value,phone:$('#rPhone').value,address:$('#rAddress').value,bank:$('#rBank').value,password:$('#rPass').value})});memberToken=r.token;localStorage.setItem('memberToken',memberToken);myMember=r.member;msg('会員登録しました',1);show('mypage');}catch(e){msg(e.message);}};
+$('#regBtn').onclick=async()=>{if(!$('#rAgree').checked){msg('利用規約とプライバシーポリシーへの同意が必要です');return;} try{const r=await api('/api/member/register',{method:'POST',body:JSON.stringify({name:$('#rName').value,email:$('#rEmail').value,phone:$('#rPhone').value,address:$('#rAddress').value,bank:$('#rBank').value,password:$('#rPass').value,agreed:true})});memberToken=r.token;localStorage.setItem('memberToken',memberToken);myMember=r.member;msg('会員登録しました',1);show('mypage');}catch(e){msg(e.message);}};
 let memberPendingToken='';
 $('#loginBtn').onclick=async()=>{try{const r=await api('/api/member/login',{method:'POST',body:JSON.stringify({email:$('#lEmail').value,password:$('#lPass').value})});
   if(r.codeRequired){memberPendingToken=r.pendingToken;$('#ltMasked').textContent=r.maskedEmail||'';$('#loginTotp').classList.remove('hidden');$('#ltCode').value='';msg('登録メールアドレスに2段階認証コードを送りました',1);return;}
