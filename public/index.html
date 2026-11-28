@@ -131,6 +131,8 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
     <label>お名前</label><input id="rName">
     <label>メールアドレス</label><input id="rEmail">
     <label>電話番号</label><input id="rPhone">
+    <label>住所（任意）</label><input id="rAddress">
+    <label>振込先（任意・銀行・支店・口座番号・名義）</label><input id="rBank">
     <label>パスワード（4文字以上）</label><input id="rPass" type="password">
     <button class="btn primary" id="regBtn">登録する</button>
     <h2>ログイン</h2>
@@ -148,6 +150,8 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
   <section id="view-mypage" class="hidden">
     <h2>マイページ</h2>
     <div id="myInfo"></div>
+    <h3>登録情報の編集</h3>
+    <div class="card" id="myProfile"></div>
     <div id="myApps"></div>
     <h3>2段階認証（認証アプリ）</h3>
     <div class="card" id="myTotp"></div>
@@ -309,6 +313,8 @@ async function prefillCustomer(){
       if(!$('#cName').value)$('#cName').value=myMember.name||'';
       if(!$('#cPhone').value)$('#cPhone').value=myMember.phone||'';
       if(!$('#cEmail').value)$('#cEmail').value=myMember.email||'';
+      if(!$('#cAddress').value)$('#cAddress').value=myMember.address||'';
+      if(!$('#cBank').value)$('#cBank').value=myMember.bank||'';
     }
   }catch{ /* トークン失効時は申込時にエラー表示される */ }
 }
@@ -334,6 +340,7 @@ $('#submitApp').onclick=async()=>{
     const opts={method:'POST',headers:mHead(),body:JSON.stringify(body)};
     const r=await api('/api/applications',opts);
     $('#appResult').innerHTML=`<div class="ok">申込を受け付けました。受付番号：<b>${r.number}</b>（電話番号と合わせて状況確認ができます）</div>`;
+    myMember=null; /* 住所・振込先がプロフィールに自動保存された場合に備え、次回は最新情報を読み直す */
     cart={}; freeItems=[]; updateCartCount(); renderCart(); loadPublic();
   }catch(e){$('#appResult').innerHTML=`<div class="err">${e.message}</div>`;}
 };
@@ -382,7 +389,7 @@ window.acceptWithSign=async id=>{
 $('#lkBtn').onclick=async()=>{try{const r=await api('/api/lookup',{method:'POST',body:JSON.stringify({number:$('#lkNumber').value.trim(),phone:$('#lkPhone').value.trim()})});$('#lkResult').innerHTML=appHtml(r.application,false);}catch(e){$('#lkResult').innerHTML=`<div class="err">${e.message}</div>`;}};
 
 /* 会員 */
-$('#regBtn').onclick=async()=>{try{const r=await api('/api/member/register',{method:'POST',body:JSON.stringify({name:$('#rName').value,email:$('#rEmail').value,phone:$('#rPhone').value,password:$('#rPass').value})});memberToken=r.token;localStorage.setItem('memberToken',memberToken);myMember=r.member;msg('会員登録しました',1);show('mypage');}catch(e){msg(e.message);}};
+$('#regBtn').onclick=async()=>{try{const r=await api('/api/member/register',{method:'POST',body:JSON.stringify({name:$('#rName').value,email:$('#rEmail').value,phone:$('#rPhone').value,address:$('#rAddress').value,bank:$('#rBank').value,password:$('#rPass').value})});memberToken=r.token;localStorage.setItem('memberToken',memberToken);myMember=r.member;msg('会員登録しました',1);show('mypage');}catch(e){msg(e.message);}};
 let memberPendingToken='';
 $('#loginBtn').onclick=async()=>{try{const r=await api('/api/member/login',{method:'POST',body:JSON.stringify({email:$('#lEmail').value,password:$('#lPass').value})});
   if(r.totpRequired){memberPendingToken=r.pendingToken;$('#loginTotp').classList.remove('hidden');$('#ltCode').value='';msg('2段階認証コードを入力してください',1);return;}
@@ -399,10 +406,23 @@ async function loadMypage(){
     const rk=r.rank;
     $('#myInfo').innerHTML=`<div class="card"><b>${r.member.name}</b> さん ｜ 現在のランク：<b>${rk.tier.name}</b>（買取 +${rk.tier.bonusPercent}%）<br>
     <span class="mut">支払い完了 ${rk.count} 件 ／ 累計 ${yen(rk.amount)}${rk.nextTier?` ｜ 次のランク「${rk.nextTier.name}」まで：あと ${Math.max(0,rk.nextTier.minCount-rk.count)} 件・${yen(Math.max(0,rk.nextTier.minAmount-rk.amount))}`:' ｜ 最高ランクです'}</span></div>`;
+    renderMemberProfile(r.member);
     $('#myApps').innerHTML='<h3>申込履歴（全件）</h3>'+(r.applications.length?r.applications.map(a=>appHtml(a,true)).join(''):'<p class="mut">まだ申込がありません。</p>');
     initSigPads();
     renderMemberTotp(r.member.totpEnabled);
   }catch(e){memberToken='';localStorage.removeItem('memberToken');show('auth');}
+}
+/* 登録情報の編集：住所・振込先を保存しておくと、申込フォームに自動入力される */
+function escAttr(s){return String(s||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');}
+function renderMemberProfile(m){
+  const el=$('#myProfile'); if(!el)return;
+  el.innerHTML=`<p class="mut">住所と振込先を登録しておくと、買取申込のたびに入力しなくても自動で入ります。申込時に別の住所・振込先で申し込むと、こちらも新しい内容に自動で更新されます。</p>
+    <label>氏名</label><input id="pName" value="${escAttr(m.name)}">
+    <label>電話番号</label><input id="pPhone" value="${escAttr(m.phone)}">
+    <label>住所</label><input id="pAddress" value="${escAttr(m.address)}">
+    <label>振込先（銀行・支店・口座番号・名義）</label><input id="pBank" value="${escAttr(m.bank)}">
+    <button class="btn primary" id="pSave">登録情報を保存</button>`;
+  $('#pSave').onclick=async()=>{try{const r=await api('/api/member/profile',{method:'PUT',headers:mHead(),body:JSON.stringify({name:$('#pName').value,phone:$('#pPhone').value,address:$('#pAddress').value,bank:$('#pBank').value})});myMember=r.member;msg('登録情報を保存しました',1);loadMypage();}catch(e){msg(e.message);}};
 }
 /* 会員の2段階認証の設定UI（有効化：秘密鍵表示→コード確認／無効化：パスワード＋コード確認） */
 function renderMemberTotp(enabled){
@@ -516,8 +536,8 @@ window.completePayment=async aid=>{
 function renderAdminMembers(){
   if(!adminData)return;
   const ms=adminData.members||[];
-  $('#aMembers').innerHTML=ms.length? '<table><tr><th>氏名</th><th>メール</th><th>電話</th><th>ランク</th><th>申込件数</th><th>累計買取金額</th><th>登録日</th></tr>'+
-    ms.map(m=>`<tr><td>${m.name}</td><td>${m.email}</td><td>${m.phone}</td><td>${m.rank?m.rank.tier.name:''}</td><td>${m.appCount} 件</td><td>${yen(m.totalAmount)}</td><td>${m.createdAt?fmtDate(m.createdAt):''}</td></tr>`).join('')+'</table>'
+  $('#aMembers').innerHTML=ms.length? '<table><tr><th>氏名</th><th>メール</th><th>電話</th><th>住所</th><th>振込先</th><th>ランク</th><th>申込件数</th><th>累計買取金額</th><th>登録日</th></tr>'+
+    ms.map(m=>`<tr><td>${m.name}</td><td>${m.email}</td><td>${m.phone}</td><td>${m.address||''}</td><td>${m.bank||''}</td><td>${m.rank?m.rank.tier.name:''}</td><td>${m.appCount} 件</td><td>${yen(m.totalAmount)}</td><td>${m.createdAt?fmtDate(m.createdAt):''}</td></tr>`).join('')+'</table>'
     : '<p class="mut">会員はまだいません。</p>';
 }
 /* 2段階認証の設定UI（有効化：秘密鍵表示→コード確認／無効化：パスワード＋コード確認） */
