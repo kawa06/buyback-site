@@ -13,6 +13,8 @@ nav{display:flex;gap:8px;flex-wrap:wrap}
 nav button,.btn{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px;font-size:15px;cursor:pointer;min-height:44px}
 .btn.primary{background:var(--acc);color:#fff;border-color:var(--acc)}
 .btn.green{background:var(--acc2);color:#fff;border-color:var(--acc2)}
+.btn.danger{background:var(--acc);color:#fff;border-color:var(--acc)}
+.dangerbox{border:2px solid var(--acc)}
 .btn:disabled{opacity:.45;cursor:not-allowed}
 main{max-width:960px;margin:0 auto;padding:16px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px}
@@ -137,6 +139,21 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
       <h3>店舗情報</h3>
       <label>店名</label><input id="sName"><label>所在地</label><input id="sAddr"><label>営業時間</label><input id="sHours"><label>古物商許可番号</label><input id="sPermit"><label>宅配送付先</label><input id="sShip">
       <button class="btn" id="aSaveSettings">店舗情報を保存</button>
+      <h3>パスワード変更</h3>
+      <div class="card">
+        <label>現在のパスワード</label><input id="pwCur" type="password">
+        <label>新しいパスワード（4文字以上）</label><input id="pwNew" type="password">
+        <button class="btn" id="aChangePw">パスワードを変更</button>
+      </div>
+      <h3>サイト譲渡用リセット</h3>
+      <div class="card dangerbox">
+        <p>このサイトを別の方へ譲渡（売却）する前に実行してください。実行すると<b>管理パスワードと店舗情報が初期化</b>され、次に管理画面（#shop-admin）を開いた方が自分のパスワードを新規設定できる状態になります。実行後は自動的にログアウトします。</p>
+        <label><input type="radio" name="wipeData" value="wipe" checked style="width:auto"> データを全て消去する（推奨）：買取カード・申込・会員・アップロード画像を全て削除します。お客様の個人情報を譲渡先に渡さないため、通常はこちらを選んでください。</label>
+        <label><input type="radio" name="wipeData" value="keep" style="width:auto"> データを残す：買取カード・申込・会員データはそのまま残ります。会員の個人情報（氏名・電話・メール等）が譲渡先に見える状態になります。</label>
+        <label>現在のパスワード（確認のため再入力）</label><input id="trPass" type="password">
+        <label><input type="checkbox" id="trAgree" style="width:auto"> 上記の内容を理解し、リセットを実行することに同意します</label>
+        <p><button class="btn danger" id="aTransferReset">譲渡用リセットを実行</button></p>
+      </div>
       <p><button class="btn" id="adminLogout">管理ログアウト</button></p>
     </div>
   </section>
@@ -308,6 +325,23 @@ window.delCardImage=async cid=>{try{await api(`/api/admin/cards/${cid}/image`,{m
 $('#aAddCard').onclick=async()=>{try{const r=await api('/api/admin/cards',{method:'POST',headers:aHead(),body:JSON.stringify({name:$('#aName').value,category:$('#aCat').value,storePrice:$('#aStore').value,mailPrice:$('#aMail').value,bonusPercent:$('#aBonus').value,limitQuantity:$('#aLimit').value,badge:$('#aBadge').value})});const imgFile=$('#aImage').files[0];if(imgFile)await uploadCardImage(r.card.id,imgFile);$('#aImage').value='';msg('カードを登録しました',1);loadAdmin();loadPublic();}catch(e){msg(e.message);}};
 $('#aSaveRanks').onclick=async()=>{const tiers=adminData.rankTiers.map((t,i)=>({id:t.id,name:$('#rk-n-'+i).value,minCount:$('#rk-c-'+i).value,minAmount:$('#rk-a-'+i).value,bonusPercent:$('#rk-b-'+i).value,perks:$('#rk-p-'+i).value}));try{await api('/api/admin/rank-tiers',{method:'PUT',headers:aHead(),body:JSON.stringify({tiers})});msg('保存しました',1);loadAdmin();loadPublic();}catch(e){msg(e.message);}};
 $('#aSaveSettings').onclick=async()=>{try{await api('/api/admin/settings',{method:'PUT',headers:aHead(),body:JSON.stringify({shopName:$('#sName').value,address:$('#sAddr').value,hours:$('#sHours').value,permitNumber:$('#sPermit').value,shippingAddress:$('#sShip').value})});msg('保存しました',1);loadPublic();}catch(e){msg(e.message);}};
+$('#aChangePw').onclick=async()=>{try{await api('/api/admin/change-password',{method:'POST',headers:aHead(),body:JSON.stringify({currentPassword:$('#pwCur').value,newPassword:$('#pwNew').value})});$('#pwCur').value='';$('#pwNew').value='';msg('パスワードを変更しました',1);}catch(e){msg(e.message);}};
+$('#aTransferReset').onclick=async()=>{
+  const wipe=document.querySelector('input[name="wipeData"]:checked').value==='wipe';
+  if(!$('#trAgree').checked){msg('確認チェックを入れてください');return;}
+  const pw=$('#trPass').value; if(!pw){msg('現在のパスワードを入力してください');return;}
+  const text=wipe
+    ? '買取カード・申込・会員データとアップロード画像を全て消去し、店舗情報と管理パスワードを初期化します。元に戻せません。本当に実行しますか？'
+    : '店舗情報と管理パスワードを初期化します（買取カード・申込・会員データは残ります。お客様の個人情報が譲渡先に見える状態になります）。本当に実行しますか？';
+  if(!confirm(text))return;
+  try{
+    await api('/api/admin/transfer-reset',{method:'POST',headers:aHead(),body:JSON.stringify({currentPassword:pw,wipeData:wipe})});
+    adminToken=''; sessionStorage.removeItem('adminToken');
+    $('#trPass').value=''; $('#trAgree').checked=false;
+    alert('譲渡用リセットが完了しました。次に管理画面を開いた方が、新しい管理パスワードを設定できます。');
+    $('#adminBody').classList.add('hidden'); initAdmin();
+  }catch(e){msg(e.message);}
+};
 $('#adminLogout').onclick=()=>{adminToken='';sessionStorage.removeItem('adminToken');location.hash='';show('list');};
 
 loadPublic().then(()=>{ if(location.hash==='#shop-admin') show('admin'); else show('list'); });
