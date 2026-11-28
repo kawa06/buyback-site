@@ -152,6 +152,8 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
         <label>新しいパスワード（4文字以上）</label><input id="pwNew" type="password">
         <button class="btn" id="aChangePw">パスワードを変更</button>
       </div>
+      <h3>2段階認証（認証アプリ）</h3>
+      <div class="card" id="aTotp"></div>
       <h3>サイト譲渡用リセット</h3>
       <div class="card dangerbox">
         <p>このサイトを別の方へ譲渡（売却）する前に実行してください。実行すると<b>管理パスワードと店舗情報が初期化</b>され、次に管理画面（#shop-admin）を開いた方が自分のパスワードを新規設定できる状態になります。実行後は自動的にログアウトします。</p>
@@ -301,16 +303,28 @@ async function initAdmin(){
   $('#adminAuth').innerHTML= st.passwordSet
     ? `<label>店舗パスワード</label><input id="apPass" type="password"><button class="btn primary" id="apLogin">管理ログイン</button>`
     : `<p>初回設定：店舗管理パスワードを設定してください（4文字以上）。</p><label>パスワード</label><input id="apPass" type="password"><button class="btn primary" id="apSetup">設定してログイン</button>`;
-  const go=async(path)=>{try{const r=await api(path,{method:'POST',body:JSON.stringify({password:$('#apPass').value})});adminToken=r.token;sessionStorage.setItem('adminToken',adminToken);loadAdmin();}catch(e){msg(e.message);}};
+  const go=async(path)=>{try{const r=await api(path,{method:'POST',body:JSON.stringify({password:$('#apPass').value})});
+    if(r.totpRequired){showAdminTotpForm(r.pendingToken);return;}
+    adminToken=r.token;sessionStorage.setItem('adminToken',adminToken);loadAdmin();}catch(e){msg(e.message);}};
   if($('#apLogin'))$('#apLogin').onclick=()=>go('/api/admin/login');
   if($('#apSetup'))$('#apSetup').onclick=()=>go('/api/admin/setup');
+}
+/* 2段階認証が有効な場合のコード入力フォーム（仮トークンは5分有効） */
+function showAdminTotpForm(pendingToken){
+  $('#adminBody').classList.add('hidden');
+  $('#adminAuth').innerHTML=`<p>2段階認証が有効です。認証アプリに表示されている6桁コードを入力してください（有効期限は5分です）。</p>
+    <label>認証コード（6桁）</label><input id="apTotpCode" inputmode="numeric" autocomplete="one-time-code">
+    <button class="btn primary" id="apTotpGo">認証してログイン</button>
+    <button class="btn" id="apTotpBack">戻る</button>`;
+  $('#apTotpGo').onclick=async()=>{try{const r=await api('/api/admin/login/totp',{method:'POST',body:JSON.stringify({pendingToken,code:$('#apTotpCode').value})});adminToken=r.token;sessionStorage.setItem('adminToken',adminToken);loadAdmin();}catch(e){msg(e.message);}};
+  $('#apTotpBack').onclick=()=>initAdmin();
 }
 let adminData=null;
 async function loadAdmin(){
   adminData=await api('/api/admin/overview',{headers:aHead()});
   $('#adminAuth').innerHTML=''; $('#adminBody').classList.remove('hidden');
-  $('#aCards').innerHTML='<table><tr><th>カード</th><th>画像</th><th>店頭</th><th>郵送</th><th>アップ率</th><th>バッジ</th><th>上限</th><th>申込済</th><th>状態</th></tr>'+
-    adminData.cards.map(c=>`<tr><td>${c.name}<br><span class="mut">${c.category||''}</span></td><td>${c.image?`<img class="thumb-s" src="${c.image}" alt="">`:'<span class="mut">なし</span>'}<br><input type="file" accept="image/jpeg,image/png" id="ci-${c.id}" style="width:180px"><div class="row"><button class="btn" onclick="setCardImage('${c.id}')">${c.image?'差し替え':'設定'}</button>${c.image?`<button class="btn" onclick="delCardImage('${c.id}')">画像を削除</button>`:''}</div></td><td>${yen(c.storePrice)}</td><td>${yen(c.mailPrice)}</td><td>+${c.bonusPercent}%</td><td>${c.badge||''}</td><td>${c.limitQuantity||'無制限'}</td><td>${c.appliedCount}枚${c.soldOut?'（受付終了）':''}</td><td>${c.active?'公開中':'停止'}</td></tr>`).join('')+'</table>';
+  $('#aCards').innerHTML='<table><tr><th>カード</th><th>画像</th><th>店頭</th><th>郵送</th><th>アップ率</th><th>バッジ</th><th>上限</th><th>申込済</th><th>状態</th><th>操作</th></tr>'+
+    adminData.cards.map(c=>`<tr><td>${c.name}<br><span class="mut">${c.category||''}</span></td><td>${c.image?`<img class="thumb-s" src="${c.image}" alt="">`:'<span class="mut">なし</span>'}<br><input type="file" accept="image/jpeg,image/png" id="ci-${c.id}" style="width:180px"><div class="row"><button class="btn" onclick="setCardImage('${c.id}')">${c.image?'差し替え':'設定'}</button>${c.image?`<button class="btn" onclick="delCardImage('${c.id}')">画像を削除</button>`:''}</div></td><td>${yen(c.storePrice)}</td><td>${yen(c.mailPrice)}</td><td>+${c.bonusPercent}%</td><td>${c.badge||''}</td><td>${c.limitQuantity||'無制限'}</td><td>${c.appliedCount}枚${c.soldOut?'（受付終了）':''}</td><td>${c.active?'公開中':'停止'}</td><td><button class="btn danger" onclick="delCard('${c.id}')">カードを削除</button></td></tr>`).join('')+'</table>';
   $('#aApps').innerHTML=adminData.applications.length? adminData.applications.map(a=>`
     <div class="card"><b>${a.number}</b> ｜ ${a.method==='store'?'店頭':'郵送'} ｜ ${a.customer.name}（${a.customer.phone}）${a.memberRank?` ｜ 会員ランク：${a.memberRank}`:''} ｜ 状態：${a.status}
     <br>${a.items.map(i=>`${i.name} × ${i.qty}（掲載 ${yen(i.unitListPrice)}）`).join('、')}
@@ -320,6 +334,32 @@ async function loadAdmin(){
     <div id="as-${a.id}" class="hidden">${assessForm(a)}</div></div>`).join('') : '<p class="mut">申込はまだありません。</p>';
   $('#aRanks').innerHTML=adminData.rankTiers.map((t,i)=>`<div class="row"><input value="${t.name}" id="rk-n-${i}" style="width:110px"><span>件数</span><input type="number" value="${t.minCount}" id="rk-c-${i}" style="width:80px"><span>累計¥</span><input type="number" value="${t.minAmount}" id="rk-a-${i}" style="width:110px"><span>+％</span><input type="number" value="${t.bonusPercent}" id="rk-b-${i}" style="width:70px"><input value="${t.perks||''}" id="rk-p-${i}" placeholder="特典" style="flex:1"></div>`).join('');
   const s=adminData.settings; $('#sName').value=s.shopName;$('#sAddr').value=s.address;$('#sHours').value=s.hours;$('#sPermit').value=s.permitNumber;$('#sShip').value=s.shippingAddress;
+  renderTotpSettings();
+}
+/* 2段階認証の設定UI（有効化：秘密鍵表示→コード確認／無効化：パスワード＋コード確認） */
+function renderTotpSettings(){
+  const el=$('#aTotp'); if(!el||!adminData)return;
+  if(adminData.totpEnabled){
+    el.innerHTML=`<p>現在の状態：<b>有効</b>です。管理ログインの際に、パスワードに加えて認証アプリの6桁コードが必要になります。</p>
+      <label>現在のパスワード</label><input id="totpDisPw" type="password">
+      <label>認証アプリのコード（6桁）</label><input id="totpDisCode" inputmode="numeric" autocomplete="one-time-code">
+      <button class="btn danger" id="aTotpDisable">2段階認証を無効化する</button>`;
+    $('#aTotpDisable').onclick=async()=>{try{await api('/api/admin/totp/disable',{method:'POST',headers:aHead(),body:JSON.stringify({currentPassword:$('#totpDisPw').value,code:$('#totpDisCode').value})});msg('2段階認証を無効化しました',1);loadAdmin();}catch(e){msg(e.message);}};
+  }else{
+    el.innerHTML=`<p>現在の状態：<b>無効</b>です。有効にすると、管理ログインの際にパスワードに加えて認証アプリ（Google Authenticator など）の6桁コードが必要になり、セキュリティが上がります。</p>
+      <button class="btn" id="aTotpSetup">2段階認証を設定する</button><div id="totpSetupArea"></div>`;
+    $('#aTotpSetup').onclick=async()=>{
+      try{
+        const r=await api('/api/admin/totp/setup',{method:'POST',headers:aHead(),body:'{}'});
+        $('#totpSetupArea').innerHTML=`<p>認証アプリで「キー入力（手動登録）」を選び、下の秘密鍵を入力してください（アカウント名：店舗管理／発行者：トレカ買取）。</p>
+          <label>秘密鍵</label><input id="totpSecretView" readonly value="${r.secret}" onclick="this.select()">
+          <p class="mut">対応アプリがURL取り込みに対応している場合は、次のURLからも登録できます：<br><span style="word-break:break-all">${r.otpauthUrl}</span></p>
+          <label>認証アプリに表示された6桁コード</label><input id="totpEnableCode" inputmode="numeric" autocomplete="one-time-code">
+          <button class="btn primary" id="aTotpEnable">コードを確認して有効化</button>`;
+        $('#aTotpEnable').onclick=async()=>{try{await api('/api/admin/totp/enable',{method:'POST',headers:aHead(),body:JSON.stringify({code:$('#totpEnableCode').value})});msg('2段階認証を有効化しました',1);loadAdmin();}catch(e){msg(e.message);}};
+      }catch(e){msg(e.message);}
+    };
+  }
 }
 function assessForm(a){
   return a.assessmentItems.map((x,i)=>`<div class="card"><b>${x.name}（${x.unitIndex+1}枚目）</b>
@@ -456,6 +496,11 @@ window.setCardImage=async cid=>{const inp=$('#ci-'+cid);if(!inp||!inp.files.leng
   if(!data){msg('画像の設定をキャンセルしました');return;}
   try{await uploadCardImageData(cid,data);msg('画像を設定しました',1);loadAdmin();loadPublic();}catch(e){msg(e.message);}};
 window.delCardImage=async cid=>{try{await api(`/api/admin/cards/${cid}/image`,{method:'DELETE',headers:aHead()});msg('画像を削除しました',1);loadAdmin();loadPublic();}catch(e){msg(e.message);}};
+window.delCard=async cid=>{
+  const c=adminData.cards.find(x=>x.id===cid);
+  if(!confirm(`「${c?c.name:''}」を削除しますか？\nこのカード（画像も含む）が買取リストから削除されます。元に戻せません。`))return;
+  try{await api(`/api/admin/cards/${cid}`,{method:'DELETE',headers:aHead()});msg('カードを削除しました',1);loadAdmin();loadPublic();}catch(e){msg(e.message);}
+};
 $('#aAddCard').onclick=async()=>{
   const imgFile=$('#aImage').files[0]; let imgData=null;
   if(imgFile){ imgData=await openCropEditor(imgFile); if(!imgData){msg('画像編集をキャンセルしたため、カード登録を中止しました');return;} }
