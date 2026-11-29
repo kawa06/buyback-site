@@ -219,7 +219,8 @@ function needMember(req, res) {
   const s = getSession(req, 'member');
   if (!s) { send(res, 401, { ok: false, error: 'ログインが必要です' }); return null; }
   const m = db.members.find((x) => x.id === s.ownerId);
-  if (!m) { send(res, 401, { ok: false, error: 'ログインが必要です' }); return null; }
+  // 退会済み会員はログイン中扱いにしない（退会時にセッションも破棄しているが、二重の防御として）
+  if (!m || m.withdrawn) { send(res, 401, { ok: false, error: 'ログインが必要です' }); return null; }
   return m;
 }
 
@@ -410,9 +411,47 @@ route('PUT', '/api/member/profile', async (req, res) => {
   saveDB();
   send(res, 200, { ok: true, member: memberPublic(m) });
 });
+/* 退会（アカウント削除）：会員本人が現在のパスワードを再入力した場合のみ実行する。
+   進行中（未完了）の買取申込がある会員は退会できない。
+   退会時は会員レコードの個人情報を削除／匿名化し、パスワードハッシュも破棄してログイン不可にする。
+   過去の申込履歴は店舗の記録として残すが、お客様情報スナップショットと承諾サインは匿名化・削除し、
+   管理画面にも個人情報が残らないようにする。退会したメールアドレスでは再登録できる。 */
+const WITHDRAWN_NAME = '退会済みのお客様';
+const FINISHED_STATUSES = ['支払い完了', '辞退（返送）', 'キャンセル', '返送済み'];
+route('POST', '/api/member/withdraw', async (req, res) => {
+  const m = needMember(req, res);
+  if (!m) return;
+  const b = await readBody(req);
+  if (!verifyPassword(b.password || '', m.passHash)) return send(res, 401, { ok: false, error: 'パスワードが違います' });
+  // 進行中の申込が残っている間は退会できない（完了・辞退・キャンセル・返送済みのみの場合は可）
+  const active = db.applications.filter((a) => a.memberId === m.id && !FINISHED_STATUSES.includes(a.status));
+  if (active.length) return send(res, 400, { ok: false, error: '進行中の買取申込があるため退会できません。完了後に再度お試しください' });
+  // 申込履歴：お客様情報スナップショットを匿名化し、承諾サイン画像も削除する
+  for (const a of db.applications) {
+    if (a.memberId !== m.id) continue;
+    a.customer = { name: WITHDRAWN_NAME, phone: '', email: '', address: '', bank: '', note: '' };
+    if (a.signature) { deleteUploadFile(a.signature); a.signature = null; }
+  }
+  // お問い合わせ：スレッド自体は店舗の記録として残し、連絡先だけ匿名化する
+  for (const t of db.inquiries) {
+    if (t.memberId !== m.id) continue;
+    t.name = WITHDRAWN_NAME; t.email = ''; t.phone = '';
+  }
+  // 会員レコードの匿名化（レコード自体は残し、お客様一覧で「退会済み」と分かるようにする）
+  m.name = WITHDRAWN_NAME;
+  m.email = `withdrawn-${m.id}@withdrawn.invalid`; // 元のメールを消すことで、同じメールで再登録できる
+  m.phone = ''; m.address = ''; m.bank = '';
+  m.passHash = null;
+  m.withdrawn = true;
+  m.withdrawnAt = new Date().toISOString();
+  // セッションは即時すべて無効化する
+  db.sessions = db.sessions.filter((s) => !(s.kind === 'member' && s.ownerId === m.id));
+  saveNow();
+  send(res, 200, { ok: true });
+});
 route('POST', '/api/member/login', async (req, res) => {
   const b = await readBody(req);
-  const m = db.members.find((x) => x.email === b.email);
+  const m = db.members.find((x) => x.email === b.email && !x.withdrawn);
   if (!m || !verifyPassword(b.password || '', m.passHash)) return send(res, 401, { ok: false, error: 'メールアドレスまたはパスワードが違います' });
   // 2段階認証は廃止済み。ログインはパスワードのみで完了する
   send(res, 200, { ok: true, token: createSession('member', m.id), member: memberPublic(m) });
@@ -429,6 +468,7 @@ route('GET', '/api/member/me', async (req, res) => {
   const s = getSession(req, 'member');
   if (!s) return send(res, 401, { ok: false, error: 'ログインが必要です' });
   const m = db.members.find((x) => x.id === s.ownerId);
+  if (!m || m.withdrawn) return send(res, 401, { ok: false, error: 'ログインが必要です' });
   // 申込履歴は終了したものも含め全件を時系列（新しい順）で返す。件数制限・自動削除はしない
   // 振込写真は管理側の記録用なのでお客様側には含めない（状態と完了日時のみ返す）
   const apps = db.applications.filter((a) => a.memberId === m.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
@@ -462,6 +502,8 @@ route('POST', '/api/applications', async (req, res) => {
 });
 route('POST', '/api/lookup', async (req, res) => {
   const b = await readBody(req);
+  // 電話番号が空の照会は受け付けない（退会で匿名化された申込が番号だけで引けてしまうのを防ぐ）
+  if (!b.number || !String(b.phone || '').trim()) return send(res, 404, { ok: false, error: '申込が見つかりません' });
   const app = db.applications.find((a) => a.number === b.number && a.customer.phone === b.phone);
   if (!app) return send(res, 404, { ok: false, error: '申込が見つかりません' });
   // 状況確認にはサイン画像・振込写真を含めない（サインは本人のマイページと管理画面でのみ、振込写真は管理画面でのみ表示）
@@ -515,6 +557,8 @@ function inquirySummary(t) {
   return { ...v, lastFrom: last ? last.from : null, lastMessage: last ? String(last.body).slice(0, 80) : '' };
 }
 function findInquiryByNumberPhone(number, phone) {
+  // 受付番号・電話番号のどちらかが空の照会は受け付けない（退会で匿名化されたスレッドが番号だけで引けるのを防ぐ）
+  if (!String(number || '').trim() || !String(phone || '').trim()) return undefined;
   return db.inquiries.find((t) => t.number === String(number || '').trim() && t.phone === String(phone || '').trim());
 }
 /* お客様がメッセージを追加したときの共通処理：未読化し、完了済みなら再オープンする */
@@ -710,11 +754,15 @@ route('GET', '/api/admin/overview', async (req, res) => {
     ok: true,
     cards: db.cards.map(publicCard),
     applications: [...db.applications].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-      .map((a) => ({ ...a, payableAmount: payableAmount(a), memberRank: a.memberId ? rankFor(a.memberId).tier.name : null })),
+      .map((a) => {
+        const mem = a.memberId ? db.members.find((x) => x.id === a.memberId) : null;
+        return { ...a, payableAmount: payableAmount(a), memberRank: mem && !mem.withdrawn ? rankFor(a.memberId).tier.name : null };
+      }),
     members: db.members.map((m) => {
       const st = memberStats(m.id);
       return {
         id: m.id, name: m.name, email: m.email, phone: m.phone, address: m.address || '', bank: m.bank || '', createdAt: m.createdAt || '',
+        withdrawn: !!m.withdrawn, withdrawnAt: m.withdrawnAt || '',
         rank: rankFor(m.id),
         appCount: db.applications.filter((a) => a.memberId === m.id).length,
         paidCount: st.count, totalAmount: st.amount,
