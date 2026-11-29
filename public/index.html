@@ -143,6 +143,7 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
   <nav id="adminNav">
     <button data-t="aSecCards">カード管理</button>
     <button data-t="aSecApps">申込一覧</button>
+    <button data-t="aSecHistory">履歴</button>
     <button data-t="aSecPayments">振込待ち一覧</button>
     <button data-t="aSecReturns">返送一覧</button>
     <button data-t="aSecMembers">お客様一覧</button>
@@ -430,6 +431,11 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
       <h3>申込一覧</h3>
       <div class="row"><label style="margin:0">ステータスで絞り込み</label><select id="aAppFilter" style="width:auto"><option value="">すべて</option></select></div>
       <div id="aApps"></div>
+      </div>
+      <div id="aSecHistory">
+      <h3>履歴（支払い完了）</h3>
+      <p class="mut">支払いが完了した申込は申込一覧からここへ移ります。明細・査定・承諾サイン・振込証跡写真・支払い完了日時・お支払い額を確認できます（データは削除されません）。一部返送の申込も分割されず申込ごとここへ移り、返送分の「返送済み」操作は各申込の査定結果から行えます（返送一覧にも引き続き表示されます）。</p>
+      <div id="aHistory"></div>
       </div>
       <div id="aSecPayments">
       <h3>振込待ち一覧</h3>
@@ -918,8 +924,10 @@ async function loadAdmin(){
   $('#aCards').innerHTML='<table><tr><th>カード</th><th>画像</th><th>店頭（素体）</th><th>郵送（素体）</th><th>種類別価格（店頭／郵送）</th><th>アップ率</th><th>バッジ</th><th>上限</th><th>申込済</th><th>状態</th><th>操作</th></tr>'+
     adminData.cards.map(c=>`<tr><td>${c.name}<br><span class="mut">${c.category||''}</span></td><td>${c.image?`<img class="thumb-s" src="${c.image}" alt="">`:'<span class="mut">なし</span>'}<br><input type="file" accept="image/jpeg,image/png" id="ci-${c.id}" style="width:180px"><div class="row"><button class="btn" onclick="setCardImage('${c.id}')">${c.image?'差し替え':'設定'}</button>${c.image?`<button class="btn" onclick="delCardImage('${c.id}')">画像を削除</button>`:''}</div></td><td>${yen(c.storePrice)}</td><td>${yen(c.mailPrice)}</td><td>${KIND_DEFS.filter(k=>k.key!=='raw'&&kindConfigured(c,k.key)).map(k=>`${k.label} ${c[k.storeField]!=null?yen(c[k.storeField]):'-'}／${c[k.mailField]!=null?yen(c[k.mailField]):'-'}`).join('<br>')||'<span class="mut">設定なし</span>'}</td><td>+${c.bonusPercent}%</td><td>${c.badge||''}</td><td>${c.limitQuantity||'無制限'}</td><td>${c.appliedCount}枚${c.soldOut?'（受付終了）':''}</td><td>${c.active?'公開中':'停止'}</td><td><button class="btn" onclick="editCard('${c.id}')">編集</button> <button class="btn danger" onclick="delCard('${c.id}')">カードを削除</button></td></tr>`).join('')+'</table>';
   const fsel=$('#aAppFilter');
-  fsel.innerHTML='<option value="">すべて</option>'+adminData.statuses.map(s=>`<option value="${s}" ${s===appFilter?'selected':''}>${s}</option>`).join('');
+  if(appFilter==='支払い完了')appFilter=''; /* 支払い完了は申込一覧に出ない（履歴へ移動）ため絞り込み対象から外す */
+  fsel.innerHTML='<option value="">すべて</option>'+adminData.statuses.filter(s=>s!=='支払い完了').map(s=>`<option value="${s}" ${s===appFilter?'selected':''}>${s}</option>`).join('');
   renderAdminApps();
+  renderAdminHistory();
   renderAdminPayments();
   renderAdminReturns();
   renderAdminMembers();
@@ -928,20 +936,42 @@ async function loadAdmin(){
   const s=adminData.settings; $('#sName').value=s.shopName;$('#sAddr').value=s.address;$('#sHours').value=s.hours;$('#sPermit').value=s.permitNumber;$('#sShip').value=s.shippingAddress;
 }
 $('#aAppFilter').onchange=()=>{appFilter=$('#aAppFilter').value;renderAdminApps();};
-/* 申込一覧：お客様情報・サイン・振込記録まで含めて全件表示（ステータス絞り込み対応） */
-function renderAdminApps(){
-  if(!adminData)return;
-  const list=adminData.applications.filter(a=>!appFilter||a.status===appFilter);
-  $('#aApps').innerHTML=list.length? list.map(a=>`
+/* 履歴用：査定結果の読み取り専用表示（明細・状態・査定額・写真・返送状況）。
+   一部返送の申込は分割せず申込ごと履歴へ移るため、返送分の操作（返送済みにする等）は履歴の詳細からも行えるようにする */
+function adminAssessReadonlyHtml(a){
+  if(!a.assessmentItems||!a.assessmentItems.some(x=>x.price!=null))return '';
+  const hasRet=a.assessmentItems.some(x=>x.returnStatus);
+  return '<div style="margin-top:8px"><b>査定結果</b></div><table><tr><th>カード</th><th>状態</th><th>査定額</th><th>備考</th><th>写真</th><th>返送</th></tr>'+
+    a.assessmentItems.map((x,i)=>`<tr><td>${x.name}${kindLabel(a.items?a.items[x.itemIndex]:null)}</td><td>${x.grade||'-'}</td><td>${x.price!=null?yen(x.price):'-'}</td><td>${x.note||''}</td><td>${(x.photos||[]).map(p=>`<img class="photo" src="${p}">`).join('')}</td><td>${x.returnStatus?`<span class="badge stop">${x.returnStatus}</span><br>${x.returnStatus==='返送待ち'
+      ? `<button class="btn" onclick="setReturnItem('${a.id}',${i},'返送済み')">返送済みにする</button>`
+      : `<button class="btn" onclick="setReturnItem('${a.id}',${i},'返送待ち')">返送待ちに戻す</button>`}`:''}</td></tr>`).join('')+'</table>'+
+    (a.totalAmount!=null?`<p><b>査定合計：${yen(a.totalAmount)}</b>${hasRet&&a.payableAmount!=null?` ｜ <b>お支払い額（返送分を除く）：${yen(a.payableAmount)}</b>`:''}</p>`:'');
+}
+/* 管理用申込カード（申込一覧と履歴で共通）。interactive=true のときだけステータス変更・査定入力を付け、
+   履歴（支払い完了）では読み取り専用で査定結果を表示する */
+function adminAppCardHtml(a,interactive){
+  return `
     <div class="card"><b>${a.number}</b> ｜ ${a.method==='store'?'店頭':'郵送'} ｜ ${a.customer.name}（${a.customer.phone}）${a.memberRank?` ｜ 会員ランク：${a.memberRank}`:''} ｜ 状態：${a.status}
     <br><span class="mut">メール：${a.customer.email||'-'} ｜ 住所：${a.customer.address||'-'} ｜ 振込先：${a.customer.bank||'-'} ｜ 備考：${a.customer.note||'-'} ｜ 申込日時：${fmtDate(a.createdAt)}</span>
     <br>${a.items.map(i=>`${i.name}${kindLabel(i)} × ${i.qty}（掲載 ${yen(i.unitListPrice)}）`).join('、')}${returnBadgeHtml(a)}
     ${a.signature?`<div class="row" style="margin-top:6px"><span class="mut">承諾サイン：</span><img class="photo" src="${a.signature}"><span class="mut">承諾日時：${fmtDate(a.acceptedAt)}</span></div>`:''}
     ${a.status==='支払い完了'?`<div style="margin-top:6px"><span class="mut">振込完了日時：${fmtDate(a.paidAt)}${a.paidAmount!=null?` ｜ お支払い額：${yen(a.paidAmount)}`:''}${a.paymentAmountMemo!=null?` ｜ 振込金額メモ：${yen(a.paymentAmountMemo)}`:''}</span><br>${(a.paymentPhotos||[]).map(p=>`<img class="photo" src="${p}">`).join('')}</div>`:''}
-    <div class="row"><select id="st-${a.id}" style="width:auto">${adminData.statuses.filter(s=>s!=='支払い完了'||s===a.status).map(s=>`<option ${s===a.status?'selected':''}>${s}</option>`).join('')}</select>
+    ${interactive?`<div class="row"><select id="st-${a.id}" style="width:auto">${adminData.statuses.filter(s=>s!=='支払い完了'||s===a.status).map(s=>`<option ${s===a.status?'selected':''}>${s}</option>`).join('')}</select>
     <button class="btn" onclick="setStatus('${a.id}')">ステータス変更</button>
     <button class="btn" onclick="toggleAssess('${a.id}')">査定入力</button></div>
-    <div id="as-${a.id}" class="hidden">${assessForm(a)}</div></div>`).join('') : '<p class="mut">該当する申込はありません。</p>';
+    <div id="as-${a.id}" class="hidden">${assessForm(a)}</div>`:adminAssessReadonlyHtml(a)}</div>`;
+}
+/* 申込一覧：支払い完了以外の申込を表示（ステータス絞り込み対応）。支払い完了は「履歴」へ移る */
+function renderAdminApps(){
+  if(!adminData)return;
+  const list=adminData.applications.filter(a=>a.status!=='支払い完了'&&(!appFilter||a.status===appFilter));
+  $('#aApps').innerHTML=list.length? list.map(a=>adminAppCardHtml(a,true)).join('') : '<p class="mut">該当する申込はありません。</p>';
+}
+/* 履歴：支払い完了の申込だけを集めて表示（データは削除せず表示先だけを移す） */
+function renderAdminHistory(){
+  if(!adminData)return;
+  const list=adminData.applications.filter(a=>a.status==='支払い完了');
+  $('#aHistory').innerHTML=list.length? list.map(a=>adminAppCardHtml(a,false)).join('') : '<p class="mut">支払い完了の申込はまだありません。</p>';
 }
 /* 返送対象の明細（1枚単位）を取り出す。_i は明細のインデックス */
 function returnItemsOf(a){return (a.assessmentItems||[]).map((x,i)=>({...x,_i:i})).filter(x=>x.returnStatus);}
