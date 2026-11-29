@@ -267,6 +267,17 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
     <h3>お問い合わせ履歴</h3>
     <div id="myInq"></div>
     <p><button class="btn" id="logoutBtn">ログアウト</button></p>
+    <div class="card" style="margin-top:32px">
+      <h4 style="margin:0 0 6px">退会（アカウント削除）</h4>
+      <p class="mut">退会すると、ご登録の個人情報（氏名・メールアドレス・電話番号・住所・振込先）は削除され、ログインできなくなります。過去の買取申込の記録は店舗の記録として残りますが、お名前などの個人情報は表示されなくなります。この操作は取り消せません。進行中の買取申込がある場合は退会できません。</p>
+      <button class="btn" id="withdrawOpenBtn">退会手続きへ進む</button>
+      <div id="withdrawForm" class="hidden">
+        <p><b>本当に退会しますか？</b> 退会を確定するには、本人確認のため現在のパスワードを入力してください。</p>
+        <label>現在のパスワード</label><input id="withdrawPass" type="password" autocomplete="current-password">
+        <div class="row"><button class="btn danger" id="withdrawExecBtn">退会を確定する</button><button class="btn" id="withdrawCancelBtn">やめる</button></div>
+        <div id="withdrawMsg"></div>
+      </div>
+    </div>
   </section>
 
   <!-- 利用規約 -->
@@ -368,6 +379,7 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
       <p>個人情報は、利用目的の達成に必要な期間および法令で定められた期間（古物営業法に基づく取引記録の保管期間等）保管し、保管の必要がなくなった後は、適切な方法で削除または廃棄します。</p>
       <h3>5. 開示・訂正・削除等のご請求</h3>
       <p>ご本人から、当店が保有するご自身の個人情報について、開示、訂正、追加、削除、利用の停止等のご請求があった場合は、ご本人であることを確認させていただいたうえで、法令に従い速やかに対応します。ご請求および個人情報の取り扱いに関するお問い合わせは、下記の事業者（窓口）までご連絡ください。</p>
+      <p>また、会員のお客様は、マイページからいつでも退会（アカウントの削除）をお申し出いただけます。退会の際は、法令に基づき保管が必要な取引記録を除き、ご登録の個人情報（氏名・メールアドレス・電話番号・住所・振込先口座情報等）を削除します。過去の買取申込の記録は店舗の記録として保管しますが、お客様を特定できる情報は削除し、「退会済みのお客様」として取り扱います。なお、進行中のお取引がある場合は、その完了後に退会いただけます。</p>
       <p>事業者名：<span class="lgName">未設定（設定後に表示されます）</span><br>所在地：<span class="lgAddr">未設定（設定後に表示されます）</span><br>営業時間：<span class="lgHours">未設定（設定後に表示されます）</span><br>古物商許可番号：<span class="lgPermit">未設定（設定後に表示されます）</span><br>宅配送付先：<span class="lgShip">未設定（設定後に表示されます）</span></p>
       <h3>6. Cookie・アクセス解析について</h3>
       <p>本サイトは、ログイン状態の保持等、サイトの基本的な動作のために、お客様のブラウザのローカルストレージ等にセッション情報を保存します。広告配信を目的とした第三者によるトラッキング（追跡）は行っておりません。アクセス解析ツールを導入する場合は、本ポリシーを改定のうえ、その旨と利用するツールの名称をお知らせします。</p>
@@ -885,6 +897,20 @@ $('#regBtn').onclick=async()=>{if(!$('#rAgree').checked){msg('利用規約とプ
 $('#loginBtn').onclick=async()=>{try{const r=await api('/api/member/login',{method:'POST',body:JSON.stringify({email:$('#lEmail').value,password:$('#lPass').value})});
   memberToken=r.token;localStorage.setItem('memberToken',memberToken);myMember=r.member;msg('ログインしました',1);show('mypage');}catch(e){msg(e.message);}};
 $('#logoutBtn').onclick=()=>{memberToken='';myMember=null;localStorage.removeItem('memberToken');show('list');};
+/* 退会（アカウント削除）：確認エリアでパスワードを再入力し、サーバー側で本人確認できたら退会する。
+   進行中の申込がある場合はサーバーがエラーを返すので、その文言をそのまま表示する */
+$('#withdrawOpenBtn').onclick=()=>{$('#withdrawForm').classList.remove('hidden');$('#withdrawOpenBtn').classList.add('hidden');$('#withdrawMsg').innerHTML='';};
+$('#withdrawCancelBtn').onclick=()=>{$('#withdrawForm').classList.add('hidden');$('#withdrawOpenBtn').classList.remove('hidden');$('#withdrawPass').value='';$('#withdrawMsg').innerHTML='';};
+$('#withdrawExecBtn').onclick=async()=>{
+  const pw=$('#withdrawPass').value;
+  if(!pw){$('#withdrawMsg').innerHTML='<div class="err">パスワードを入力してください</div>';return;}
+  try{
+    await api('/api/member/withdraw',{method:'POST',headers:mHead(),body:JSON.stringify({password:pw})});
+    memberToken='';myMember=null;localStorage.removeItem('memberToken');
+    $('#withdrawPass').value='';$('#withdrawForm').classList.add('hidden');$('#withdrawOpenBtn').classList.remove('hidden');
+    show('list');msg('退会が完了しました。ご利用ありがとうございました。',1);
+  }catch(e){$('#withdrawMsg').innerHTML=`<div class="err">${e.message}</div>`;}
+};
 window.respondApp=async(id,action)=>{try{await api(`/api/member/applications/${id}/respond`,{method:'POST',headers:mHead(),body:JSON.stringify({action})});loadMypage();}catch(e){msg(e.message);}};
 async function loadMypage(){
   if(!memberToken){show('auth');return;}
@@ -1073,7 +1099,7 @@ function renderAdminMembers(){
   if(!adminData)return;
   const ms=adminData.members||[];
   $('#aMembers').innerHTML=ms.length? '<table><tr><th>氏名</th><th>メール</th><th>電話</th><th>住所</th><th>振込先</th><th>ランク</th><th>申込件数</th><th>累計買取金額</th><th>登録日</th></tr>'+
-    ms.map(m=>`<tr><td>${m.name}</td><td>${m.email}</td><td>${m.phone}</td><td>${m.address||''}</td><td>${m.bank||''}</td><td>${m.rank?m.rank.tier.name:''}</td><td>${m.appCount} 件</td><td>${yen(m.totalAmount)}</td><td>${m.createdAt?fmtDate(m.createdAt):''}</td></tr>`).join('')+'</table>'
+    ms.map(m=>`<tr><td>${m.name}${m.withdrawn?' <span class="badge stop">退会済み</span>':''}</td><td>${m.withdrawn?'':m.email}</td><td>${m.withdrawn?'':m.phone}</td><td>${m.withdrawn?'':(m.address||'')}</td><td>${m.withdrawn?'':(m.bank||'')}</td><td>${m.withdrawn?'':(m.rank?m.rank.tier.name:'')}</td><td>${m.appCount} 件</td><td>${yen(m.totalAmount)}</td><td>${m.createdAt?fmtDate(m.createdAt):''}</td></tr>`).join('')+'</table>'
     : '<p class="mut">会員はまだいません。</p>';
 }
 function assessForm(a){
