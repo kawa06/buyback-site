@@ -33,8 +33,10 @@ nav button,.btn{background:var(--card);border:1px solid var(--line);border-radiu
 .drawer nav button{width:100%;text-align:left}
 main{max-width:960px;margin:0 auto;padding:16px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px}
-/* 店舗管理ナビの選択中ボタン（タブ切り替え） */
-#adminNav button.on{background:#fff;color:#5a0d1a;border-color:#fff;font-weight:700}
+/* 店舗管理ナビの選択中ボタン（ドロワー内・タブ切り替え） */
+#adminNav button.on{background:#5a0d1a;color:#fff;border-color:#5a0d1a;font-weight:700}
+/* 店舗管理用ドロワーの見出し（お客様用ドロワーとは別物） */
+.drawerShop.adminTitle{color:#5a0d1a;cursor:default}
 /* 買取リストの表示切替（リスト／2列／3列／4列／5列） */
 .viewSeg{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:10px 0}
 .viewSeg .lbl{font-size:13px;font-weight:700;color:var(--mut)}
@@ -131,9 +133,13 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
     <button id="drawerLogout" class="hidden">ログアウト</button>
   </nav>
 </aside>
-<!-- 店舗管理専用ヘッダー（管理画面表示中のみ。お客様用ナビは出さない） -->
-<header id="adminHeader" class="hidden" style="background:#5a0d1a">
-  <h1 style="cursor:default">店舗管理</h1>
+<!-- 店舗管理用メニュー：黒いヘッダーバーは置かず、店舗管理見出し右の3本線ボタンから開くドロワーに集約（お客様用ドロワーとは別物） -->
+<div id="adminDrawerOverlay" class="drawerOverlay"></div>
+<aside id="adminDrawer" class="drawer" aria-hidden="true">
+  <div class="drawerHead">
+    <div class="drawerShop adminTitle">店舗管理</div>
+    <button id="adminDrawerClose" class="drawerClose" aria-label="メニューを閉じる">×</button>
+  </div>
   <nav id="adminNav">
     <button data-t="aSecCards">カード管理</button>
     <button data-t="aSecApps">申込一覧</button>
@@ -146,7 +152,7 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
     <button id="adminBack">お客様画面に戻る</button>
     <button id="adminLogout2">管理ログアウト</button>
   </nav>
-</header>
+</aside>
 <main>
   <div id="msg"></div>
 
@@ -361,7 +367,7 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
 
   <!-- 店舗管理（#shop-admin のときだけ表示。お客様画面に導線なし） -->
   <section id="view-admin" class="hidden">
-    <h2>店舗管理</h2>
+    <div class="listHead"><h2>店舗管理</h2><button id="adminMenuBtn" class="burger hidden" aria-label="管理メニューを開く"><span></span><span></span><span></span></button></div>
     <div id="adminAuth"></div>
     <div id="adminBody" class="hidden">
       <div id="aSecCards">
@@ -513,9 +519,9 @@ function show(view){
   document.querySelectorAll('main>section').forEach(s=>s.classList.add('hidden'));
   $('#view-'+view).classList.remove('hidden'); msg('');
   closeDrawer();
-  // 管理画面では管理専用ヘッダーに切り替える（お客様用メニューはドロワー式で、管理画面では出さない）
+  // 管理用ドロワーも、お客様画面へ移るときは閉じる（管理画面の黒いヘッダーバーは置かない）
+  if(view!=='admin')closeAdminDrawer();
   const isAdmin=view==='admin';
-  $('#adminHeader').classList.toggle('hidden',!isAdmin);
   if(view==='terms'||view==='privacy')renderLegal();
   if(isAdmin)window.scrollTo(0,0);
   if(view==='cart')renderCart(); if(view==='mypage')loadMypage(); if(view==='admin')initAdmin(); if(view==='contact')initContact();
@@ -540,6 +546,20 @@ $('#menuBtn').onclick=openDrawer;
 $('#drawerClose').onclick=closeDrawer;
 $('#drawerOverlay').onclick=closeDrawer;
 $('#drawerLogout').onclick=()=>{closeDrawer();$('#logoutBtn').click();};
+
+/* 店舗管理用メニューのドロワー（店舗管理見出し右の3本線ボタンから右側にスライド表示。お客様用とは別物で干渉しない） */
+function openAdminDrawer(){
+  $('#adminDrawer').classList.add('open'); $('#adminDrawerOverlay').classList.add('open');
+  $('#adminDrawer').setAttribute('aria-hidden','false');
+}
+function closeAdminDrawer(){
+  const d=$('#adminDrawer'); if(!d)return;
+  d.classList.remove('open'); $('#adminDrawerOverlay').classList.remove('open');
+  d.setAttribute('aria-hidden','true');
+}
+$('#adminMenuBtn').onclick=openAdminDrawer;
+$('#adminDrawerClose').onclick=closeAdminDrawer;
+$('#adminDrawerOverlay').onclick=closeAdminDrawer;
 
 /* 利用規約・プライバシーポリシー内の事業者情報は店舗設定の値を差し込む（未設定はその旨を表示） */
 function renderLegal(){
@@ -880,6 +900,7 @@ async function initAdmin(){
   const st=await api('/api/admin/state');
   if(adminToken){try{await loadAdmin();return;}catch{adminToken='';sessionStorage.removeItem('adminToken');}}
   $('#adminBody').classList.add('hidden');
+  $('#adminMenuBtn').classList.add('hidden'); closeAdminDrawer(); /* ログイン前は管理メニューを出さない */
   $('#adminAuth').innerHTML= st.passwordSet
     ? `<label>店舗パスワード</label><input id="apPass" type="password"><button class="btn primary" id="apLogin">管理ログイン</button>`
     : `<p>初回設定：店舗管理パスワードを設定してください（4文字以上）。</p><label>パスワード</label><input id="apPass" type="password"><button class="btn primary" id="apSetup">設定してログイン</button>`;
@@ -892,6 +913,7 @@ let adminData=null, appFilter='';
 async function loadAdmin(){
   adminData=await api('/api/admin/overview',{headers:aHead()});
   $('#adminAuth').innerHTML=''; $('#adminBody').classList.remove('hidden');
+  $('#adminMenuBtn').classList.remove('hidden'); /* ログイン後にだけ管理メニューの3本線ボタンを出す */
   showAdminSec(adminSec); /* タブ切り替え：選択中のセクションだけを表示（再描画でも維持） */
   $('#aCards').innerHTML='<table><tr><th>カード</th><th>画像</th><th>店頭（素体）</th><th>郵送（素体）</th><th>種類別価格（店頭／郵送）</th><th>アップ率</th><th>バッジ</th><th>上限</th><th>申込済</th><th>状態</th><th>操作</th></tr>'+
     adminData.cards.map(c=>`<tr><td>${c.name}<br><span class="mut">${c.category||''}</span></td><td>${c.image?`<img class="thumb-s" src="${c.image}" alt="">`:'<span class="mut">なし</span>'}<br><input type="file" accept="image/jpeg,image/png" id="ci-${c.id}" style="width:180px"><div class="row"><button class="btn" onclick="setCardImage('${c.id}')">${c.image?'差し替え':'設定'}</button>${c.image?`<button class="btn" onclick="delCardImage('${c.id}')">画像を削除</button>`:''}</div></td><td>${yen(c.storePrice)}</td><td>${yen(c.mailPrice)}</td><td>${KIND_DEFS.filter(k=>k.key!=='raw'&&kindConfigured(c,k.key)).map(k=>`${k.label} ${c[k.storeField]!=null?yen(c[k.storeField]):'-'}／${c[k.mailField]!=null?yen(c[k.mailField]):'-'}`).join('<br>')||'<span class="mut">設定なし</span>'}</td><td>+${c.bonusPercent}%</td><td>${c.badge||''}</td><td>${c.limitQuantity||'無制限'}</td><td>${c.appliedCount}枚${c.soldOut?'（受付終了）':''}</td><td>${c.active?'公開中':'停止'}</td><td><button class="btn" onclick="editCard('${c.id}')">編集</button> <button class="btn danger" onclick="delCard('${c.id}')">カードを削除</button></td></tr>`).join('')+'</table>';
@@ -1373,7 +1395,7 @@ $('#aTransferReset').onclick=async()=>{
     $('#adminBody').classList.add('hidden'); initAdmin();
   }catch(e){msg(e.message);}
 };
-function doAdminLogout(){adminToken='';sessionStorage.removeItem('adminToken');location.hash='';show('list');}
+function doAdminLogout(){adminToken='';sessionStorage.removeItem('adminToken');location.hash='';closeAdminDrawer();$('#adminMenuBtn').classList.add('hidden');show('list');}
 $('#adminLogout').onclick=doAdminLogout;
 $('#adminLogout2').onclick=doAdminLogout;
 $('#adminBack').onclick=()=>{location.hash='';show('list');};
@@ -1387,7 +1409,7 @@ function showAdminSec(id){
   document.querySelectorAll('#adminBody>div[id^="aSec"]').forEach(el=>el.classList.toggle('hidden',el.id!==id));
   document.querySelectorAll('#adminNav button[data-t]').forEach(b=>b.classList.toggle('on',b.dataset.t===id));
 }
-document.querySelectorAll('#adminNav button[data-t]').forEach(b=>b.onclick=()=>{showAdminSec(b.dataset.t);window.scrollTo(0,0);});
+document.querySelectorAll('#adminNav button[data-t]').forEach(b=>b.onclick=()=>{showAdminSec(b.dataset.t);closeAdminDrawer();window.scrollTo(0,0);});
 
 loadPublic().then(()=>{ if(location.hash==='#shop-admin') show('admin'); else show('list'); });
 window.addEventListener('hashchange',()=>{ if(location.hash==='#shop-admin') show('admin'); });
