@@ -537,10 +537,10 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
 const $=s=>document.querySelector(s);
 let pub=null, method='store', cart={}, freeItems=[];
 let memberToken=localStorage.getItem('memberToken')||'';
-let adminToken=sessionStorage.getItem('adminToken')||'';
+let adminToken=localStorage.getItem('adminToken')||'';
 const yen=n=>'¥'+Number(n||0).toLocaleString('ja-JP');
 function msg(t,ok){$('#msg').innerHTML=t?`<div class="${ok?'ok':'err'}">${t}</div>`:'';}
-async function api(path,opts={}){const r=await fetch(path,{headers:{'Content-Type':'application/json',...(opts.headers||{})},...opts});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||('HTTP '+r.status));return j;}
+async function api(path,opts={}){const r=await fetch(path,{headers:{'Content-Type':'application/json',...(opts.headers||{})},...opts});const j=await r.json().catch(()=>({}));if(!r.ok){const e=new Error(j.error||('HTTP '+r.status));e.status=r.status;throw e;}return j;}
 const mHead=()=>({Authorization:'Bearer '+memberToken});
 const aHead=()=>({Authorization:'Bearer '+adminToken});
 
@@ -924,7 +924,12 @@ async function loadMypage(){
     loadMyInqList();
     $('#myApps').innerHTML='<h3>申込履歴（全件）</h3>'+(r.applications.length?r.applications.map(a=>appHtml(a,true)).join(''):'<p class="mut">まだ申込がありません。</p>');
     initSigPads();
-  }catch(e){memberToken='';localStorage.removeItem('memberToken');show('auth');}
+  }catch(e){
+    // 401（セッション無効）のときだけトークンを破棄する。通信エラーやサーバー再起動中の一時的な
+    // 失敗でトークンを消すと、セッション自体は有効なのに「すぐログアウトされる」状態になるため
+    if(e.status===401){memberToken='';localStorage.removeItem('memberToken');show('auth');}
+    else{msg('通信エラーが発生しました。時間をおいて再度お試しください');show('list');}
+  }
 }
 /* 登録情報の編集：住所・振込先を保存しておくと、申込フォームに自動入力される */
 function escAttr(s){return String(s||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');}
@@ -941,14 +946,14 @@ function renderMemberProfile(m){
 /* 店舗管理：#shop-admin のときだけ */
 async function initAdmin(){
   const st=await api('/api/admin/state');
-  if(adminToken){try{await loadAdmin();return;}catch{adminToken='';sessionStorage.removeItem('adminToken');}}
+  if(adminToken){try{await loadAdmin();return;}catch(e){if(e&&e.status===401){adminToken='';localStorage.removeItem('adminToken');}else{$('#adminAuth').innerHTML='<p class="err">通信エラーが発生しました。ページを再読み込みしてください。</p>';return;}}}
   $('#adminBody').classList.add('hidden');
   $('#adminMenuBtn').classList.add('hidden'); closeAdminDrawer(); /* ログイン前は管理メニューを出さない */
   $('#adminAuth').innerHTML= st.passwordSet
     ? `<label>店舗パスワード</label><input id="apPass" type="password"><button class="btn primary" id="apLogin">管理ログイン</button>`
     : `<p>初回設定：店舗管理パスワードを設定してください（4文字以上）。</p><label>パスワード</label><input id="apPass" type="password"><button class="btn primary" id="apSetup">設定してログイン</button>`;
   const go=async(path)=>{try{const r=await api(path,{method:'POST',body:JSON.stringify({password:$('#apPass').value})});
-    adminToken=r.token;sessionStorage.setItem('adminToken',adminToken);loadAdmin();}catch(e){msg(e.message);}};
+    adminToken=r.token;localStorage.setItem('adminToken',adminToken);loadAdmin();}catch(e){msg(e.message);}};
   if($('#apLogin'))$('#apLogin').onclick=()=>go('/api/admin/login');
   if($('#apSetup'))$('#apSetup').onclick=()=>go('/api/admin/setup');
 }
@@ -1456,13 +1461,13 @@ $('#aTransferReset').onclick=async()=>{
   if(!confirm(text))return;
   try{
     await api('/api/admin/transfer-reset',{method:'POST',headers:aHead(),body:JSON.stringify({currentPassword:pw,wipeData:wipe})});
-    adminToken=''; sessionStorage.removeItem('adminToken');
+    adminToken=''; localStorage.removeItem('adminToken');
     $('#trPass').value=''; $('#trAgree').checked=false;
     alert('譲渡用リセットが完了しました。次に管理画面を開いた方が、新しい管理パスワードを設定できます。');
     $('#adminBody').classList.add('hidden'); initAdmin();
   }catch(e){msg(e.message);}
 };
-function doAdminLogout(){adminToken='';sessionStorage.removeItem('adminToken');location.hash='';closeAdminDrawer();$('#adminMenuBtn').classList.add('hidden');show('list');}
+function doAdminLogout(){adminToken='';localStorage.removeItem('adminToken');location.hash='';closeAdminDrawer();$('#adminMenuBtn').classList.add('hidden');show('list');}
 $('#adminLogout').onclick=doAdminLogout;
 $('#adminLogout2').onclick=doAdminLogout;
 $('#adminBack').onclick=()=>{location.hash='';show('list');};
