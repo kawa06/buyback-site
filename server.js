@@ -21,6 +21,28 @@ const DEFAULT_RANK_TIERS = [
   { id: 'gold', name: 'ゴールド', minCount: 25, minAmount: 500000, bonusPercent: 10, perks: '買取金額 +10%' },
 ];
 const BADGES = ['店頭買取限定', '郵送買取限定', '強化買取中', '期間限定', '新着'];
+/* 買取の種類（価格区分）：カード1件が種類ごとの店頭／郵送価格を持ち、価格が未設定（null）の種類は受付なし。
+   raw（素体）は storePrice/mailPrice（数値）を使い、それ以外の種類は専用フィールドで未設定=null とする。
+   bulkStoreField/bulkMailField は一括登録APIで受け取る項目名（PSA10だけ旧来の psaStorePrice/psaMailPrice） */
+const KINDS = [
+  { key: 'raw', label: '素体', storeField: 'storePrice', mailField: 'mailPrice', bulkStoreField: 'storePrice', bulkMailField: 'mailPrice' },
+  { key: 'psa10', label: 'PSA10', storeField: 'psaStorePrice', mailField: 'psaMailPrice', bulkStoreField: 'psaStorePrice', bulkMailField: 'psaMailPrice' },
+  { key: 'psa9', label: 'PSA9', storeField: 'psa9StorePrice', mailField: 'psa9MailPrice', bulkStoreField: 'psa9StorePrice', bulkMailField: 'psa9MailPrice' },
+  { key: 'psa8', label: 'PSA8以下', storeField: 'psa8StorePrice', mailField: 'psa8MailPrice', bulkStoreField: 'psa8StorePrice', bulkMailField: 'psa8MailPrice' },
+  { key: 'box', label: 'BOX', storeField: 'boxStorePrice', mailField: 'boxMailPrice', bulkStoreField: 'boxStorePrice', bulkMailField: 'boxMailPrice' },
+  { key: 'pack', label: 'パック', storeField: 'packStorePrice', mailField: 'packMailPrice', bulkStoreField: 'packStorePrice', bulkMailField: 'packMailPrice' },
+  { key: 'sealed', label: '未開封', storeField: 'sealedStorePrice', mailField: 'sealedMailPrice', bulkStoreField: 'sealedStorePrice', bulkMailField: 'sealedMailPrice' },
+];
+const KIND_KEYS = KINDS.map((k) => k.key);
+/* 素体以外の種類別価格フィールド一覧（マイグレーション・登録・編集で共通に使う） */
+const KIND_PRICE_FIELDS = KINDS.filter((k) => k.key !== 'raw').flatMap((k) => [k.storeField, k.mailField]);
+function kindDef(key) { return KINDS.find((k) => k.key === key) || KINDS[0]; }
+/* 種類×方法の掲載価格。素体は常に数値、それ以外の未設定は null（受付なし）を返す */
+function kindPrice(card, kind, method) {
+  const d = kindDef(kind);
+  const v = method === 'store' ? card[d.storeField] : card[d.mailField];
+  return d.key === 'raw' ? yen(v) : (v == null ? null : yen(v));
+}
 const STATUSES = ['受付済み', '査定中', '査定額提示済み', '承諾済み', '成立・振込待ち', '振込手続き中', '支払い完了', '辞退（返送）', 'キャンセル', '返送済み'];
 const INQUIRY_STATUSES = ['未対応', '対応中', '完了'];
 const INACTIVE = ['辞退（返送）', 'キャンセル', '返送済み'];
@@ -77,10 +99,10 @@ function loadDB() {
     }
     if (!Array.isArray(db.cards)) db.cards = [];
     for (const c of db.cards) {
-      // PSA10価格（psaStorePrice/psaMailPrice）は後から追加した項目。旧データには無いので
-      // 「未設定＝PSA10受付なし(null)」で補完する。既存の storePrice/mailPrice は素体価格として使う
-      if (c.psaStorePrice === undefined) { c.psaStorePrice = null; migrated = true; }
-      if (c.psaMailPrice === undefined) { c.psaMailPrice = null; migrated = true; }
+      // 種類別価格（PSA10／PSA9／PSA8以下／BOX／パック／未開封）は後から追加した項目。旧データには無いので
+      // 「未設定＝その種類は受付なし(null)」で補完する。既存の storePrice/mailPrice は素体価格、
+      // 既存の psaStorePrice/psaMailPrice はPSA10価格としてそのまま引き継ぐ
+      for (const f of KIND_PRICE_FIELDS) if (c[f] === undefined) { c[f] = null; migrated = true; }
     }
     if (!Array.isArray(db.applications)) db.applications = [];
     for (const a of db.applications) {
@@ -226,8 +248,8 @@ function readBody(req) {
   });
 }
 const yen = (n) => Number(n) || 0;
-/* PSA10価格の解釈：未指定・null・空欄は「PSA10受付なし(null)」。数値が来たらその金額にする */
-const psaPriceOrNull = (v) => (v === undefined || v === null || v === '') ? null : yen(v);
+/* 種類別価格の解釈：未指定・null・空欄は「その種類は受付なし(null)」。数値が来たらその金額にする */
+const optPriceOrNull = (v) => (v === undefined || v === null || v === '') ? null : yen(v);
 /* アップロード済み画像URLだけを許可（それ以外は空文字） */
 const imageUrlOrEmpty = (v) => (typeof v === 'string' && v.startsWith('/uploads/')) ? v : '';
 function deleteUploadFile(url) {
@@ -284,10 +306,10 @@ function validateApplicationItems(method, items) {
     if (!card.active) return `「${card.name}」は現在受付を停止しています`;
     const qty = parseInt(it.qty, 10);
     if (!qty || qty < 1) return `「${card.name}」の枚数が不正です`;
-    // 区分（素体/PSA10）：PSA10価格が未設定のカードへのPSA10区分の申込は拒否する（改ざん対策）
-    if (it.kind === 'psa10') {
-      const psaPrice = method === 'store' ? card.psaStorePrice : card.psaMailPrice;
-      if (psaPrice == null) return `「${card.name}」はPSA10の買取を受け付けていません`;
+    // 区分（種類）：価格が未設定の種類での申込は拒否する（改ざん対策）。素体は常に対象
+    const kd = kindDef(it.kind);
+    if (kd.key !== 'raw' && kindPrice(card, kd.key, method) == null) {
+      return `「${card.name}」は${kd.label}の買取を受け付けていません`;
     }
     if (method === 'mail' && card.badge === '店頭買取限定') return `「${card.name}」は店頭買取限定のため郵送では申込できません`;
     if (method === 'store' && card.badge === '郵送買取限定') return `「${card.name}」は郵送買取限定のため店頭では申込できません`;
@@ -307,11 +329,9 @@ function buildApplication(body, memberId) {
   if (!cust.name || !cust.phone) return { error: 'お名前と電話番号は必須です' };
   const items = body.items.map((it) => {
     const card = db.cards.find((c) => c.id === it.cardId);
-    // 区分ごとに価格を取り分ける：素体は storePrice/mailPrice、PSA10は psaStorePrice/psaMailPrice
-    const kind = it.kind === 'psa10' ? 'psa10' : 'raw';
-    const unitPrice = kind === 'psa10'
-      ? (method === 'store' ? card.psaStorePrice : card.psaMailPrice)
-      : (method === 'store' ? card.storePrice : card.mailPrice);
+    // 区分（種類）ごとに価格を取り分ける：種類×方法の専用価格フィールドから取得する
+    const kind = KIND_KEYS.includes(it.kind) ? it.kind : 'raw';
+    const unitPrice = kindPrice(card, kind, method);
     return {
       cardId: card.id, name: card.name, category: card.category || '', qty: parseInt(it.qty, 10), kind,
       unitListPrice: yen(unitPrice), badge: card.badge || '', bonusPercent: yen(card.bonusPercent),
@@ -710,10 +730,11 @@ route('POST', '/api/admin/cards', async (req, res) => {
   if (!b.name) return send(res, 400, { ok: false, error: 'カード名が必要です' });
   const card = {
     id: uid(), name: b.name, category: b.category || '', storePrice: yen(b.storePrice), mailPrice: yen(b.mailPrice),
-    psaStorePrice: psaPriceOrNull(b.psaStorePrice), psaMailPrice: psaPriceOrNull(b.psaMailPrice),
     bonusPercent: yen(b.bonusPercent), badge: BADGES.includes(b.badge) ? b.badge : '', limitQuantity: Math.max(0, parseInt(b.limitQuantity, 10) || 0),
     active: b.active !== false, image: imageUrlOrEmpty(b.image),
   };
+  // 種類別価格（PSA10／PSA9／PSA8以下／BOX／パック／未開封）：未指定・空欄は受付なし(null)
+  for (const f of KIND_PRICE_FIELDS) card[f] = optPriceOrNull(b[f]);
   // 画像URLが指定された場合は、その画像を取得してカード画像として設定する（ファイルアップロードより優先）
   if (b.imageUrl) {
     try { card.image = await fetchImageToUploads(b.imageUrl, 'card-' + card.id); }
@@ -757,17 +778,23 @@ route('POST', '/api/admin/cards/bulk', async (req, res) => {
     if (bonus.error) { skipped.push({ row, reason: 'アップ率が数値ではありません' }); return; }
     const limit = parseBulkNumber(item.limitQuantity);
     if (limit.error) { skipped.push({ row, reason: '買取上限枚数が数値ではありません' }); return; }
-    // 8・9列目（任意）：PSA10店頭価格・PSA10郵送価格。空欄は「PSA10受付なし(null)」
-    const psaStore = parseBulkNumber(item.psaStorePrice);
-    if (psaStore.error) { skipped.push({ row, reason: 'PSA10店頭価格が数値ではありません' }); return; }
-    const psaMail = parseBulkNumber(item.psaMailPrice);
-    if (psaMail.error) { skipped.push({ row, reason: 'PSA10郵送価格が数値ではありません' }); return; }
+    // 8列目以降（任意）：種類別価格（PSA10／PSA9／PSA8以下／BOX／パック／未開封）。空欄は「その種類は受付なし(null)」
+    const kindPrices = {};
+    for (const k of KINDS) {
+      if (k.key === 'raw') continue;
+      const ks = parseBulkNumber(item[k.bulkStoreField]);
+      if (ks.error) { skipped.push({ row, reason: `${k.label}店頭価格が数値ではありません` }); return; }
+      const km = parseBulkNumber(item[k.bulkMailField]);
+      if (km.error) { skipped.push({ row, reason: `${k.label}郵送価格が数値ではありません` }); return; }
+      kindPrices[k.storeField] = ks.value;
+      kindPrices[k.mailField] = km.value;
+    }
     const badge = String(item.badge || '').trim();
     if (badge && !BADGES.includes(badge)) { skipped.push({ row, reason: `バッジ「${badge}」が不正です` }); return; }
     const card = {
       id: uid(), name, category: String(item.category || '').trim(),
       storePrice: store.value || 0, mailPrice: mail.value || 0,
-      psaStorePrice: psaStore.value, psaMailPrice: psaMail.value,
+      ...kindPrices,
       bonusPercent: bonus.value || 0, badge,
       limitQuantity: limit.value ? Math.floor(limit.value) : 0,
       active: item.active !== false, image: '',
@@ -797,8 +824,8 @@ route('PUT', '/api/admin/cards/:id', async (req, res, p) => {
   if (b.category !== undefined) card.category = b.category;
   if (b.storePrice !== undefined) card.storePrice = yen(b.storePrice);
   if (b.mailPrice !== undefined) card.mailPrice = yen(b.mailPrice);
-  if (b.psaStorePrice !== undefined) card.psaStorePrice = psaPriceOrNull(b.psaStorePrice);
-  if (b.psaMailPrice !== undefined) card.psaMailPrice = psaPriceOrNull(b.psaMailPrice);
+  // 種類別価格（PSA10／PSA9／PSA8以下／BOX／パック／未開封）：送られた項目だけ更新する。空欄は受付なし(null)
+  for (const f of KIND_PRICE_FIELDS) if (b[f] !== undefined) card[f] = optPriceOrNull(b[f]);
   if (b.bonusPercent !== undefined) card.bonusPercent = yen(b.bonusPercent);
   if (b.badge !== undefined) card.badge = BADGES.includes(b.badge) ? b.badge : '';
   if (b.limitQuantity !== undefined) card.limitQuantity = Math.max(0, parseInt(b.limitQuantity, 10) || 0);
