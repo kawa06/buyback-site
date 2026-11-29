@@ -18,21 +18,20 @@ nav button,.btn{background:var(--card);border:1px solid var(--line);border-radiu
 .btn:disabled{opacity:.45;cursor:not-allowed}
 main{max-width:960px;margin:0 auto;padding:16px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px}
-/* 買取リストの表示切替（グリッド3/4/5列・リスト） */
+/* 買取リストの表示切替（グリッド2/3/4/5列・リスト） */
 .viewSeg{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:10px 0}
 .viewSeg .lbl{font-size:13px;font-weight:700;color:var(--mut)}
 .viewSeg button{padding:8px 12px;border-radius:10px;border:1px solid var(--line);background:#fff;font-size:14px;cursor:pointer;min-height:40px}
 .viewSeg button.on{background:#222;color:#fff;border-color:#222}
 .cardGrid{display:grid;gap:10px}
 .cardGrid>p{grid-column:1/-1}
+.cardGrid[data-cols="2"]{grid-template-columns:repeat(2,1fr)}
 .cardGrid[data-cols="3"]{grid-template-columns:repeat(3,1fr)}
 .cardGrid[data-cols="4"]{grid-template-columns:repeat(4,1fr)}
 .cardGrid[data-cols="5"]{grid-template-columns:repeat(5,1fr)}
 .cardGrid[data-cols="list"]{grid-template-columns:1fr;gap:12px}
-/* 狭い画面ではカードが小さくなりすぎないよう列数を自動で減らす（最小幅の目安つき） */
-@media(max-width:900px){.cardGrid[data-cols="5"]{grid-template-columns:repeat(4,1fr)}}
-@media(max-width:680px){.cardGrid[data-cols="4"],.cardGrid[data-cols="5"]{grid-template-columns:repeat(3,1fr)}}
-@media(max-width:500px){.cardGrid[data-cols="3"],.cardGrid[data-cols="4"],.cardGrid[data-cols="5"]{grid-template-columns:repeat(2,1fr)}}
+/* 列数は選んだとおりに固定する（画面幅で列数を変える自動調整はしない）。
+   狭い画面・多列では下のコンパクト化でカード内を小さくして収める */
 /* グリッド表示時はカード内をコンパクトにする */
 .cardGrid:not([data-cols="list"]) .card{padding:10px}
 .cardGrid:not([data-cols="list"]) .badge{font-size:11px;padding:1px 8px;margin-bottom:4px}
@@ -44,6 +43,29 @@ main{max-width:960px;margin:0 auto;padding:16px}
 .cardGrid:not([data-cols="list"]) .row select{flex:1;min-width:96px;width:auto;margin:2px 0 6px;padding:8px;font-size:14px}
 .cardGrid:not([data-cols="list"]) .row input[type="number"]{margin:2px 0 6px;padding:8px;font-size:14px}
 .cardGrid:not([data-cols="list"]) .row .btn{flex:1;padding:8px 10px;font-size:14px;min-height:40px}
+/* 列数が多いほどカード内を少しずつ小さくする（列数自体は変えない） */
+.cardGrid[data-cols="4"] .price{font-size:16px}
+.cardGrid[data-cols="5"] .card{padding:8px}
+.cardGrid[data-cols="5"] .cname{font-size:13px}
+.cardGrid[data-cols="5"] .price{font-size:15px}
+.cardGrid[data-cols="5"] .sub{font-size:11px}
+.cardGrid[data-cols="5"] .psabox{font-size:12px}
+.cardGrid[data-cols="5"] .row select{min-width:0}
+/* 狭い画面（スマホ等）では列数は選んだまま、余白・文字・操作部品だけを小さくして収める */
+@media(max-width:680px){
+.cardGrid:not([data-cols="list"]){gap:6px}
+.cardGrid:not([data-cols="list"]) .card{padding:7px}
+.cardGrid:not([data-cols="list"]) .badge{font-size:10px;padding:1px 6px}
+.cardGrid:not([data-cols="list"]) .cname{font-size:12px}
+.cardGrid:not([data-cols="list"]) .price{font-size:14px}
+.cardGrid:not([data-cols="list"]) .sub{font-size:11px;line-height:1.45}
+.cardGrid:not([data-cols="list"]) .psabox{font-size:11px}
+.cardGrid:not([data-cols="list"]) img.thumb{margin-bottom:5px}
+.cardGrid:not([data-cols="list"]) .row{gap:4px;margin-top:4px}
+.cardGrid:not([data-cols="list"]) .row select{flex:1 1 100%;min-width:0;padding:6px;font-size:13px;margin:0 0 4px}
+.cardGrid:not([data-cols="list"]) .row input[type="number"]{flex:1 1 0;min-width:0;padding:6px;font-size:13px;margin:0 0 4px}
+.cardGrid:not([data-cols="list"]) .row .btn{flex:1 1 100%;padding:7px 4px;font-size:13px;min-height:38px}
+}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
 .badge{display:inline-block;background:#ffe9a8;border:1px solid #d9a400;color:#6b5200;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:700;margin:2px 2px 6px 0}
 .badge.stop{background:#f6d5d5;border-color:#c66;color:#7a1010}
@@ -116,7 +138,7 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
       <button data-m="mail">郵送買取</button>
     </div>
     <p class="mut">表示価格は選択中の買取方法の価格です。限定バッジのあるカードは、その方法でのみ申し込めます。</p>
-    <div class="viewSeg" id="viewSeg"><span class="lbl">表示</span><button data-v="3">グリッド 3列</button><button data-v="4">グリッド 4列</button><button data-v="5">グリッド 5列</button><button data-v="list">リスト</button></div>
+    <div class="viewSeg" id="viewSeg"><span class="lbl">表示</span><button data-v="2">グリッド 2列</button><button data-v="3">グリッド 3列</button><button data-v="4">グリッド 4列</button><button data-v="5">グリッド 5列</button><button data-v="list">リスト</button></div>
     <div class="cardGrid" id="cardGrid" data-cols="4"></div>
     <h3>店舗情報（特定商取引法に基づく表示）</h3>
     <div class="card" id="shopInfo"></div>
@@ -515,9 +537,9 @@ function renderCards(){
   if(!grid.children.length) grid.innerHTML='<p class="mut">該当するカードがありません。</p>';
 }
 $('#q').oninput=renderCards; $('#catSel').onchange=renderCards;
-/* 買取リストの表示切替（グリッド3/4/5列・リスト）。デフォルトはグリッド4列。選択は保存して次回も維持する */
+/* 買取リストの表示切替（グリッド2/3/4/5列・リスト）。デフォルトはグリッド4列。選択は保存して次回も維持する */
 let cardView=localStorage.getItem('cardView')||'4';
-if(!['3','4','5','list'].includes(cardView))cardView='4';
+if(!['2','3','4','5','list'].includes(cardView))cardView='4';
 function applyCardView(){
   $('#cardGrid').dataset.cols=cardView;
   document.querySelectorAll('#viewSeg button').forEach(b=>b.classList.toggle('on',b.dataset.v===cardView));
