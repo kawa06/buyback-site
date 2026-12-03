@@ -143,6 +143,7 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
     <button data-view="cart">カート <span id="cartCount"></span></button>
     <button data-view="lookup">申込状況の確認</button>
     <button data-view="contact">お問い合わせ</button>
+    <button id="drawerNotices">お知らせ</button>
     <button data-view="mypage" id="mypageBtn">マイページ</button>
     <button data-view="auth" id="authBtn">会員登録／ログイン</button>
     <button data-view="terms">利用規約</button>
@@ -166,6 +167,7 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
     <button data-t="aSecMembers">お客様一覧</button>
     <button data-t="aSecIdVerify">本人確認 <span id="aIdvBadge"></span></button>
     <button data-t="aSecInquiries">お問い合わせ <span id="aInqBadge"></span></button>
+    <button data-t="aSecNotices">お知らせ</button>
     <button data-t="aSecSettings">ランク・店舗情報</button>
     <button data-t="aSecSecurity">セキュリティ</button>
     <button id="adminBack">お客様画面に戻る</button>
@@ -178,6 +180,7 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
   <!-- 買取リスト -->
   <section id="view-list">
     <div class="listHead"><h2>買取リスト</h2><button id="menuBtn" class="burger menuOpen" aria-label="メニューを開く"><span></span><span></span><span></span></button></div>
+    <div id="homeNotices"></div>
     <div class="row">
       <div style="flex:2;min-width:180px"><input id="q" placeholder="カード名で検索"></div>
       <div style="flex:1;min-width:140px"><select id="catSel"><option value="">すべてのカテゴリ</option></select></div>
@@ -504,6 +507,18 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
       <div id="aInquiries"></div>
       <div id="aInqThread"></div>
       </div>
+      <div id="aSecNotices">
+      <h3>お知らせ</h3>
+      <p class="mut">店舗からのお知らせを作成・編集できます。公開したお知らせは、お客様画面（買取リスト）のトップに新しい順で表示されます。非公開にするとお客様には表示されません。</p>
+      <div class="card">
+        <label>タイトル *</label><input id="nTitle">
+        <label>本文</label><textarea id="nBody" rows="5"></textarea>
+        <label><input type="checkbox" id="nPublished" checked style="width:auto"> 公開する</label>
+        <input type="hidden" id="nEditId">
+        <div class="row"><button class="btn primary" id="nSave">お知らせを追加</button><button class="btn hidden" id="nCancel">編集をキャンセル</button></div>
+      </div>
+      <div id="aNotices"></div>
+      </div>
       <div id="aSecSettings">
       <h3>会員ランク条件</h3><div id="aRanks"></div><button class="btn" id="aSaveRanks">ランク条件を保存</button>
       <h3>店舗情報</h3>
@@ -612,6 +627,8 @@ document.querySelectorAll('.menuOpen').forEach(b=>b.onclick=openDrawer);
 $('#drawerClose').onclick=closeDrawer;
 $('#drawerOverlay').onclick=closeDrawer;
 $('#drawerLogout').onclick=()=>{closeDrawer();$('#logoutBtn').click();};
+/* お知らせは買取リスト（トップ）の先頭に表示されるため、リスト画面へ移動してからその位置へスクロールする */
+$('#drawerNotices').onclick=()=>{show('list');setTimeout(()=>{const el=$('#homeNotices');if(el&&el.innerHTML)el.scrollIntoView({behavior:'smooth'});},60);};
 
 /* 店舗管理用メニューのドロワー（店舗管理見出し右の3本線ボタンから右側にスライド表示。お客様用とは別物で干渉しない） */
 function openAdminDrawer(){
@@ -643,8 +660,17 @@ async function loadPublic(){
   $('#shopInfo').innerHTML=`所在地：${pub.shop.address||'未設定'}<br>営業時間：${pub.shop.hours||'未設定'}<br>古物商許可番号：${pub.shop.permitNumber||'未設定'}<br>宅配送付先：${pub.shop.shippingAddress||'未設定'}`;
   const cs=$('#catSel'); cs.innerHTML='<option value="">すべてのカテゴリ</option>'+pub.categories.map(c=>`<option>${c}</option>`).join('');
   const ab=$('#aBadge'); ab.innerHTML='<option value="">なし</option>'+pub.badges.map(b=>`<option>${b}</option>`).join('');
+  renderNotices();
   renderCards();
 }
+/* お知らせ（買取リストのトップに表示。タイトルをタップすると本文が開く。本文の改行はそのまま反映する） */
+function renderNotices(){
+  const wrap=$('#homeNotices'); if(!wrap)return;
+  const ns=(pub&&pub.notices)||[];
+  if(!ns.length){wrap.innerHTML='';return;}
+  wrap.innerHTML='<h3>お知らせ</h3>'+ns.map(n=>`<div class="card"><div style="cursor:pointer" onclick="toggleNotice('${n.id}')"><span class="mut">${fmtDate(n.createdAt)}</span> <b>${esc(n.title)}</b></div><div id="notice-body-${n.id}" class="hidden" style="white-space:pre-wrap;margin-top:6px">${esc(n.body)}</div></div>`).join('');
+}
+window.toggleNotice=id=>{const el=document.getElementById('notice-body-'+id);if(el)el.classList.toggle('hidden');};
 function priceOf(c){return method==='store'?c.storePrice:c.mailPrice;}
 /* 買取の種類（価格区分）。サーバー側の KINDS と対応する。
    素体は storePrice/mailPrice、それ以外の種類は専用フィールドを持ち、未設定（null）は受付なし */
@@ -1074,6 +1100,7 @@ async function loadAdmin(){
   renderAdminMembers();
   loadAdminInquiries();
   loadIdVerifications();
+  loadAdminNotices();
   $('#aRanks').innerHTML=adminData.rankTiers.map((t,i)=>`<div class="row"><input value="${t.name}" id="rk-n-${i}" style="width:110px"><span>件数</span><input type="number" value="${t.minCount}" id="rk-c-${i}" style="width:80px"><span>累計¥</span><input type="number" value="${t.minAmount}" id="rk-a-${i}" style="width:110px"><span>+％</span><input type="number" value="${t.bonusPercent}" id="rk-b-${i}" style="width:70px"><input value="${t.perks||''}" id="rk-p-${i}" placeholder="特典" style="flex:1"></div>`).join('');
   const s=adminData.settings; $('#sName').value=s.shopName;$('#sAddr').value=s.address;$('#sHours').value=s.hours;$('#sPermit').value=s.permitNumber;$('#sShip').value=s.shippingAddress;
 }
@@ -1214,6 +1241,42 @@ function renderAdminMembers(){
     ms.map(m=>`<tr><td>${m.name}${m.withdrawn?' <span class="badge stop">退会済み</span>':''}</td><td>${m.withdrawn?'':m.email}</td><td>${m.withdrawn?'':m.phone}</td><td>${m.withdrawn?'':(m.address||'')}</td><td>${m.withdrawn?'':(m.bank||'')}</td><td>${m.withdrawn?'':(m.rank?m.rank.tier.name:'')}</td><td>${m.withdrawn?'':idvBadge(m.idVerifyStatus)}</td><td>${m.appCount} 件</td><td>${yen(m.totalAmount)}</td><td>${m.createdAt?fmtDate(m.createdAt):''}</td></tr>`).join('')+'</table>'
     : '<p class="mut">会員はまだいません。</p>';
 }
+/* お知らせの管理：作成・編集・削除と公開/非公開の切替。お客様画面には公開分のみ新しい順で表示される */
+let adminNotices=[];
+async function loadAdminNotices(){
+  if(!adminToken)return;
+  try{
+    const r=await api('/api/admin/notices',{headers:aHead()});
+    adminNotices=r.notices||[];
+    $('#aNotices').innerHTML=adminNotices.length? adminNotices.map(n=>`<div class="card"><b>${esc(n.title)}</b> ｜ ${n.published?'<span class="badge">公開中</span>':'<span class="badge stop">非公開</span>'}<br><span class="mut">${fmtDate(n.createdAt)}${n.updatedAt&&n.updatedAt!==n.createdAt?` ｜ 更新：${fmtDate(n.updatedAt)}`:''}</span><div style="white-space:pre-wrap;margin-top:6px">${esc(n.body)}</div><div class="row" style="margin-top:8px"><button class="btn" onclick="editNotice('${n.id}')">編集</button><button class="btn" onclick="toggleNoticePub('${n.id}')">${n.published?'非公開にする':'公開する'}</button><button class="btn danger" onclick="delNotice('${n.id}')">削除</button></div></div>`).join('') : '<p class="mut">お知らせはまだありません。</p>';
+  }catch{ /* 管理ログイン切れ時は loadAdmin 側の処理に任せる */ }
+}
+function resetNoticeForm(){
+  $('#nEditId').value=''; $('#nTitle').value=''; $('#nBody').value=''; $('#nPublished').checked=true;
+  $('#nSave').textContent='お知らせを追加'; $('#nCancel').classList.add('hidden');
+}
+window.editNotice=id=>{
+  const n=adminNotices.find(x=>x.id===id); if(!n)return;
+  $('#nEditId').value=n.id; $('#nTitle').value=n.title; $('#nBody').value=n.body; $('#nPublished').checked=!!n.published;
+  $('#nSave').textContent='変更を保存'; $('#nCancel').classList.remove('hidden');
+  window.scrollTo(0,0);
+};
+window.toggleNoticePub=async id=>{
+  const n=adminNotices.find(x=>x.id===id); if(!n)return;
+  try{
+    await api(`/api/admin/notices/${id}`,{method:'PUT',headers:aHead(),body:JSON.stringify({published:!n.published})});
+    msg(n.published?'非公開にしました':'公開しました',1); loadAdminNotices(); loadPublic();
+  }catch(e){msg(e.message);}
+};
+window.delNotice=async id=>{
+  if(!confirm('このお知らせを削除しますか？'))return;
+  try{
+    await api(`/api/admin/notices/${id}`,{method:'DELETE',headers:aHead()});
+    msg('お知らせを削除しました',1);
+    if($('#nEditId').value===id)resetNoticeForm();
+    loadAdminNotices(); loadPublic();
+  }catch(e){msg(e.message);}
+};
 /* 本人確認の管理：確認待ちの承認・却下と、確認済み書類の閲覧・A4印刷（コピー作成）。
    書類画像は公開URLでは配信されないため、管理トークン付きで取得して blob URL 化して表示・印刷する */
 let idvData=null, idImgUrl='';
@@ -1633,6 +1696,16 @@ $('#aBulkFile').onchange=async()=>{
 };
 $('#aSaveRanks').onclick=async()=>{const tiers=adminData.rankTiers.map((t,i)=>({id:t.id,name:$('#rk-n-'+i).value,minCount:$('#rk-c-'+i).value,minAmount:$('#rk-a-'+i).value,bonusPercent:$('#rk-b-'+i).value,perks:$('#rk-p-'+i).value}));try{await api('/api/admin/rank-tiers',{method:'PUT',headers:aHead(),body:JSON.stringify({tiers})});msg('保存しました',1);loadAdmin();loadPublic();}catch(e){msg(e.message);}};
 $('#aSaveSettings').onclick=async()=>{try{await api('/api/admin/settings',{method:'PUT',headers:aHead(),body:JSON.stringify({shopName:$('#sName').value,address:$('#sAddr').value,hours:$('#sHours').value,permitNumber:$('#sPermit').value,shippingAddress:$('#sShip').value})});msg('保存しました',1);loadPublic();}catch(e){msg(e.message);}};
+$('#nSave').onclick=async()=>{
+  const id=$('#nEditId').value;
+  const payload={title:$('#nTitle').value,body:$('#nBody').value,published:$('#nPublished').checked};
+  try{
+    if(id){await api(`/api/admin/notices/${id}`,{method:'PUT',headers:aHead(),body:JSON.stringify(payload)});msg('お知らせを更新しました',1);}
+    else{await api('/api/admin/notices',{method:'POST',headers:aHead(),body:JSON.stringify(payload)});msg('お知らせを追加しました',1);}
+    resetNoticeForm(); loadAdminNotices(); loadPublic();
+  }catch(e){msg(e.message);}
+};
+$('#nCancel').onclick=()=>resetNoticeForm();
 $('#aChangePw').onclick=async()=>{try{await api('/api/admin/change-password',{method:'POST',headers:aHead(),body:JSON.stringify({currentPassword:$('#pwCur').value,newPassword:$('#pwNew').value})});$('#pwCur').value='';$('#pwNew').value='';msg('パスワードを変更しました',1);}catch(e){msg(e.message);}};
 $('#aTransferReset').onclick=async()=>{
   const wipe=document.querySelector('input[name="wipeData"]:checked').value==='wipe';
