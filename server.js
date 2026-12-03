@@ -11,6 +11,11 @@ const PORT = process.env.PORT || 3000;
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+/* 本人確認書類の画像は公開URL（/uploads/）では配信せず、専用ディレクトリに保管して
+   管理者認証付きエンドポイント経由でのみ返す（個人番号等の機微情報を含むため） */
+const ID_DOC_DIR = path.join(DATA_DIR, 'id-docs');
+fs.mkdirSync(ID_DOC_DIR, { recursive: true });
+const ID_DOC_TYPES = ['運転免許証', 'マイナンバーカード', 'パスポート', 'その他'];
 const DB_FILE = path.join(DATA_DIR, 'db.json');
 const PUBLIC_DIR = path.join(__dirname, 'public');
 
@@ -108,6 +113,16 @@ function loadDB() {
       // 住所・振込先は後から追加したプロフィール項目。旧データには無いので空文字で補完する
       if (typeof m.address !== 'string') m.address = '';
       if (typeof m.bank !== 'string') m.bank = '';
+      // 項目別の口座情報と本人確認ステータスは後から追加した項目。旧データには無いのでデフォルトで補完する
+      if (!m.bankDetail || typeof m.bankDetail !== 'object') { m.bankDetail = defaultBankDetail(); migrated = true; }
+      else for (const k of ['name', 'branch', 'type', 'number', 'holder']) if (typeof m.bankDetail[k] !== 'string') m.bankDetail[k] = '';
+      if (!m.idVerify || typeof m.idVerify !== 'object') { m.idVerify = defaultIdVerify(); migrated = true; }
+      else {
+        const dv = defaultIdVerify();
+        for (const k of Object.keys(dv)) if (typeof m.idVerify[k] !== 'string') m.idVerify[k] = dv[k];
+        if (!['none', 'pending', 'verified', 'rejected'].includes(m.idVerify.status)) m.idVerify.status = 'none';
+      }
+      if (typeof m.idImage !== 'string') m.idImage = '';
     }
     // お問い合わせ（チケット）は後から追加したコレクション。旧データには無いので補完する
     if (!Array.isArray(db.inquiries)) { db.inquiries = []; migrated = true; }
@@ -247,9 +262,32 @@ function rankFor(memberId) {
   return { tier: cur, nextTier: next, ...st };
 }
 
-/* 会員情報の公開用表現（パスワードハッシュは含めない） */
+/* 項目別の口座情報（マイページで項目ごとに登録する） */
+function defaultBankDetail() { return { name: '', branch: '', type: '', number: '', holder: '' }; }
+/* 本人確認ステータス（none=未提出 / pending=確認待ち / verified=確認済み / rejected=却下） */
+function defaultIdVerify() { return { status: 'none', docType: '', submittedAt: '', verifiedAt: '', method: '', rejectNote: '' }; }
+/* 項目別口座情報から従来の bank 文字列（空白区切り）を合成する。
+   申込フォームの自動入力や管理画面の表示など、bank を使う既存箇所を無改造で動かすため */
+function composeBank(bd) {
+  const d = bd || defaultBankDetail();
+  return [d.name, d.branch, d.type, d.number, d.holder].map((v) => String(v || '').trim()).filter(Boolean).join(' ');
+}
+/* 本人確認書類の画像ファイルを削除する（却下・退会・差し替え時） */
+function deleteIdImage(m) {
+  if (!m || !m.idImage) return;
+  try { fs.unlinkSync(path.join(ID_DOC_DIR, path.basename(m.idImage))); } catch {}
+  m.idImage = '';
+}
+
+/* 会員情報の公開用表現（パスワードハッシュは含めない）。
+   idVerify はステータス等の最小限だけを含め、書類画像のファイル名（idImage）は絶対に含めない */
 function memberPublic(m) {
-  return { id: m.id, name: m.name, email: m.email, phone: m.phone, address: m.address || '', bank: m.bank || '' };
+  const iv = m.idVerify || defaultIdVerify();
+  return {
+    id: m.id, name: m.name, email: m.email, phone: m.phone, address: m.address || '', bank: m.bank || '',
+    bankDetail: { ...(m.bankDetail || defaultBankDetail()) },
+    idVerify: { status: iv.status || 'none', docType: iv.docType || '', submittedAt: iv.submittedAt || '', verifiedAt: iv.verifiedAt || '', rejectNote: iv.rejectNote || '' },
+  };
 }
 function needMember(req, res) {
   const s = getSession(req, 'member');
@@ -423,7 +461,7 @@ route('POST', '/api/member/register', async (req, res) => {
   if (b.agreed !== true) return send(res, 400, { ok: false, error: '利用規約とプライバシーポリシーへの同意が必要です' });
   if (db.members.some((m) => m.email === b.email)) return send(res, 400, { ok: false, error: 'そのメールアドレスは登録済みです' });
   // 住所・振込先は任意（登録後でもマイページから登録・変更できる）
-  const m = { id: uid(), name: b.name, email: b.email, phone: b.phone, address: typeof b.address === 'string' ? b.address.trim() : '', bank: typeof b.bank === 'string' ? b.bank.trim() : '', passHash: hashPassword(b.password), createdAt: new Date().toISOString(), agreedAt: new Date().toISOString() };
+  const m = { id: uid(), name: b.name, email: b.email, phone: b.phone, address: typeof b.address === 'string' ? b.address.trim() : '', bank: typeof b.bank === 'string' ? b.bank.trim() : '', bankDetail: defaultBankDetail(), idVerify: defaultIdVerify(), idImage: '', passHash: hashPassword(b.password), createdAt: new Date().toISOString(), agreedAt: new Date().toISOString() };
   db.members.push(m); saveDB();
   send(res, 200, { ok: true, token: createSession('member', m.id), member: memberPublic(m) });
 });
@@ -443,7 +481,37 @@ route('PUT', '/api/member/profile', async (req, res) => {
     m.phone = v;
   }
   if (b.address !== undefined) m.address = String(b.address).trim();
-  if (b.bank !== undefined) m.bank = String(b.bank).trim();
+  // 項目別の口座情報が送られたらそちらを正とし、従来の bank 文字列も合成して同期する
+  if (b.bankDetail !== undefined) {
+    const bd = (b.bankDetail && typeof b.bankDetail === 'object') ? b.bankDetail : {};
+    const clean = (v) => String(v == null ? '' : v).trim().slice(0, 100);
+    m.bankDetail = { name: clean(bd.name), branch: clean(bd.branch), type: clean(bd.type), number: clean(bd.number), holder: clean(bd.holder) };
+    m.bank = composeBank(m.bankDetail);
+  } else if (b.bank !== undefined) {
+    m.bank = String(b.bank).trim();
+  }
+  saveDB();
+  send(res, 200, { ok: true, member: memberPublic(m) });
+});
+/* 本人確認書類の提出：会員本人が書類画像をアップロードする。
+   画像は公開URLではなく専用ディレクトリ（id-docs）に推測不可能なファイル名で保存し、
+   管理者だけが認証付きエンドポイントから閲覧できる。提出すると店舗の確認待ち（pending）になる。
+   マイナンバーカードの裏面（個人番号）は扱わない前提で、UI側で表面のみと明記している */
+route('POST', '/api/member/id-verify', async (req, res) => {
+  const m = needMember(req, res);
+  if (!m) return;
+  const b = await readBody(req);
+  if (!ID_DOC_TYPES.includes(b.docType)) return send(res, 400, { ok: false, error: '書類の種類を選んでください' });
+  const mm = /^data:image\/(jpeg|png);base64,(.+)$/.exec(b.data || '');
+  if (!mm) return send(res, 400, { ok: false, error: 'JPEG/PNG画像が必要です' });
+  const ext = mm[1] === 'jpeg' ? 'jpg' : 'png';
+  const fname = `id-${m.id}-${crypto.randomBytes(16).toString('hex')}.${ext}`;
+  // 旧画像がある場合は削除して差し替える（確認待ちの再提出・確認済みからの再提出のどちらでも）
+  deleteIdImage(m);
+  fs.writeFileSync(path.join(ID_DOC_DIR, fname), Buffer.from(mm[2], 'base64'));
+  m.idImage = fname;
+  // 再提出の場合は確認済み状態をリセットし、店舗の再確認待ちに戻す
+  m.idVerify = { status: 'pending', docType: b.docType, submittedAt: new Date().toISOString(), verifiedAt: '', method: '', rejectNote: '' };
   saveDB();
   send(res, 200, { ok: true, member: memberPublic(m) });
 });
@@ -477,6 +545,10 @@ route('POST', '/api/member/withdraw', async (req, res) => {
   m.name = WITHDRAWN_NAME;
   m.email = `withdrawn-${m.id}@withdrawn.invalid`; // 元のメールを消すことで、同じメールで再登録できる
   m.phone = ''; m.address = ''; m.bank = '';
+  m.bankDetail = defaultBankDetail();
+  // 本人確認書類の画像は退会時に必ず削除し、確認ステータスも初期化する
+  deleteIdImage(m);
+  m.idVerify = defaultIdVerify();
   m.passHash = null;
   m.withdrawn = true;
   m.withdrawnAt = new Date().toISOString();
@@ -532,7 +604,13 @@ route('POST', '/api/applications', async (req, res) => {
   // 自動入力されるようプロフィール側も自動更新する
   let profileChanged = false;
   if (app.customer.address && app.customer.address !== (m.address || '')) { m.address = app.customer.address; profileChanged = true; }
-  if (app.customer.bank && app.customer.bank !== (m.bank || '')) { m.bank = app.customer.bank; profileChanged = true; }
+  if (app.customer.bank && app.customer.bank !== (m.bank || '')) {
+    m.bank = app.customer.bank;
+    // 申込フォーム（自由記述）の振込先が項目別登録の合成結果と違う場合は、項目別登録をリセットして
+    // bankDetail と bank が食い違わないようにする（次回マイページで項目別に登録し直せる）
+    if (composeBank(m.bankDetail) !== app.customer.bank) m.bankDetail = defaultBankDetail();
+    profileChanged = true;
+  }
   if (profileChanged) saveDB();
   send(res, 200, { ok: true, number: app.number, application: app });
 });
@@ -734,6 +812,8 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
     db.settings.appSeq = 0; db.settings.inquirySeq = 0;
     db.sessions = [];
     for (const f of fs.readdirSync(UPLOAD_DIR)) { try { fs.unlinkSync(path.join(UPLOAD_DIR, f)); } catch {} }
+    // 本人確認書類の画像も個人情報のため、全消去時は一緒に削除する
+    try { for (const f of fs.readdirSync(ID_DOC_DIR)) { try { fs.unlinkSync(path.join(ID_DOC_DIR, f)); } catch {} } } catch {}
   } else {
     db.sessions = db.sessions.filter((s) => s.kind !== 'admin' && s.kind !== 'admin-pending');
   }
@@ -792,12 +872,18 @@ route('GET', '/api/admin/overview', async (req, res) => {
     applications: [...db.applications].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       .map((a) => {
         const mem = a.memberId ? db.members.find((x) => x.id === a.memberId) : null;
-        return { ...a, payableAmount: payableAmount(a), memberRank: mem && !mem.withdrawn ? rankFor(a.memberId).tier.name : null };
+        return {
+          ...a, payableAmount: payableAmount(a),
+          memberRank: mem && !mem.withdrawn ? rankFor(a.memberId).tier.name : null,
+          // 申込時点の照合用：申込した会員の本人確認ステータス（退会済み・ゲストは null）
+          memberIdVerifyStatus: mem && !mem.withdrawn ? ((mem.idVerify && mem.idVerify.status) || 'none') : null,
+        };
       }),
     members: db.members.map((m) => {
       const st = memberStats(m.id);
       return {
         id: m.id, name: m.name, email: m.email, phone: m.phone, address: m.address || '', bank: m.bank || '', createdAt: m.createdAt || '',
+        idVerifyStatus: (m.idVerify && m.idVerify.status) || 'none',
         withdrawn: !!m.withdrawn, withdrawnAt: m.withdrawnAt || '',
         rank: rankFor(m.id),
         appCount: db.applications.filter((a) => a.memberId === m.id).length,
@@ -807,6 +893,58 @@ route('GET', '/api/admin/overview', async (req, res) => {
     settings: { shopName: db.settings.shopName, address: db.settings.address, hours: db.settings.hours, permitNumber: db.settings.permitNumber, shippingAddress: db.settings.shippingAddress },
     rankTiers: db.rankTiers, badges: BADGES, statuses: STATUSES,
   });
+});
+/* 本人確認の管理：確認待ち／確認済みの一覧（画像自体は含めない。画像は専用エンドポイントで返す） */
+route('GET', '/api/admin/id-verifications', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const view = (m) => ({
+    id: m.id, name: m.name, phone: m.phone, email: m.email,
+    docType: (m.idVerify && m.idVerify.docType) || '', submittedAt: (m.idVerify && m.idVerify.submittedAt) || '',
+    verifiedAt: (m.idVerify && m.idVerify.verifiedAt) || '', method: (m.idVerify && m.idVerify.method) || '',
+    hasImage: !!m.idImage,
+  });
+  send(res, 200, {
+    ok: true,
+    pending: db.members.filter((m) => !m.withdrawn && m.idVerify && m.idVerify.status === 'pending').map(view),
+    verified: db.members.filter((m) => !m.withdrawn && m.idVerify && m.idVerify.status === 'verified').map(view),
+  });
+});
+/* 本人確認書類の画像：管理者認証でのみ返す（公開URLでは配信しない）。印刷（A4コピー）にもこの経路を使う */
+route('GET', '/api/admin/id-verifications/:memberId/image', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const m = db.members.find((x) => x.id === p.memberId);
+  if (!m || !m.idImage) return send(res, 404, { ok: false, error: '本人確認書類の画像がありません' });
+  const f = path.join(ID_DOC_DIR, path.basename(m.idImage));
+  if (!fs.existsSync(f)) return send(res, 404, { ok: false, error: '本人確認書類の画像がありません' });
+  res.writeHead(200, { 'Content-Type': path.extname(f).toLowerCase() === '.png' ? 'image/png' : 'image/jpeg', 'Cache-Control': 'no-store' });
+  fs.createReadStream(f).pipe(res);
+});
+/* 本人確認の承認：確認記録（確認日時・確認方法）を保存する。書類画像は店舗の取引記録として保持し、削除しない */
+route('POST', '/api/admin/id-verifications/:memberId/approve', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const m = db.members.find((x) => x.id === p.memberId);
+  if (!m || !m.idVerify || m.idVerify.status !== 'pending') return send(res, 404, { ok: false, error: '確認待ちの本人確認が見つかりません' });
+  const b = await readBody(req);
+  m.idVerify.status = 'verified';
+  m.idVerify.verifiedAt = new Date().toISOString();
+  m.idVerify.method = String(b.method || '').trim().slice(0, 100) || '書類画像の確認';
+  m.idVerify.rejectNote = '';
+  saveDB();
+  send(res, 200, { ok: true, member: memberPublic(m) });
+});
+/* 本人確認の却下：理由を記録し、書類画像は保持せず削除する（お客様は再提出できる） */
+route('POST', '/api/admin/id-verifications/:memberId/reject', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const m = db.members.find((x) => x.id === p.memberId);
+  if (!m || !m.idVerify || m.idVerify.status !== 'pending') return send(res, 404, { ok: false, error: '確認待ちの本人確認が見つかりません' });
+  const b = await readBody(req);
+  m.idVerify.status = 'rejected';
+  m.idVerify.rejectNote = String(b.note || '').trim().slice(0, 500);
+  m.idVerify.verifiedAt = '';
+  m.idVerify.method = '';
+  deleteIdImage(m);
+  saveDB();
+  send(res, 200, { ok: true, member: memberPublic(m) });
 });
 route('POST', '/api/admin/cards', async (req, res) => {
   if (!needAdmin(req, res)) return;
