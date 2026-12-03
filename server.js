@@ -60,7 +60,7 @@ function defaultDB() {
       adminEmail: '', mailAuthEnabled: false,
     },
     rankTiers: JSON.parse(JSON.stringify(DEFAULT_RANK_TIERS)),
-    cards: [], applications: [], members: [], sessions: [], mailCodes: [], inquiries: [],
+    cards: [], applications: [], members: [], sessions: [], mailCodes: [], inquiries: [], notices: [],
   };
 }
 let db;
@@ -123,6 +123,15 @@ function loadDB() {
         if (!['none', 'pending', 'verified', 'rejected'].includes(m.idVerify.status)) m.idVerify.status = 'none';
       }
       if (typeof m.idImage !== 'string') m.idImage = '';
+    }
+    // お知らせは後から追加したコレクション。旧データには無いので補完する
+    if (!Array.isArray(db.notices)) { db.notices = []; migrated = true; }
+    for (const n of db.notices) {
+      if (typeof n.title !== 'string') n.title = '';
+      if (typeof n.body !== 'string') n.body = '';
+      if (typeof n.published !== 'boolean') n.published = !!n.published;
+      if (typeof n.createdAt !== 'string') n.createdAt = '';
+      if (typeof n.updatedAt !== 'string') n.updatedAt = n.createdAt;
     }
     // お問い合わせ（チケット）は後から追加したコレクション。旧データには無いので補完する
     if (!Array.isArray(db.inquiries)) { db.inquiries = []; migrated = true; }
@@ -272,6 +281,11 @@ function composeBank(bd) {
   const d = bd || defaultBankDetail();
   return [d.name, d.branch, d.type, d.number, d.holder].map((v) => String(v || '').trim()).filter(Boolean).join(' ');
 }
+/* お知らせ（店舗からの告知）。お客様には公開分のみ・新しい順で返す */
+function sortNotices(list) { return [...list].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))); }
+function publicNotice(n) { return { id: n.id, title: n.title, body: n.body, createdAt: n.createdAt, updatedAt: n.updatedAt }; }
+function adminNotice(n) { return { id: n.id, title: n.title, body: n.body, published: !!n.published, createdAt: n.createdAt, updatedAt: n.updatedAt }; }
+
 /* 本人確認書類の画像ファイルを削除する（却下・退会・差し替え時） */
 function deleteIdImage(m) {
   if (!m || !m.idImage) return;
@@ -450,6 +464,7 @@ route('GET', '/api/public', async (req, res) => {
     ok: true,
     shop: { name: s.shopName, address: s.address, hours: s.hours, permitNumber: s.permitNumber, shippingAddress: s.shippingAddress },
     cards: db.cards.filter((c) => c.active).map(publicCard),
+    notices: sortNotices(db.notices.filter((n) => n.published)).map(publicNotice),
     categories: [...new Set(db.cards.map((c) => c.category).filter(Boolean))],
     rankTiers: db.rankTiers, badges: BADGES,
   });
@@ -807,7 +822,7 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   for (const m of db.members) { m.mailAuthEnabled = false; }
   db.sessions = db.sessions.filter((s) => s.kind !== 'member-pending');
   if (wipe) {
-    db.cards = []; db.applications = []; db.members = []; db.inquiries = [];
+    db.cards = []; db.applications = []; db.members = []; db.inquiries = []; db.notices = [];
     db.rankTiers = JSON.parse(JSON.stringify(DEFAULT_RANK_TIERS));
     db.settings.appSeq = 0; db.settings.inquirySeq = 0;
     db.sessions = [];
@@ -945,6 +960,46 @@ route('POST', '/api/admin/id-verifications/:memberId/reject', async (req, res, p
   deleteIdImage(m);
   saveDB();
   send(res, 200, { ok: true, member: memberPublic(m) });
+});
+/* お知らせ管理：店舗がお客様画面トップに表示する告知を作成・編集・削除する。
+   タイトル・本文はプレーンテキストとして保存し、表示側で必ずエスケープする（XSS対策） */
+route('GET', '/api/admin/notices', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  send(res, 200, { ok: true, notices: sortNotices(db.notices).map(adminNotice) });
+});
+route('POST', '/api/admin/notices', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const b = await readBody(req);
+  const title = String(b.title || '').trim().slice(0, 200);
+  const body = String(b.body || '').trim().slice(0, 5000);
+  if (!title) return send(res, 400, { ok: false, error: 'タイトルを入力してください' });
+  const now = new Date().toISOString();
+  const n = { id: uid(), title, body, published: b.published !== false, createdAt: now, updatedAt: now };
+  db.notices.push(n); saveDB();
+  send(res, 200, { ok: true, notice: adminNotice(n) });
+});
+route('PUT', '/api/admin/notices/:id', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const n = db.notices.find((x) => x.id === p.id);
+  if (!n) return send(res, 404, { ok: false, error: 'お知らせが見つかりません' });
+  const b = await readBody(req);
+  if (b.title !== undefined) {
+    const t = String(b.title).trim().slice(0, 200);
+    if (!t) return send(res, 400, { ok: false, error: 'タイトルを入力してください' });
+    n.title = t;
+  }
+  if (b.body !== undefined) n.body = String(b.body).trim().slice(0, 5000);
+  if (b.published !== undefined) n.published = !!b.published;
+  n.updatedAt = new Date().toISOString();
+  saveDB();
+  send(res, 200, { ok: true, notice: adminNotice(n) });
+});
+route('DELETE', '/api/admin/notices/:id', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const i = db.notices.findIndex((x) => x.id === p.id);
+  if (i < 0) return send(res, 404, { ok: false, error: 'お知らせが見つかりません' });
+  db.notices.splice(i, 1); saveDB();
+  send(res, 200, { ok: true });
 });
 route('POST', '/api/admin/cards', async (req, res) => {
   if (!needAdmin(req, res)) return;
