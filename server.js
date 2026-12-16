@@ -152,6 +152,9 @@ function loadDB() {
       // 「未設定＝その種類は受付なし(null)」で補完する。既存の storePrice/mailPrice は素体価格、
       // 既存の psaStorePrice/psaMailPrice はPSA10価格としてそのまま引き継ぐ
       for (const f of KIND_PRICE_FIELDS) if (c[f] === undefined) { c[f] = null; migrated = true; }
+      // カードごとの消費税区分（''=全体設定に従う／'incl'=税込み／'excl'=税別）は後から追加した項目。
+      // 旧データ・不正値は ''（全体設定に従う＝従来どおり店舗全体の設定で扱う）で補完する
+      if (!['', 'incl', 'excl'].includes(c.taxMode)) { c.taxMode = ''; migrated = true; }
     }
     if (!Array.isArray(db.applications)) db.applications = [];
     for (const a of db.applications) {
@@ -161,9 +164,25 @@ function loadDB() {
       if (a.paidAt === undefined) a.paidAt = null;
       if (a.paymentAmountMemo === undefined) a.paymentAmountMemo = null;
       if (a.paidAmount === undefined) a.paidAmount = null;
-      // 消費税の記録は後から追加した項目。旧申込は税込み・税額0として扱い、金額は変えない
-      if (a.taxMode === undefined) a.taxMode = 'incl';
+      // 消費税の記録は後から追加した項目。旧申込は税込み・税額0として扱い、金額は変えない。
+      // カードごとの税区分導入後の申込は taxMode='mixed'（税別と税込が混在）もあり得る。
+      // 明細（items）に税区分スナップショットが無い旧申込は、申込全体の taxMode で従来どおり計算する
+      if (!['incl', 'excl', 'mixed'].includes(a.taxMode)) a.taxMode = 'incl';
       if (a.taxAmount === undefined) a.taxAmount = 0;
+      if (typeof a.taxableBase !== 'number') {
+        // 課税対象額（税別カード分の査定合計・返送分を除く）のスナップショットを補完する。
+        // 明細スナップショットが無い旧申込は全体の taxMode（excl なら全額課税）で求める
+        const items = Array.isArray(a.items) ? a.items : [];
+        const rows = Array.isArray(a.assessmentItems) ? a.assessmentItems : [];
+        a.taxableBase = rows.length
+          ? rows.reduce((sum, x) => {
+              if (x.returnStatus) return sum;
+              const it = items[x.itemIndex];
+              const mode = (it && (it.taxMode === 'incl' || it.taxMode === 'excl')) ? it.taxMode : a.taxMode;
+              return sum + (mode === 'excl' ? (Number(x.price) || 0) : 0);
+            }, 0)
+          : (a.taxMode === 'excl' ? (Number(a.totalAmount) || 0) : 0);
+      }
       if (!Array.isArray(a.assessmentItems)) a.assessmentItems = [];
       // 明細ごとの返送ステータス（null=買取対象 / 返送待ち / 返送済み）を補完する。
       // 旧データで辞退・返送済みの申込は、全明細が返送対象だったものとして扱う
@@ -249,25 +268,44 @@ function appliedCount(cardId) {
   }
   return n;
 }
-/* お支払い額の課税対象額：査定明細のうち返送対象でないものの査定額合計。
-   査定前（明細の査定額が無い）場合は査定合計を使う。税込み設定ではこれがそのままお支払い額になる */
+/* 査定合計（返送分を除く）：査定明細のうち返送対象でないものの査定額合計。
+   査定前（明細の査定額が無い）場合は査定合計を使う。税込みのみの申込ではこれがそのままお支払い額になる */
 function payableBaseAmount(app) {
   if (!app.assessmentItems || !app.assessmentItems.length) return app.totalAmount || 0;
   return app.assessmentItems.reduce((s, x) => s + (x.returnStatus ? 0 : (x.price || 0)), 0);
 }
-/* お支払い額（振込金額）：税別申込では課税対象額に消費税10%（切り捨て）を加えた税込額。
-   申込時点の taxMode スナップショットで計算するため、後から設定を変えても過去の申込は変わらない */
-function payableAmount(app) {
-  const base = payableBaseAmount(app);
-  return base + taxAmountFor(base, app.taxMode);
+/* 査定明細1枚分の税区分：申込明細（items）のスナップショット（'incl'／'excl'）を正とする。
+   スナップショットが無い旧申込は、申込全体の taxMode（'incl'／'excl'）で従来どおり扱う */
+function itemTaxModeOf(app, x) {
+  const it = (app.items || [])[x.itemIndex];
+  if (it && (it.taxMode === 'incl' || it.taxMode === 'excl')) return it.taxMode;
+  return app.taxMode === 'excl' ? 'excl' : 'incl';
 }
-/* 申込レコードの税額表示を現在のお支払い対象に合わせて更新する（査定保存・返送切替・振込完了時） */
-function refreshAppTax(app) { app.taxAmount = taxAmountFor(payableBaseAmount(app), app.taxMode); }
+/* 課税対象額：返送対象でない査定明細のうち、税別（excl）カード分の査定額合計。
+   税込カード分には消費税を加えない（混在申込では税別分だけが課税対象になる） */
+function taxableBaseAmount(app) {
+  if (!app.assessmentItems || !app.assessmentItems.length) {
+    if (app.taxMode === 'excl') return app.totalAmount || 0;
+    if (app.taxMode === 'mixed') return typeof app.taxableBase === 'number' ? app.taxableBase : 0;
+    return 0;
+  }
+  return app.assessmentItems.reduce((s, x) => s + (!x.returnStatus && itemTaxModeOf(app, x) === 'excl' ? (x.price || 0) : 0), 0);
+}
+/* お支払い額（振込金額）：返送分を除く査定合計に、課税対象額（税別カード分）の消費税10%（切り捨て）を加えた税込額。
+   申込時点の税区分スナップショットで計算するため、後から設定を変えても過去の申込は変わらない */
+function payableAmount(app) {
+  return payableBaseAmount(app) + Math.floor(Math.max(0, taxableBaseAmount(app)) / 10);
+}
+/* 申込レコードの課税対象額・税額スナップショットを現在のお支払い対象に合わせて更新する（査定保存・返送切替・振込完了時） */
+function refreshAppTax(app) {
+  app.taxableBase = taxableBaseAmount(app);
+  app.taxAmount = Math.floor(Math.max(0, app.taxableBase) / 10);
+}
 function publicCard(c) {
   const applied = appliedCount(c.id);
   const limit = c.limitQuantity || 0;
   const remaining = limit > 0 ? Math.max(0, limit - applied) : null;
-  return { ...c, appliedCount: applied, remainingCount: remaining, soldOut: remaining === 0 };
+  return { ...c, taxMode: cardTaxModeOf(c.taxMode), appliedCount: applied, remainingCount: remaining, soldOut: remaining === 0 };
 }
 function memberStats(memberId) {
   let count = 0, amount = 0;
@@ -358,6 +396,11 @@ const yen = (n) => Number(n) || 0;
 const TAX_MODES = ['incl', 'excl'];
 const taxModeOf = (v) => (v === 'excl' ? 'excl' : 'incl');
 const taxAmountFor = (base, mode) => (taxModeOf(mode) === 'excl' ? Math.floor(Math.max(0, yen(base)) / 10) : 0);
+/* カードごとの消費税区分：''=全体設定（settings.taxMode）に従う（デフォルト）／'incl'=税込み／'excl'=税別。
+   カードに区分が設定されていれば全体設定より優先する（税込カードと税別カードの混在可） */
+const CARD_TAX_MODES = ['', 'incl', 'excl'];
+const cardTaxModeOf = (v) => (CARD_TAX_MODES.includes(v) ? v : '');
+const effectiveCardTaxMode = (card) => cardTaxModeOf(card && card.taxMode) || taxModeOf(db.settings.taxMode);
 /* 種類別価格の解釈：未指定・null・空欄は「その種類は受付なし(null)」。数値が来たらその金額にする */
 const optPriceOrNull = (v) => (v === undefined || v === null || v === '') ? null : yen(v);
 /* アップロード済み画像URLだけを許可（それ以外は空文字） */
@@ -446,10 +489,13 @@ function buildApplication(body, memberId) {
       cardId: card.id, name: card.name, category: card.category || '', qty: parseInt(it.qty, 10), kind,
       unitListPrice: yen(unitPrice), badge: card.badge || '', bonusPercent: yen(card.bonusPercent),
       image: card.image || '',
+      // 申込時点の実効税区分（カード設定があればそれ、無ければ全体設定）のスナップショット
+      taxMode: effectiveCardTaxMode(card),
     };
   });
   for (const f of body.freeItems || []) {
-    if (f && f.name) items.push({ cardId: null, name: String(f.name), category: 'リスト外', qty: Math.max(1, parseInt(f.qty, 10) || 1), unitListPrice: 0, badge: '', bonusPercent: 0 });
+    // リスト外（自由記入）はカード設定が無いため、従来どおり全体設定の税区分で扱う
+    if (f && f.name) items.push({ cardId: null, name: String(f.name), category: 'リスト外', qty: Math.max(1, parseInt(f.qty, 10) || 1), unitListPrice: 0, badge: '', bonusPercent: 0, taxMode: taxModeOf(db.settings.taxMode) });
   }
   if (!items.length) return { error: '申込カードがありません' };
   db.settings.appSeq += 1;
@@ -463,8 +509,11 @@ function buildApplication(body, memberId) {
     id: uid(), number, method, memberId: memberId || null,
     customer: { name: cust.name, phone: cust.phone, email: cust.email || '', address: cust.address || '', bank: cust.bank || '', note: cust.note || '' },
     items, assessmentItems, status: '受付済み', totalAmount: null, createdAt: new Date().toISOString(),
-    // 申込時点の価格表示（消費税）をスナップショットとして保存する。税額は査定確定後に更新される
-    taxMode: taxModeOf(db.settings.taxMode), taxAmount: 0,
+    // 申込時点の税区分をスナップショットとして保存する（明細ごとの taxMode が正）。
+    // 申込全体の taxMode は要約：全て税別='excl'／税別なし='incl'／混在='mixed'。
+    // 課税対象額（taxableBase）と税額は査定確定後・返送切替時に更新される
+    taxMode: items.every((i) => i.taxMode === 'excl') ? 'excl' : (items.some((i) => i.taxMode === 'excl') ? 'mixed' : 'incl'),
+    taxableBase: 0, taxAmount: 0,
     signature: null, acceptedAt: null,
     paymentPhotos: [], paidAt: null, paymentAmountMemo: null, paidAmount: null,
   };
@@ -1030,10 +1079,12 @@ route('POST', '/api/admin/cards', async (req, res) => {
   if (!needAdmin(req, res)) return;
   const b = await readBody(req);
   if (!b.name) return send(res, 400, { ok: false, error: 'カード名が必要です' });
+  // カードごとの消費税区分：未指定は ''（全体設定に従う）。指定された場合は許可リストのみ
+  if (b.taxMode !== undefined && !CARD_TAX_MODES.includes(b.taxMode)) return send(res, 400, { ok: false, error: '消費税区分が不正です' });
   const card = {
     id: uid(), name: b.name, category: b.category || '', storePrice: yen(b.storePrice), mailPrice: yen(b.mailPrice),
     bonusPercent: yen(b.bonusPercent), badge: BADGES.includes(b.badge) ? b.badge : '', limitQuantity: Math.max(0, parseInt(b.limitQuantity, 10) || 0),
-    active: b.active !== false, image: imageUrlOrEmpty(b.image),
+    active: b.active !== false, image: imageUrlOrEmpty(b.image), taxMode: cardTaxModeOf(b.taxMode),
   };
   // 種類別価格（PSA10／PSA9／PSA8以下／BOX／パック／未開封）：未指定・空欄は受付なし(null)
   for (const f of KIND_PRICE_FIELDS) card[f] = optPriceOrNull(b[f]);
@@ -1093,13 +1144,15 @@ route('POST', '/api/admin/cards/bulk', async (req, res) => {
     }
     const badge = String(item.badge || '').trim();
     if (badge && !BADGES.includes(badge)) { skipped.push({ row, reason: `バッジ「${badge}」が不正です` }); return; }
+    // 消費税区分（任意列）：未指定・空欄は ''（全体設定に従う＝従来のCSVのまま）。指定時は許可リストのみ
+    if (item.taxMode !== undefined && item.taxMode !== null && !CARD_TAX_MODES.includes(item.taxMode)) { skipped.push({ row, reason: '消費税区分が不正です' }); return; }
     const card = {
       id: uid(), name, category: String(item.category || '').trim(),
       storePrice: store.value || 0, mailPrice: mail.value || 0,
       ...kindPrices,
       bonusPercent: bonus.value || 0, badge,
       limitQuantity: limit.value ? Math.floor(limit.value) : 0,
-      active: item.active !== false, image: '',
+      active: item.active !== false, image: '', taxMode: cardTaxModeOf(item.taxMode),
     };
     db.cards.push(card);
     knownNames.add(name);
@@ -1122,6 +1175,8 @@ route('PUT', '/api/admin/cards/:id', async (req, res, p) => {
   const card = db.cards.find((c) => c.id === p.id);
   if (!card) return send(res, 404, { ok: false, error: 'カードが見つかりません' });
   const b = await readBody(req);
+  // カードごとの消費税区分：指定された場合は許可リストのみ（不正なら他の項目も変更せずに拒否する）
+  if (b.taxMode !== undefined && !CARD_TAX_MODES.includes(b.taxMode)) return send(res, 400, { ok: false, error: '消費税区分が不正です' });
   if (b.name !== undefined) card.name = b.name;
   if (b.category !== undefined) card.category = b.category;
   if (b.storePrice !== undefined) card.storePrice = yen(b.storePrice);
@@ -1132,6 +1187,7 @@ route('PUT', '/api/admin/cards/:id', async (req, res, p) => {
   if (b.badge !== undefined) card.badge = BADGES.includes(b.badge) ? b.badge : '';
   if (b.limitQuantity !== undefined) card.limitQuantity = Math.max(0, parseInt(b.limitQuantity, 10) || 0);
   if (b.active !== undefined) card.active = !!b.active;
+  if (b.taxMode !== undefined) card.taxMode = b.taxMode;
   if (b.image !== undefined) { const v = imageUrlOrEmpty(b.image); if (card.image && card.image !== v) deleteUploadFile(card.image); card.image = v; }
   // 画像URLが指定された場合は、その画像を取得して現在の画像と差し替える（ファイルアップロードより優先）
   if (b.imageUrl) {
