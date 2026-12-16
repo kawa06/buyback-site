@@ -160,6 +160,10 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--ink);box
 /* 店名ヘッダー行（リスト画面） */
 .shopHead{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 0 2px}
 .shopHead .shopName{font-size:20px;font-weight:800;color:var(--ink);cursor:pointer;line-height:1.3}
+/* 右上の更新ボタン（お客様画面。押すとページ再読み込みで最新の価格・在庫・プログラムに） */
+.refreshBtn{flex:none;width:44px;height:44px;display:flex;align-items:center;justify-content:center;background:#fff;border:1px solid var(--line);border-radius:4px;color:var(--ink);cursor:pointer;padding:0}
+.refreshBtn svg{width:22px;height:22px}
+.refreshBtn:active{background:var(--bg-sub)}
 .listHead h2{margin:14px 0 6px;font-size:17px}
 /* 上部固定の検索バー＋カテゴリチップ */
 .stickyBar{position:sticky;top:0;z-index:40;background:#fff;margin:0 -16px;padding:8px 16px 6px}
@@ -201,7 +205,7 @@ footer{padding-bottom:8px}
 </style>
 </head>
 <body>
-<!-- お客様用メニュー：上部の黒いバーは置かず、各お客様画面の見出し右の3本線ボタンから開く共通ドロワーに集約 -->
+<!-- お客様用メニュー：上部の黒いバーは置かず、ドロワーは下部ナビの「メニュー」から開く。見出し右は更新ボタン -->
 <div id="drawerOverlay" class="drawerOverlay"></div>
 <aside id="drawer" class="drawer" aria-hidden="true">
   <div class="drawerHead">
@@ -249,7 +253,7 @@ footer{padding-bottom:8px}
 
   <!-- 買取リスト -->
   <section id="view-list">
-    <div class="shopHead"><div class="shopName" id="topShopName" onclick="show('list')">カードショップ</div></div>
+    <div class="shopHead"><div class="shopName" id="topShopName" onclick="show('list')">カードショップ</div><button type="button" class="refreshBtn" onclick="location.reload()" aria-label="ページを更新" title="更新"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button></div>
     <div class="stickyBar">
       <div class="searchWrap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg><input id="q" placeholder="カード名で検索" aria-label="カード名で検索"></div>
       <div class="chipRow" id="catChips"></div>
@@ -271,7 +275,7 @@ footer{padding-bottom:8px}
 
   <!-- カート・申込 -->
   <section id="view-cart" class="hidden">
-    <div class="listHead"><h2>カート・買取申込</h2></div>
+    <div class="listHead"><h2>カート・買取申込</h2><button type="button" class="refreshBtn" onclick="location.reload()" aria-label="ページを更新" title="更新"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button></div>
     <p class="backHome"><a href="#" onclick="show('list');return false;">← 買取リストに戻る</a></p>
     <div id="cartAuthNotice" class="hidden">
       <div class="err">申込にはログインが必要です。会員登録／ログインをしてからお申し込みください。</div>
@@ -298,7 +302,7 @@ footer{padding-bottom:8px}
 
   <!-- 状況確認 -->
   <section id="view-lookup" class="hidden">
-    <div class="listHead"><h2>申込状況の確認</h2></div>
+    <div class="listHead"><h2>申込状況の確認</h2><button type="button" class="refreshBtn" onclick="location.reload()" aria-label="ページを更新" title="更新"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button></div>
     <p class="backHome"><a href="#" onclick="show('list');return false;">← 買取リストに戻る</a></p>
     <label>受付番号（例：KB-000001）</label><input id="lkNumber">
     <label>電話番号</label><input id="lkPhone">
@@ -308,7 +312,7 @@ footer{padding-bottom:8px}
 
   <!-- お問い合わせ（回答もサイト内で完結。メールは使わない） -->
   <section id="view-contact" class="hidden">
-    <div class="listHead"><h2>お問い合わせ</h2></div>
+    <div class="listHead"><h2>お問い合わせ</h2><button type="button" class="refreshBtn" onclick="location.reload()" aria-label="ページを更新" title="更新"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button></div>
     <p class="backHome"><a href="#" onclick="show('list');return false;">← 買取リストに戻る</a></p>
     <p class="mut">店舗へのご質問はこちらからお送りください。回答はメールではなく、このサイト内で行います。送信後に表示される<b>受付番号</b>と電話番号で、返信の確認と追加の返信ができます（会員の方はマイページからも確認できます）。</p>
     <div class="card">
@@ -332,7 +336,7 @@ footer{padding-bottom:8px}
 
   <!-- 会員 -->
   <section id="view-auth" class="hidden">
-    <div class="listHead"><h2>会員登録</h2></div>
+    <div class="listHead"><h2>会員登録</h2><button type="button" class="refreshBtn" onclick="location.reload()" aria-label="ページを更新" title="更新"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button></div>
     <p class="backHome"><a href="#" onclick="show('list');return false;">← 買取リストに戻る</a></p>
     <label>お名前</label><input id="rName">
     <label>メールアドレス</label><input id="rEmail">
@@ -348,7 +352,7 @@ footer{padding-bottom:8px}
     <button class="btn" id="loginBtn">ログイン</button>
   </section>
   <section id="view-mypage" class="hidden">
-    <div class="listHead"><h2>マイページ</h2></div>
+    <div class="listHead"><h2>マイページ</h2><button type="button" class="refreshBtn" onclick="location.reload()" aria-label="ページを更新" title="更新"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button></div>
     <p class="backHome"><a href="#" onclick="show('list');return false;">← 買取リストに戻る</a></p>
     <div id="myInfo"></div>
     <h3>登録情報の編集</h3>
@@ -374,7 +378,7 @@ footer{padding-bottom:8px}
 
   <!-- 利用規約 -->
   <section id="view-terms" class="hidden">
-    <div class="listHead"><h2>利用規約</h2></div>
+    <div class="listHead"><h2>利用規約</h2><button type="button" class="refreshBtn" onclick="location.reload()" aria-label="ページを更新" title="更新"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button></div>
     <p class="backHome"><a href="#" onclick="show('list');return false;">← 買取リストに戻る</a></p>
     <div class="card" style="text-align:left">
       <p>この利用規約（以下「本規約」といいます）は、<span class="lgName">未設定（設定後に表示されます）</span>（以下「当店」といいます）が運営するトレーディングカード買取申込サイト（以下「本サイト」といいます）において提供する買取申込サービス（以下「本サービス」といいます）の利用条件を定めるものです。本サービスをご利用になるお客様（以下「お客様」といいます）は、本規約に同意のうえ本サービスをご利用ください。</p>
@@ -433,7 +437,7 @@ footer{padding-bottom:8px}
 
   <!-- プライバシーポリシー -->
   <section id="view-privacy" class="hidden">
-    <div class="listHead"><h2>プライバシーポリシー</h2></div>
+    <div class="listHead"><h2>プライバシーポリシー</h2><button type="button" class="refreshBtn" onclick="location.reload()" aria-label="ページを更新" title="更新"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button></div>
     <p class="backHome"><a href="#" onclick="show('list');return false;">← 買取リストに戻る</a></p>
     <div class="card" style="text-align:left">
       <p><span class="lgName">未設定（設定後に表示されます）</span>（以下「当店」といいます）は、トレーディングカード買取申込サイト（以下「本サイト」といいます）の運営にあたり、お客様の個人情報を適切に取り扱うことが重要な責務であると考え、個人情報の保護に関する法律（個人情報保護法）その他の関係法令を遵守し、本プライバシーポリシー（以下「本ポリシー」といいます）に基づき個人情報を取り扱います。</p>
@@ -670,6 +674,10 @@ footer{padding-bottom:8px}
 <script>
 const $=s=>document.querySelector(s);
 let pub=null, method='store', cart={}, freeItems=[];
+/* カートは保存して、更新ボタン（再読み込み）でも消えないようにする */
+try{cart=JSON.parse(localStorage.getItem('buybackCart')||'{}')||{};}catch(e){cart={};}
+try{freeItems=JSON.parse(localStorage.getItem('buybackFreeItems')||'[]')||[];}catch(e){freeItems=[];}
+function saveCart(){try{localStorage.setItem('buybackCart',JSON.stringify(cart));localStorage.setItem('buybackFreeItems',JSON.stringify(freeItems));}catch(e){}}
 let memberToken=localStorage.getItem('memberToken')||'';
 let adminToken=localStorage.getItem('adminToken')||'';
 const yen=n=>'¥'+Number(n||0).toLocaleString('ja-JP');
@@ -694,7 +702,7 @@ const fmtDate=s=>s?new Date(s).toLocaleString('ja-JP'):'';
 document.querySelectorAll('#custNav button[data-view]').forEach(b=>b.onclick=()=>show(b.dataset.view));
 $('#shopTitle').onclick=()=>show('list');
 
-/* お客様用メニューのドロワー（全お客様画面の見出し右の3本線ボタンから右側にスライド表示。全画面共通） */
+/* お客様用メニューのドロワー（下部ナビの「メニュー」から右側にスライド表示。全画面共通） */
 function openDrawer(){
   // ログアウト項目はログイン中だけ出す
   $('#drawerLogout').classList.toggle('hidden',!memberToken);
@@ -838,7 +846,7 @@ document.querySelectorAll('#methodSeg button').forEach(b=>b.onclick=()=>{
   if(removed){updateCartCount(); msg('買取方法を変更したため、この方法で受け付けていない種類の明細をカートから外しました');}
   renderCards();renderCart();
 });
-function updateCartCount(){const n=Object.values(cart).reduce((a,b)=>a+b,0);$('#cartCount').textContent=n?`(${n})`:'';const bn=$('#bnCartCount');if(bn){bn.textContent=n;bn.classList.toggle('hidden',!n);}}
+function updateCartCount(){saveCart();const n=Object.values(cart).reduce((a,b)=>a+b,0);$('#cartCount').textContent=n?`(${n})`:'';const bn=$('#bnCartCount');if(bn){bn.textContent=n;bn.classList.toggle('hidden',!n);}}
 
 /* カートのキーは「カードID|種類」。同じカードでも種類ごとに別明細になる */
 function cartEntries(){return Object.entries(cart).map(([key,qty])=>{const [id,kind]=key.split('|');return {key,card:pub.cards.find(c=>c.id===id),kind:KIND_DEFS.some(k=>k.key===kind)?kind:'raw',qty};}).filter(e=>e.card);}
@@ -875,11 +883,12 @@ function renderCart(){
   $('#cartArea').innerHTML=es.length? '<table><tr><th>カード</th><th>単価（'+(method==='store'?'店頭':'郵送')+'）</th><th>枚数</th><th>小計目安</th><th></th></tr>'+
     es.map(e=>{const p=priceOfKind(e.card,e.kind)||0; total+=p*e.qty; return `<tr><td>${e.card.image?`<img class="thumb-s" src="${e.card.image}" alt=""> `:''}${e.card.name}${kindLabel({kind:e.kind,cardId:e.card.id})}${e.card.badge?` <span class="badge">${e.card.badge}</span>`:''}</td><td>${yen(p)}</td><td><input type="number" min="1" value="${e.qty}" style="width:70px" onchange="chQty('${e.key}',this.value)"></td><td>${yen(p*e.qty)}</td><td><button class="btn" onclick="delItem('${e.key}')">削除</button></td></tr>`;}).join('')+
     `</table><p><b>合計目安：${yen(total)}</b>（査定で変動します）</p>` : '<p class="mut">カートは空です。買取リストからカードを選んでください。</p>';
-  $('#freeList').innerHTML=freeItems.map((f,i)=>`<div class="row">${f.name} × ${f.qty} <button class="btn" onclick="freeItems.splice(${i},1);renderCart()">削除</button></div>`).join('');
+  $('#freeList').innerHTML=freeItems.map((f,i)=>`<div class="row">${f.name} × ${f.qty} <button class="btn" onclick="delFree(${i})">削除</button></div>`).join('');
 }
 window.chQty=(key,v)=>{cart[key]=Math.max(1,parseInt(v)||1);updateCartCount();renderCart();};
 window.delItem=key=>{delete cart[key];updateCartCount();renderCart();};
-$('#freeAdd').onclick=()=>{const n=$('#freeName').value.trim(); if(!n)return; freeItems.push({name:n,qty:Math.max(1,parseInt($('#freeQty').value)||1)}); $('#freeName').value=''; renderCart();};
+window.delFree=i=>{freeItems.splice(i,1);saveCart();renderCart();};
+$('#freeAdd').onclick=()=>{const n=$('#freeName').value.trim(); if(!n)return; freeItems.push({name:n,qty:Math.max(1,parseInt($('#freeQty').value)||1)}); saveCart(); $('#freeName').value=''; renderCart();};
 $('#submitApp').onclick=async()=>{
   try{
     const body={method,items:cartEntries().map(e=>({cardId:e.card.id,kind:e.kind,qty:e.qty})),freeItems,customer:{name:$('#cName').value,phone:$('#cPhone').value,email:$('#cEmail').value,address:$('#cAddress').value,bank:$('#cBank').value,note:$('#cNote').value}};
@@ -1840,6 +1849,7 @@ function showAdminSec(id){
 }
 document.querySelectorAll('#adminNav button[data-t]').forEach(b=>b.onclick=()=>{showAdminSec(b.dataset.t);closeAdminDrawer();window.scrollTo(0,0);});
 
+updateCartCount();
 loadPublic().then(()=>{ if(location.hash==='#shop-admin') show('admin'); else show('list'); });
 window.addEventListener('hashchange',()=>{ if(location.hash==='#shop-admin') show('admin'); });
 </script>
