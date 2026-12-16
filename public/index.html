@@ -399,7 +399,7 @@ footer{padding-bottom:8px}
       <p>4. 郵送買取の場合、お客様には契約成立後（または当店が案内する手順に従い）お品物を当店の宅配送付先へご発送いただき、当店での到着確認および内容確認をもって、代金のお支払い手続きに進みます。</p>
       <h3>第4条（査定と買取価格の確定）</h3>
       <p>1. 買取リストに表示される価格は参考価格（目安）であり、その金額での買取を保証するものではありません。買取上限枚数が設定されているカードは、受付状況により申込を締め切る場合があります。</p>
-      <p>2. 実際の買取価格は、カードの状態（傷・折れ・擦れ・汚れ・臭い等）、真贋、相場の変動等を踏まえた査定により確定し、当店が提示する査定額（1枚ごとの査定額の合計）をもって最終的な買取価格とします。</p>
+      <p>2. 実際の買取価格は、カードの状態（傷・折れ・擦れ・汚れ・臭い等）、真贋、相場の変動等を踏まえた査定により確定し、当店が提示する査定額（1枚ごとの査定額の合計<span class="lgTax"></span>）をもって最終的な買取価格とします。</p>
       <p>3. 査定の結果、買取できないカード（著しい傷みがあるもの、偽造品の疑いがあるもの等）が含まれる場合は、その旨をお知らせします。当該カードの取り扱いは第5条に従います。</p>
       <h3>第5条（承諾後のキャンセル・辞退と返送）</h3>
       <p>1. 第3条第3項により買取契約が成立した後は、原則としてお客様のご都合によるキャンセルはできません。</p>
@@ -498,7 +498,7 @@ footer{padding-bottom:8px}
       <div class="card">
         <label>カード名</label><input id="aName">
         <label>カテゴリ</label><input id="aCat" placeholder="例：ポケモン">
-        <div class="row"><div style="flex:1"><label>店頭買取価格（素体・円）</label><input id="aStore" type="number" min="0"></div><div style="flex:1"><label>郵送買取価格（素体・円）</label><input id="aMail" type="number" min="0"></div></div>
+        <div class="row"><div style="flex:1"><label>店頭買取価格（素体・円）<span class="taxNote"></span></label><input id="aStore" type="number" min="0"></div><div style="flex:1"><label>郵送買取価格（素体・円）</label><input id="aMail" type="number" min="0"></div></div>
         <div class="row"><div style="flex:1"><label>PSA10 店頭価格（円・空欄=受付なし）</label><input id="aPsaStore" type="number" min="0"></div><div style="flex:1"><label>PSA10 郵送価格（円・空欄=受付なし）</label><input id="aPsaMail" type="number" min="0"></div></div>
         <div class="row"><div style="flex:1"><label>PSA9 店頭価格（円・空欄=受付なし）</label><input id="aPsa9Store" type="number" min="0"></div><div style="flex:1"><label>PSA9 郵送価格（円・空欄=受付なし）</label><input id="aPsa9Mail" type="number" min="0"></div></div>
         <div class="row"><div style="flex:1"><label>PSA8以下 店頭価格（円・空欄=受付なし）</label><input id="aPsa8Store" type="number" min="0"></div><div style="flex:1"><label>PSA8以下 郵送価格（円・空欄=受付なし）</label><input id="aPsa8Mail" type="number" min="0"></div></div>
@@ -533,7 +533,7 @@ footer{padding-bottom:8px}
       <div class="card">
         <label>カード名</label><input id="eName">
         <label>カテゴリ</label><input id="eCat">
-        <div class="row"><div style="flex:1"><label>店頭買取価格（素体・円）</label><input id="eStore" type="number" min="0"></div><div style="flex:1"><label>郵送買取価格（素体・円）</label><input id="eMail" type="number" min="0"></div></div>
+        <div class="row"><div style="flex:1"><label>店頭買取価格（素体・円）<span class="taxNote"></span></label><input id="eStore" type="number" min="0"></div><div style="flex:1"><label>郵送買取価格（素体・円）</label><input id="eMail" type="number" min="0"></div></div>
         <div class="row"><div style="flex:1"><label>PSA10 店頭価格（円・空欄=受付なし）</label><input id="ePsaStore" type="number" min="0"></div><div style="flex:1"><label>PSA10 郵送価格（円・空欄=受付なし）</label><input id="ePsaMail" type="number" min="0"></div></div>
         <div class="row"><div style="flex:1"><label>PSA9 店頭価格（円・空欄=受付なし）</label><input id="ePsa9Store" type="number" min="0"></div><div style="flex:1"><label>PSA9 郵送価格（円・空欄=受付なし）</label><input id="ePsa9Mail" type="number" min="0"></div></div>
         <div class="row"><div style="flex:1"><label>PSA8以下 店頭価格（円・空欄=受付なし）</label><input id="ePsa8Store" type="number" min="0"></div><div style="flex:1"><label>PSA8以下 郵送価格（円・空欄=受付なし）</label><input id="ePsa8Mail" type="number" min="0"></div></div>
@@ -606,6 +606,8 @@ footer{padding-bottom:8px}
       <div class="row" style="align-items:center"><span id="sIconPreview"></span><input id="sIconFile" type="file" accept="image/jpeg,image/png" style="flex:1"></div>
       <div class="row"><button type="button" class="btn" id="sIconSet">アイコンを設定（切り取り）</button><button type="button" class="btn hidden" id="sIconDel">アイコンを削除</button></div>
       <p class="mut">JPEG/PNG。画像を選んで「アイコンを設定」を押すと、正方形の切り取り調整が開きます。</p>
+      <label>価格表示（消費税）</label><select id="sTaxMode"><option value="incl">消費税込み（デフォルト）</option><option value="excl">消費税別（お支払い額に消費税10%を加算）</option></select>
+      <p class="mut">税別にすると、登録価格・査定額は税抜として扱われ、お客様画面に「税別」と表示され、お支払い額に消費税10%（返送分を除く査定合計に対して切り捨て）が加わります。過去の申込は変わりません。</p>
       <label>所在地</label><input id="sAddr"><label>営業時間</label><input id="sHours"><label>古物商許可番号</label><input id="sPermit"><label>宅配送付先</label><input id="sShip">
       <button class="btn" id="aSaveSettings">店舗情報を保存</button>
       </div>
@@ -689,6 +691,19 @@ function saveCart(){try{localStorage.setItem('buybackCart',JSON.stringify(cart))
 let memberToken=localStorage.getItem('memberToken')||'';
 let adminToken=localStorage.getItem('adminToken')||'';
 const yen=n=>'¥'+Number(n||0).toLocaleString('ja-JP');
+/* 価格表示（消費税）：デフォルトは税込みで従来どおり何も付けない。税別設定のときだけ（税別）表示と消費税行を出す。
+   申込の金額は申込時点の taxMode スナップショットで表示する（設定変更で過去の申込は変わらない） */
+const taxExcl=()=>!!(pub&&pub.shop&&pub.shop.taxMode==='excl');
+const taxTag=()=>taxExcl()?'<span class="mut" style="font-size:11px">（税別）</span>':'';
+const taxFor=(base,mode)=>mode==='excl'?Math.floor(Math.max(0,Number(base)||0)/10):0;
+/* 査定合計・消費税・お支払い額の表示（お客様向け申込詳細と管理の履歴で共通） */
+function appTotalsHtml(a){
+  if(a.totalAmount==null)return '';
+  const hasRet=(a.assessmentItems||[]).some(x=>x.returnStatus);
+  if(a.taxMode!=='excl')return `<p><b>査定合計：${yen(a.totalAmount)}</b>${hasRet&&a.payableAmount!=null?` ｜ <b>お支払い額（返送分を除く）：${yen(a.payableAmount)}</b>`:''}</p>`;
+  const base=(a.payableAmount||0)-(a.taxAmount||0);
+  return `<p><b>査定合計：${yen(a.totalAmount)}（税別）</b>${hasRet?` ｜ 返送分を除く小計：${yen(base)}（税別）`:''}<br>消費税（10%）：${yen(a.taxAmount||0)} ｜ <b>お支払い額（税込）：${yen(a.payableAmount)}</b></p>`;
+}
 function msg(t,ok){$('#msg').innerHTML=t?`<div class="${ok?'ok':'err'}">${t}</div>`:'';}
 async function api(path,opts={}){const r=await fetch(path,{headers:{'Content-Type':'application/json',...(opts.headers||{})},...opts});const j=await r.json().catch(()=>({}));if(!r.ok){const e=new Error(j.error||('HTTP '+r.status));e.status=r.status;throw e;}return j;}
 const mHead=()=>({Authorization:'Bearer '+memberToken});
@@ -749,6 +764,7 @@ function renderLegal(){
   const s=pub.shop;
   const vals={lgName:s.name,lgAddr:s.address,lgHours:s.hours,lgPermit:s.permitNumber,lgShip:s.shippingAddress};
   for(const [cls,v] of Object.entries(vals))document.querySelectorAll('.'+cls).forEach(el=>el.textContent=v||unset);
+  document.querySelectorAll('.lgTax').forEach(el=>el.textContent=s.taxMode==='excl'?'に消費税10%を加えた金額':'');
 }
 /* 店舗アイコンをお客様画面の店名の左に表示する。未設定なら要素自体を作らず、
    店名のみの従来レイアウトのまま（余白も生じない） */
@@ -831,11 +847,11 @@ function renderCards(){
     const blocked=(method==='mail'&&c.badge==='店頭買取限定')||(method==='store'&&c.badge==='郵送買取限定');
     const extraKinds=KIND_DEFS.filter(k=>k.key!=='raw'&&kindConfigured(c,k.key));
     const d=document.createElement('div'); d.className='card'+(c.soldOut?' soldout':'');
-    d.innerHTML=`<div class="thumbWrap">${c.image?`<img class="thumb" loading="lazy" src="${c.image}" alt="">`:`<div class="thumbNone">${esc((c.name||'').slice(0,1))}</div>`}<div class="badgeRow">${c.badge?`<span class="${badgeClass(c.badge)}">${c.badge}</span>`:''}${c.soldOut?'<span class="badge stop">受付終了（買取上限に到達）</span>':''}</div><span class="pricePill">${method==='store'?'店頭':'郵送'} ${yen(priceOf(c))}</span></div>
+    d.innerHTML=`<div class="thumbWrap">${c.image?`<img class="thumb" loading="lazy" src="${c.image}" alt="">`:`<div class="thumbNone">${esc((c.name||'').slice(0,1))}</div>`}<div class="badgeRow">${c.badge?`<span class="${badgeClass(c.badge)}">${c.badge}</span>`:''}${c.soldOut?'<span class="badge stop">受付終了（買取上限に到達）</span>':''}</div><span class="pricePill">${method==='store'?'店頭':'郵送'} ${yen(priceOf(c))}${taxExcl()?' 税別':''}</span></div>
       <div class="cname">${c.name} <span class="mut">${c.category||''}</span></div>
-      <div class="price">${yen(priceOf(c))}<span class="mut" style="font-size:13px">（素体）</span></div>
-      <div class="mut sub">${method==='store'?'郵送':'店頭'} ${yen(method==='store'?c.mailPrice:c.storePrice)}${c.remainingCount!=null?` ・ 残り受付 ${c.remainingCount} 枚`:''}${c.bonusPercent?` ／ 買取アップ率 +${c.bonusPercent}%`:''}</div>
-      ${extraKinds.map(k=>{const here=priceOfKind(c,k.key);return `<div class="psabox" style="font-weight:700">${k.label}価格：${here!=null?yen(here):'この方法では受付なし'}<br><span class="mut" style="font-weight:400">${k.label} 店頭 ${c[k.storeField]!=null?yen(c[k.storeField]):'受付なし'} ／ 郵送 ${c[k.mailField]!=null?yen(c[k.mailField]):'受付なし'}</span></div>`;}).join('')}
+      <div class="price">${yen(priceOf(c))}<span class="mut" style="font-size:13px">（素体）</span>${taxTag()}</div>
+      <div class="mut sub">${method==='store'?'郵送':'店頭'} ${yen(method==='store'?c.mailPrice:c.storePrice)}${taxExcl()?'（税別）':''}${c.remainingCount!=null?` ・ 残り受付 ${c.remainingCount} 枚`:''}${c.bonusPercent?` ／ 買取アップ率 +${c.bonusPercent}%`:''}</div>
+      ${extraKinds.map(k=>{const here=priceOfKind(c,k.key);return `<div class="psabox" style="font-weight:700">${k.label}価格：${here!=null?yen(here):'この方法では受付なし'}${taxTag()}<br><span class="mut" style="font-weight:400">${k.label} 店頭 ${c[k.storeField]!=null?yen(c[k.storeField]):'受付なし'} ／ 郵送 ${c[k.mailField]!=null?yen(c[k.mailField]):'受付なし'}</span></div>`;}).join('')}
       <div class="row"><select id="kind-${c.id}" style="width:auto">${KIND_DEFS.map(k=>{const p=priceOfKind(c,k.key);const dis=k.key!=='raw'&&p==null;return `<option value="${k.key}" ${dis?'disabled':''}>${k.label}${dis?'（受付なし）':''}</option>`;}).join('')}</select><input type="number" min="1" value="1" style="width:80px" id="qty-${c.id}">
       <button class="btn primary" ${blocked||c.soldOut?'disabled':''}>カートに入れる</button></div>
       ${blocked?'<div class="mut">この買取方法では申込できません</div>':''}`;
@@ -899,9 +915,9 @@ function renderCart(){
   prefillCustomer();
   updateMailIdvNotice();
   const es=cartEntries(); let total=0;
-  $('#cartArea').innerHTML=es.length? '<table><tr><th>カード</th><th>単価（'+(method==='store'?'店頭':'郵送')+'）</th><th>枚数</th><th>小計目安</th><th></th></tr>'+
+  $('#cartArea').innerHTML=es.length? '<table><tr><th>カード</th><th>単価（'+(method==='store'?'店頭':'郵送')+(taxExcl()?'・税別':'')+'）</th><th>枚数</th><th>小計目安</th><th></th></tr>'+
     es.map(e=>{const p=priceOfKind(e.card,e.kind)||0; total+=p*e.qty; return `<tr><td>${e.card.image?`<img class="thumb-s" src="${e.card.image}" alt=""> `:''}${e.card.name}${kindLabel({kind:e.kind,cardId:e.card.id})}${e.card.badge?` <span class="badge">${e.card.badge}</span>`:''}</td><td>${yen(p)}</td><td><input type="number" min="1" value="${e.qty}" style="width:70px" onchange="chQty('${e.key}',this.value)"></td><td>${yen(p*e.qty)}</td><td><button class="btn" onclick="delItem('${e.key}')">削除</button></td></tr>`;}).join('')+
-    `</table><p><b>合計目安：${yen(total)}</b>（査定で変動します）</p>` : '<p class="mut">カートは空です。買取リストからカードを選んでください。</p>';
+    `</table>${taxExcl()?`<p>小計目安：${yen(total)}（税別）<br>消費税（10%）：${yen(taxFor(total,'excl'))}<br><b>合計目安（税込）：${yen(total+taxFor(total,'excl'))}</b>（査定で変動します）</p>`:`<p><b>合計目安：${yen(total)}</b>（査定で変動します）</p>`}` : '<p class="mut">カートは空です。買取リストからカードを選んでください。</p>';
   $('#freeList').innerHTML=freeItems.map((f,i)=>`<div class="row">${f.name} × ${f.qty} <button class="btn" onclick="delFree(${i})">削除</button></div>`).join('');
 }
 window.chQty=(key,v)=>{cart[key]=Math.max(1,parseInt(v)||1);updateCartCount();renderCart();};
@@ -932,7 +948,7 @@ function assessmentHtml(a){
   const hasRet=a.assessmentItems.some(x=>x.returnStatus);
   return '<table><tr><th>カード</th><th>状態</th><th>査定額</th><th>備考</th><th>写真</th><th>返送</th></tr>'+
     a.assessmentItems.map(x=>`<tr><td>${x.name}${kindLabel(a.items?a.items[x.itemIndex]:null)}</td><td>${x.grade||'-'}</td><td>${x.price!=null?yen(x.price):'-'}</td><td>${x.note||''}</td><td>${(x.photos||[]).map(p=>`<img class="photo" src="${p}">`).join('')}</td><td>${x.returnStatus?`<span class="badge stop">${x.returnStatus==='返送済み'?'返送済み':'返送予定'}</span>`:''}</td></tr>`).join('')+'</table>'+
-    (a.totalAmount!=null?`<p><b>査定合計：${yen(a.totalAmount)}</b>${hasRet&&a.payableAmount!=null?` ｜ <b>お支払い額（返送分を除く）：${yen(a.payableAmount)}</b>`:''}</p>`:'')+
+    appTotalsHtml(a)+
     memberReturnBoxHtml(a);
 }
 function appHtml(a,respond){
@@ -1231,7 +1247,7 @@ async function loadAdmin(){
   loadIdVerifications();
   loadAdminNotices();
   $('#aRanks').innerHTML=adminData.rankTiers.map((t,i)=>`<div class="row"><input value="${t.name}" id="rk-n-${i}" style="width:110px"><span>件数</span><input type="number" value="${t.minCount}" id="rk-c-${i}" style="width:80px"><span>累計¥</span><input type="number" value="${t.minAmount}" id="rk-a-${i}" style="width:110px"><span>+％</span><input type="number" value="${t.bonusPercent}" id="rk-b-${i}" style="width:70px"><input value="${t.perks||''}" id="rk-p-${i}" placeholder="特典" style="flex:1"></div>`).join('');
-  const s=adminData.settings; $('#sName').value=s.shopName; renderShopIconAdmin();$('#sAddr').value=s.address;$('#sHours').value=s.hours;$('#sPermit').value=s.permitNumber;$('#sShip').value=s.shippingAddress;
+  const s=adminData.settings; $('#sName').value=s.shopName; renderShopIconAdmin();$('#sAddr').value=s.address;$('#sHours').value=s.hours;$('#sPermit').value=s.permitNumber;$('#sShip').value=s.shippingAddress;$('#sTaxMode').value=s.taxMode==='excl'?'excl':'incl';updateTaxNotes();
 }
 $('#aAppFilter').onchange=()=>{appFilter=$('#aAppFilter').value;renderAdminApps();};
 /* 履歴用：査定結果の読み取り専用表示（明細・状態・査定額・写真・返送状況）。
@@ -1243,7 +1259,7 @@ function adminAssessReadonlyHtml(a){
     a.assessmentItems.map((x,i)=>`<tr><td>${x.name}${kindLabel(a.items?a.items[x.itemIndex]:null)}</td><td>${x.grade||'-'}</td><td>${x.price!=null?yen(x.price):'-'}</td><td>${x.note||''}</td><td>${(x.photos||[]).map(p=>`<img class="photo" src="${p}">`).join('')}</td><td>${x.returnStatus?`<span class="badge stop">${x.returnStatus}</span><br>${x.returnStatus==='返送待ち'
       ? `<button class="btn" onclick="setReturnItem('${a.id}',${i},'返送済み')">返送済みにする</button>`
       : `<button class="btn" onclick="setReturnItem('${a.id}',${i},'返送待ち')">返送待ちに戻す</button>`}`:''}</td></tr>`).join('')+'</table>'+
-    (a.totalAmount!=null?`<p><b>査定合計：${yen(a.totalAmount)}</b>${hasRet&&a.payableAmount!=null?` ｜ <b>お支払い額（返送分を除く）：${yen(a.payableAmount)}</b>`:''}</p>`:'');
+    appTotalsHtml(a);
 }
 /* 管理用申込カード（申込一覧と履歴で共通）。interactive=true のときだけステータス変更・査定入力を付け、
    履歴（支払い完了）では読み取り専用で査定結果を表示する */
@@ -1251,7 +1267,7 @@ function adminAppCardHtml(a,interactive){
   return `
     <div class="card"><b>${a.number}</b> ｜ ${a.method==='store'?'店頭':'郵送'} ｜ ${a.customer.name}（${a.customer.phone}）${a.memberRank?` ｜ 会員ランク：${a.memberRank}`:''}${a.memberIdVerifyStatus?` ｜ 本人確認：${a.memberIdVerifyStatus==='verified'?'済み':a.memberIdVerifyStatus==='pending'?'確認中':'未確認'}`:''} ｜ 状態：${a.status}
     <br><span class="mut">メール：${a.customer.email||'-'} ｜ 住所：${a.customer.address||'-'} ｜ 振込先：${a.customer.bank||'-'} ｜ 備考：${a.customer.note||'-'} ｜ 申込日時：${fmtDate(a.createdAt)}</span>
-    <br>${a.items.map(i=>`${i.name}${kindLabel(i)} × ${i.qty}（掲載 ${yen(i.unitListPrice)}）`).join('、')}${returnBadgeHtml(a)}
+    <br>${a.items.map(i=>`${i.name}${kindLabel(i)} × ${i.qty}（掲載 ${yen(i.unitListPrice)}${a.taxMode==='excl'?'・税別':''}）`).join('、')}${returnBadgeHtml(a)}
     ${a.signature?`<div class="row" style="margin-top:6px"><span class="mut">承諾サイン：</span><img class="photo" src="${a.signature}"><span class="mut">承諾日時：${fmtDate(a.acceptedAt)}</span></div>`:''}
     ${a.status==='支払い完了'?`<div style="margin-top:6px"><span class="mut">振込完了日時：${fmtDate(a.paidAt)}${a.paidAmount!=null?` ｜ お支払い額：${yen(a.paidAmount)}`:''}${a.paymentAmountMemo!=null?` ｜ 振込金額メモ：${yen(a.paymentAmountMemo)}`:''}</span><br>${(a.paymentPhotos||[]).map(p=>`<img class="photo" src="${p}">`).join('')}</div>`:''}
     ${interactive?`<div class="row"><select id="st-${a.id}" style="width:auto">${adminData.statuses.filter(s=>s!=='支払い完了'||s===a.status).map(s=>`<option ${s===a.status?'selected':''}>${s}</option>`).join('')}</select>
@@ -1291,12 +1307,12 @@ function renderAdminPayments(){
   if(!adminData)return;
   const list=adminData.applications.filter(a=>['成立・振込待ち','振込手続き中','承諾済み'].includes(a.status));
   $('#aPayments').innerHTML=list.length? list.map(a=>{
-    const pay=a.payableAmount??a.totalAmount??0, retN=returnItemsOf(a).length;
+    const pay=a.payableAmount??a.totalAmount??0, retN=returnItemsOf(a).length, payBase=pay-(a.taxAmount||0);
     return `
     <div class="card"><b>${a.number}</b> ｜ ${a.method==='store'?'店頭':'郵送'} ｜ ${a.customer.name}（${a.customer.phone}） ｜ 状態：${a.status}
     <br><span class="mut">振込先：${a.customer.bank||'-'} ｜ メール：${a.customer.email||'-'} ｜ 住所：${a.customer.address||'-'}</span>
     <br>${a.items.map(i=>`${i.name}${kindLabel(i)} × ${i.qty}`).join('、')}
-    <br>振込金額（お支払い額）：<b>${yen(pay)}</b>${retN?`<br><span class="mut">査定合計 ${yen(a.totalAmount)} − 返送分 ${yen((a.totalAmount||0)-pay)}（返送対象 ${retN} 枚：${returnGroupText(a)}）</span>`:''}
+    <br>振込金額（お支払い額${a.taxMode==='excl'?'・税込':''}）：<b>${yen(pay)}</b>${a.taxMode==='excl'?`<br><span class="mut">小計 ${yen(payBase)}（税別）＋消費税（10%）${yen(a.taxAmount||0)}</span>`:''}${retN?`<br><span class="mut">査定合計 ${yen(a.totalAmount)}${a.taxMode==='excl'?'（税別）':''} − 返送分 ${yen((a.totalAmount||0)-payBase)}（返送対象 ${retN} 枚：${returnGroupText(a)}）</span>`:''}
     ${a.signature?`<div class="row" style="margin-top:6px"><span class="mut">承諾サイン：</span><img class="photo" src="${a.signature}"><span class="mut">承諾日時：${fmtDate(a.acceptedAt)}</span></div>`:''}
     <div class="row" style="margin-top:8px"><input type="file" accept="image/jpeg,image/png" multiple id="pay-${a.id}" style="width:auto"><span class="mut">振込明細などの写真（必須・最大6枚）</span></div>
     <div class="row"><input type="number" placeholder="振込金額メモ（任意）" id="payamt-${a.id}" style="width:200px" value="${pay}">
@@ -1485,9 +1501,9 @@ window.printIdDoc=async mid=>{
 function assessForm(a){
   return a.assessmentItems.map((x,i)=>`<div class="card"><b>${x.name}${kindLabel(a.items[x.itemIndex])}（${x.unitIndex+1}枚目）</b>
     <div class="row">状態：${['A','B','C','D'].map(g=>`<button type="button" class="btn" id="gr-${a.id}-${i}-${g}" onclick="setGrade('${a.id}',${i},'${g}')">${g}</button>`).join('')}<span id="grv-${a.id}-${i}">${x.grade||'未選択'}</span></div>
-    <div class="row"><input type="number" placeholder="査定額（円）" id="pr-${a.id}-${i}" value="${x.price??''}" style="width:150px">
+    <div class="row"><input type="number" placeholder="査定額（円${a.taxMode==='excl'?'・税別':''}）" id="pr-${a.id}-${i}" value="${x.price??''}" style="width:150px">
     <button type="button" class="btn" onclick="fullPrice('${a.id}',${i})">満額</button>
-    <span class="mut">掲載価格（${kindDefOf(a.items[x.itemIndex].kind).label}・${a.method==='store'?'店頭':'郵送'}）：${yen(a.items[x.itemIndex].unitListPrice)}</span></div>
+    <span class="mut">掲載価格（${kindDefOf(a.items[x.itemIndex].kind).label}・${a.method==='store'?'店頭':'郵送'}${a.taxMode==='excl'?'・税別':''}）：${yen(a.items[x.itemIndex].unitListPrice)}</span></div>
     <input placeholder="備考" id="nt-${a.id}-${i}" value="${x.note||''}">
     <div class="row"><span>返送：</span>${x.returnStatus?`<span class="badge stop">${x.returnStatus}</span>`:'<span class="mut">買取対象</span>'}
     ${x.returnStatus!=='返送待ち'?`<button type="button" class="btn" onclick="setReturnItem('${a.id}',${i},'返送待ち')">返送対象にする</button>`:''}
@@ -1827,6 +1843,11 @@ $('#aBulkFile').onchange=async()=>{
 $('#aSaveRanks').onclick=async()=>{const tiers=adminData.rankTiers.map((t,i)=>({id:t.id,name:$('#rk-n-'+i).value,minCount:$('#rk-c-'+i).value,minAmount:$('#rk-a-'+i).value,bonusPercent:$('#rk-b-'+i).value,perks:$('#rk-p-'+i).value}));try{await api('/api/admin/rank-tiers',{method:'PUT',headers:aHead(),body:JSON.stringify({tiers})});msg('保存しました',1);loadAdmin();loadPublic();}catch(e){msg(e.message);}};
 /* 店舗アイコン：管理画面でのプレビュー表示と設定・削除。
    未設定のときはお客様画面に何も出さず、店名のみの従来表示になる */
+/* 価格入力欄の税表示メモ：現在の価格表示設定（税込み／税別）に合わせて入力ミスを防ぐ */
+function updateTaxNotes(){
+  const excl=adminData&&adminData.settings&&adminData.settings.taxMode==='excl';
+  document.querySelectorAll('.taxNote').forEach(el=>el.textContent=excl?'（税別で入力）':'（税込で入力）');
+}
 function renderShopIconAdmin(){
   const url=(adminData&&adminData.settings&&adminData.settings.shopIcon)||'';
   const pv=$('#sIconPreview'); if(pv)pv.innerHTML=url?`<img class="shopIconPreview" src="${esc(url)}" alt="">`:'<span class="mut">未設定</span>';
@@ -1847,7 +1868,7 @@ $('#sIconDel').onclick=async()=>{
   try{await api('/api/admin/shop-icon',{method:'DELETE',headers:aHead()});
     msg('店舗アイコンを削除しました',1);loadAdmin();loadPublic();}catch(e){msg(e.message);}
 };
-$('#aSaveSettings').onclick=async()=>{try{await api('/api/admin/settings',{method:'PUT',headers:aHead(),body:JSON.stringify({shopName:$('#sName').value,address:$('#sAddr').value,hours:$('#sHours').value,permitNumber:$('#sPermit').value,shippingAddress:$('#sShip').value})});msg('保存しました',1);loadPublic();}catch(e){msg(e.message);}};
+$('#aSaveSettings').onclick=async()=>{try{await api('/api/admin/settings',{method:'PUT',headers:aHead(),body:JSON.stringify({shopName:$('#sName').value,address:$('#sAddr').value,hours:$('#sHours').value,permitNumber:$('#sPermit').value,shippingAddress:$('#sShip').value,taxMode:$('#sTaxMode').value})});msg('保存しました',1);loadAdmin();loadPublic();}catch(e){msg(e.message);}};
 $('#nSave').onclick=async()=>{
   const id=$('#nEditId').value;
   const payload={title:$('#nTitle').value,body:$('#nBody').value,published:$('#nPublished').checked};
