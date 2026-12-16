@@ -52,11 +52,99 @@ const STATUSES = ['受付済み', '査定中', '査定額提示済み', '承諾�
 const INQUIRY_STATUSES = ['未対応', '対応中', '完了'];
 const INACTIVE = ['辞退（返送）', 'キャンセル', '返送済み'];
 
+/* 会員番号：M + 6桁ゼロ埋めの連番（例 M000001。999999 を超えたら桁が増える）。
+   店頭で会員証バーコード（Code 128）を読み取って会員を特定するための番号であり、
+   ログイン認証には絶対に使わない（番号だけでは本人確認にならない）。
+   発行済み番号は退会後も再利用しない（settings.memberSeq は減らさない）。 */
+function formatMemberNumber(seq) { return 'M' + String(seq).padStart(6, '0'); }
+/* 保存済み会員番号が正規形式（M000001 形式）かどうかを判定し、連番を返す。不正なら null */
+function parseMemberNumber(v) {
+  if (typeof v !== 'string') return null;
+  const m = /^M(\d{6,})$/.exec(v);
+  if (!m) return null;
+  const seq = parseInt(m[1], 10);
+  if (!seq || formatMemberNumber(seq) !== v) return null;
+  return seq;
+}
+/* 店舗側の入力（バーコード読み取り・手入力）を正規形式にそろえる。
+   小文字・ハイフン・空白・Mなしの数字（000001 / 1）も受け付ける。不正なら null */
+function normalizeMemberNumberInput(v) {
+  const s = String(v == null ? '' : v).trim().toUpperCase().replace(/[\s-]/g, '');
+  const m = /^M?(\d+)$/.exec(s);
+  if (!m) return null;
+  const seq = parseInt(m[1], 10);
+  if (!seq) return null;
+  return formatMemberNumber(seq);
+}
+/* 次の会員番号を発行する。既存会員（退会済み含む）と重ならない番号まで進める */
+function nextMemberNumber() {
+  if (!Number.isInteger(db.settings.memberSeq) || db.settings.memberSeq < 0) db.settings.memberSeq = 0;
+  let candidate;
+  do {
+    db.settings.memberSeq += 1;
+    candidate = formatMemberNumber(db.settings.memberSeq);
+  } while (db.members.some((m) => m.memberNumber === candidate));
+  return candidate;
+}
+
+/* 商品（カード）バーコード番号：C + 6桁ゼロ埋め連番 + チェックデジット1桁（例 C0000019）。
+   会員番号（M始まり）と先頭文字で区別でき、読み取り時に会員／商品へ振り分けられる。
+   チェックデジットは連番の各桁に右端から 1,3,1,3… を掛けた合計から求める（手入力ミスの検出用）。
+   発行後は固定し、再発行はしない（印刷済みラベルと食い違わないため）。お客様画面・公開APIには出さない */
+function cardBarcodeCheckDigit(seqDigits) {
+  let sum = 0;
+  const s = String(seqDigits);
+  for (let i = 0; i < s.length; i++) {
+    const digit = Number(s[s.length - 1 - i]);
+    sum += digit * (i % 2 === 0 ? 1 : 3);
+  }
+  return String((10 - (sum % 10)) % 10);
+}
+function formatCardBarcodeNumber(seq) {
+  const digits = String(seq).padStart(6, '0');
+  return 'C' + digits + cardBarcodeCheckDigit(digits);
+}
+/* 保存済み商品バーコード番号が正規形式かどうかを判定し、連番を返す。不正なら null */
+function parseCardBarcodeNumber(v) {
+  if (typeof v !== 'string') return null;
+  const m = /^C(\d{6,})(\d)$/.exec(v);
+  if (!m) return null;
+  const seq = parseInt(m[1], 10);
+  if (!seq || formatCardBarcodeNumber(seq) !== v) return null;
+  return seq;
+}
+/* 店舗側の入力を正規形式にそろえる。チェックデジット付き（C0000019）のほか、
+   連番だけ（C000001）でも受け付ける。チェックデジットが合わない場合は 'check' を返す */
+function normalizeCardBarcodeInput(v) {
+  const s = String(v == null ? '' : v).trim().toUpperCase().replace(/[\s-]/g, '');
+  const m = /^C(\d+)$/.exec(s);
+  if (!m) return null;
+  const digits = m[1];
+  if (digits.length <= 6) {
+    const seq = parseInt(digits, 10);
+    return seq ? formatCardBarcodeNumber(seq) : null;
+  }
+  const seq = parseInt(digits.slice(0, -1), 10);
+  if (!seq) return null;
+  const full = formatCardBarcodeNumber(seq);
+  return full === 'C' + digits ? full : 'check';
+}
+/* 次の商品バーコード番号を発行する。既存カードと重ならない番号まで進める */
+function nextCardBarcodeNumber() {
+  if (!Number.isInteger(db.settings.cardBarcodeSeq) || db.settings.cardBarcodeSeq < 0) db.settings.cardBarcodeSeq = 0;
+  let candidate;
+  do {
+    db.settings.cardBarcodeSeq += 1;
+    candidate = formatCardBarcodeNumber(db.settings.cardBarcodeSeq);
+  } while (db.cards.some((c) => c.barcodeNumber === candidate));
+  return candidate;
+}
+
 function defaultDB() {
   return {
     settings: {
       shopName: 'カードショップ', shopIcon: '', taxMode: 'incl', address: '', hours: '', permitNumber: '', shippingAddress: '',
-      adminPassHash: null, appSeq: 0, inquirySeq: 0,
+      adminPassHash: null, appSeq: 0, inquirySeq: 0, memberSeq: 0, cardBarcodeSeq: 0,
       adminEmail: '', mailAuthEnabled: false,
     },
     rankTiers: JSON.parse(JSON.stringify(DEFAULT_RANK_TIERS)),
@@ -128,6 +216,32 @@ function loadDB() {
       }
       if (typeof m.idImage !== 'string') m.idImage = '';
     }
+    // 会員番号は後から追加した項目。旧会員には起動時に連番で補完する。
+    // 正規形式で重複していない既存番号はそのまま保持し（再起動しても変わらない）、
+    // 番号が無い・不正・重複している会員（退会済み含む）には、登録日時の古い順に
+    // 既存の最大連番より後ろから新しい番号を割り当てる。memberSeq は発行済み最大値以上に保ち、
+    // 退会した会員の番号が再利用されることはない
+    if (!Number.isInteger(db.settings.memberSeq) || db.settings.memberSeq < 0) { db.settings.memberSeq = 0; migrated = true; }
+    {
+      const kept = new Set();
+      let maxSeq = db.settings.memberSeq;
+      for (const m of db.members) {
+        const seq = parseMemberNumber(m.memberNumber);
+        // 正規形式で、まだ他の会員が保持していない番号だけをそのまま残す。
+        // 無い・不正形式・重複（後ろの会員）の場合は補完対象に戻す
+        if (seq && !kept.has(m.memberNumber)) {
+          kept.add(m.memberNumber);
+          if (seq > maxSeq) maxSeq = seq;
+        } else {
+          if (m.memberNumber) migrated = true;
+          m.memberNumber = '';
+        }
+      }
+      if (db.settings.memberSeq < maxSeq) { db.settings.memberSeq = maxSeq; migrated = true; }
+      const missing = db.members.filter((m) => !m.memberNumber)
+        .sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
+      for (const m of missing) { m.memberNumber = nextMemberNumber(); migrated = true; }
+    }
     // お知らせは後から追加したコレクション。旧データには無いので補完する
     if (!Array.isArray(db.notices)) { db.notices = []; migrated = true; }
     for (const n of db.notices) {
@@ -156,8 +270,31 @@ function loadDB() {
       // 旧データ・不正値は ''（全体設定に従う＝従来どおり店舗全体の設定で扱う）で補完する
       if (!['', 'incl', 'excl'].includes(c.taxMode)) { c.taxMode = ''; migrated = true; }
     }
+    // 商品バーコード番号は後から追加した項目。旧カードには起動時に連番で補完する。
+    // 正規形式で重複していない既存番号はそのまま保持し（印刷済みラベルと食い違わない）、
+    // 無い・不正・重複しているカードには既存の最大連番より後ろから割り当てる
+    if (!Number.isInteger(db.settings.cardBarcodeSeq) || db.settings.cardBarcodeSeq < 0) { db.settings.cardBarcodeSeq = 0; migrated = true; }
+    {
+      const kept = new Set();
+      let maxSeq = db.settings.cardBarcodeSeq;
+      for (const c of db.cards) {
+        const seq = parseCardBarcodeNumber(c.barcodeNumber);
+        if (seq && !kept.has(c.barcodeNumber)) {
+          kept.add(c.barcodeNumber);
+          if (seq > maxSeq) maxSeq = seq;
+        } else {
+          if (c.barcodeNumber) migrated = true;
+          c.barcodeNumber = '';
+        }
+      }
+      if (db.settings.cardBarcodeSeq < maxSeq) { db.settings.cardBarcodeSeq = maxSeq; migrated = true; }
+      for (const c of db.cards) if (!c.barcodeNumber) { c.barcodeNumber = nextCardBarcodeNumber(); migrated = true; }
+    }
     if (!Array.isArray(db.applications)) db.applications = [];
     for (const a of db.applications) {
+      // 受付経路は後から追加した項目（online=お客様のオンライン申込／admin-store=店舗が店頭で作成）。
+      // 旧申込は全てオンライン申込だったため online で補完する
+      if (!['online', 'admin-store'].includes(a.channel)) { a.channel = 'online'; migrated = true; }
       if (a.signature === undefined) a.signature = null;
       if (a.acceptedAt === undefined) a.acceptedAt = null;
       if (!Array.isArray(a.paymentPhotos)) a.paymentPhotos = [];
@@ -301,12 +438,16 @@ function refreshAppTax(app) {
   app.taxableBase = taxableBaseAmount(app);
   app.taxAmount = Math.floor(Math.max(0, app.taxableBase) / 10);
 }
-function publicCard(c) {
+/* カード情報の表現。商品バーコード番号は店舗管理だけに含め、お客様向け（公開API）には絶対に含めない */
+function publicCard(c, forAdmin) {
   const applied = appliedCount(c.id);
   const limit = c.limitQuantity || 0;
   const remaining = limit > 0 ? Math.max(0, limit - applied) : null;
-  return { ...c, taxMode: cardTaxModeOf(c.taxMode), appliedCount: applied, remainingCount: remaining, soldOut: remaining === 0 };
+  const out = { ...c, taxMode: cardTaxModeOf(c.taxMode), appliedCount: applied, remainingCount: remaining, soldOut: remaining === 0 };
+  if (!forAdmin) delete out.barcodeNumber;
+  return out;
 }
+const adminCard = (c) => publicCard(c, true);
 function memberStats(memberId) {
   let count = 0, amount = 0;
   for (const a of db.applications) {
@@ -352,7 +493,8 @@ function deleteIdImage(m) {
 function memberPublic(m) {
   const iv = m.idVerify || defaultIdVerify();
   return {
-    id: m.id, name: m.name, email: m.email, phone: m.phone, address: m.address || '', bank: m.bank || '',
+    // 会員番号は本人（マイページの会員証）と店舗管理だけに返す。公開APIには含めない
+    id: m.id, memberNumber: m.memberNumber || '', name: m.name, email: m.email, phone: m.phone, address: m.address || '', bank: m.bank || '',
     bankDetail: { ...(m.bankDetail || defaultBankDetail()) },
     idVerify: { status: iv.status || 'none', docType: iv.docType || '', submittedAt: iv.submittedAt || '', verifiedAt: iv.verifiedAt || '', rejectNote: iv.rejectNote || '' },
   };
@@ -474,13 +616,24 @@ function validateApplicationItems(method, items) {
   return null;
 }
 
-function buildApplication(body, memberId) {
+/* 申込レコードの作成（オンライン申込と、店舗が店頭で作成する店頭査定で共通）。
+   channel: 'online'（お客様のオンライン申込）／'admin-store'（店舗管理から店頭で作成）。
+   どちらも同じ申込として扱い、査定・サイン承諾・振込・返送・上限・消費税の仕組みをそのまま使う */
+function buildApplication(body, memberId, channel) {
   const method = body.method === 'store' ? 'store' : 'mail';
-  const err = validateApplicationItems(method, body.items || []);
-  if (err) return { error: err };
+  const listedItems = Array.isArray(body.items) ? body.items : [];
+  const hasFreeItems = Array.isArray(body.freeItems) && body.freeItems.some((f) => f && String(f.name || '').trim());
+  // リスト外（自由記入）だけの申込も受け付ける（店頭でリストにないカードを持ち込まれた場合など）。
+  // リスト内カードがある場合は従来どおり上限・種類・限定バッジを検証する
+  if (listedItems.length) {
+    const err = validateApplicationItems(method, listedItems);
+    if (err) return { error: err };
+  } else if (!hasFreeItems) {
+    return { error: '申込カードがありません' };
+  }
   const cust = body.customer || {};
   if (!cust.name || !cust.phone) return { error: 'お名前と電話番号は必須です' };
-  const items = body.items.map((it) => {
+  const items = listedItems.map((it) => {
     const card = db.cards.find((c) => c.id === it.cardId);
     // 区分（種類）ごとに価格を取り分ける：種類×方法の専用価格フィールドから取得する
     const kind = KIND_KEYS.includes(it.kind) ? it.kind : 'raw';
@@ -506,7 +659,7 @@ function buildApplication(body, memberId) {
     for (let u = 0; u < it.qty; u++) assessmentItems.push({ itemIndex: idx, unitIndex: u, name: it.name, grade: '', price: null, note: '', photos: [], returnStatus: null });
   });
   const app = {
-    id: uid(), number, method, memberId: memberId || null,
+    id: uid(), number, method, channel: channel === 'admin-store' ? 'admin-store' : 'online', memberId: memberId || null,
     customer: { name: cust.name, phone: cust.phone, email: cust.email || '', address: cust.address || '', bank: cust.bank || '', note: cust.note || '' },
     items, assessmentItems, status: '受付済み', totalAmount: null, createdAt: new Date().toISOString(),
     // 申込時点の税区分をスナップショットとして保存する（明細ごとの taxMode が正）。
@@ -522,6 +675,27 @@ function buildApplication(body, memberId) {
   return { app };
 }
 
+/* 査定への承諾（手書きサイン必須）：お客様のマイページからの承諾と、店頭でお客様ご本人に
+   店舗の端末へサインしていただく承諾で共通に使う。成功したら null、失敗したらエラー文を返す。
+   呼び出し側で「査定額提示済み」であることを確認してから使うこと */
+function applySignatureAccept(app, signature) {
+  const m2 = /^data:image\/(jpeg|png);base64,(.+)$/.exec(signature || '');
+  if (!m2) return '承諾にはサインが必要です。サイン欄にサインを描いてから承諾してください';
+  const ext = m2[1] === 'jpeg' ? 'jpg' : 'png';
+  const fname = `sign-${app.id}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}.${ext}`;
+  fs.writeFileSync(path.join(UPLOAD_DIR, fname), Buffer.from(m2[2], 'base64'));
+  deleteUploadFile(app.signature);
+  app.signature = '/uploads/' + fname;
+  app.acceptedAt = new Date().toISOString();
+  app.status = '成立・振込待ち';
+  return null;
+}
+/* 査定への辞退：全明細を「返送待ち」にし、管理側の返送一覧で返送作業を追えるようにする */
+function applyDecline(app) {
+  app.status = '辞退（返送）';
+  for (const x of app.assessmentItems || []) if (!x.returnStatus) x.returnStatus = '返送待ち';
+}
+
 const routes = [];
 function route(method, pattern, handler) {
   const keys = [];
@@ -535,7 +709,7 @@ route('GET', '/api/public', async (req, res) => {
   send(res, 200, {
     ok: true,
     shop: { name: s.shopName, icon: imageUrlOrEmpty(s.shopIcon), taxMode: taxModeOf(s.taxMode), address: s.address, hours: s.hours, permitNumber: s.permitNumber, shippingAddress: s.shippingAddress },
-    cards: db.cards.filter((c) => c.active).map(publicCard),
+    cards: db.cards.filter((c) => c.active).map((c) => publicCard(c)),
     notices: sortNotices(db.notices.filter((n) => n.published)).map(publicNotice),
     categories: [...new Set(db.cards.map((c) => c.category).filter(Boolean))],
     rankTiers: db.rankTiers, badges: BADGES,
@@ -548,7 +722,7 @@ route('POST', '/api/member/register', async (req, res) => {
   if (b.agreed !== true) return send(res, 400, { ok: false, error: '利用規約とプライバシーポリシーへの同意が必要です' });
   if (db.members.some((m) => m.email === b.email)) return send(res, 400, { ok: false, error: 'そのメールアドレスは登録済みです' });
   // 住所・振込先は任意（登録後でもマイページから登録・変更できる）
-  const m = { id: uid(), name: b.name, email: b.email, phone: b.phone, address: typeof b.address === 'string' ? b.address.trim() : '', bank: typeof b.bank === 'string' ? b.bank.trim() : '', bankDetail: defaultBankDetail(), idVerify: defaultIdVerify(), idImage: '', passHash: hashPassword(b.password), createdAt: new Date().toISOString(), agreedAt: new Date().toISOString() };
+  const m = { id: uid(), memberNumber: nextMemberNumber(), name: b.name, email: b.email, phone: b.phone, address: typeof b.address === 'string' ? b.address.trim() : '', bank: typeof b.bank === 'string' ? b.bank.trim() : '', bankDetail: defaultBankDetail(), idVerify: defaultIdVerify(), idImage: '', passHash: hashPassword(b.password), createdAt: new Date().toISOString(), agreedAt: new Date().toISOString() };
   db.members.push(m); saveDB();
   send(res, 200, { ok: true, token: createSession('member', m.id), member: memberPublic(m) });
 });
@@ -637,6 +811,8 @@ route('POST', '/api/member/withdraw', async (req, res) => {
   deleteIdImage(m);
   m.idVerify = defaultIdVerify();
   m.passHash = null;
+  // 会員番号は廃番としてレコードに残す（個人情報は消すが、番号自体は再利用せず、
+  // 店頭で古い会員証を読み取ったときに「退会済み」と分かるようにするため）
   m.withdrawn = true;
   m.withdrawnAt = new Date().toISOString();
   // セッションは即時すべて無効化する
@@ -722,19 +898,10 @@ route('POST', '/api/member/applications/:id/respond', async (req, res, p) => {
   const b = await readBody(req);
   if (b.action === 'accept') {
     // 承諾は手書きサインが必須。サイン画像を保存し、承諾日時とともに「成立・振込待ち」へ進める（ここから振込手続き開始）
-    const m2 = /^data:image\/(jpeg|png);base64,(.+)$/.exec(b.signature || '');
-    if (!m2) return send(res, 400, { ok: false, error: '承諾にはサインが必要です。サイン欄にサインを描いてから承諾してください' });
-    const ext = m2[1] === 'jpeg' ? 'jpg' : 'png';
-    const fname = `sign-${app.id}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}.${ext}`;
-    fs.writeFileSync(path.join(UPLOAD_DIR, fname), Buffer.from(m2[2], 'base64'));
-    deleteUploadFile(app.signature);
-    app.signature = '/uploads/' + fname;
-    app.acceptedAt = new Date().toISOString();
-    app.status = '成立・振込待ち';
+    const err = applySignatureAccept(app, b.signature);
+    if (err) return send(res, 400, { ok: false, error: err });
   } else {
-    app.status = '辞退（返送）';
-    // 辞退した申込は全明細を「返送待ち」にし、管理側の返送一覧で返送作業を追えるようにする
-    for (const x of app.assessmentItems || []) if (!x.returnStatus) x.returnStatus = '返送待ち';
+    applyDecline(app);
   }
   saveDB();
   send(res, 200, { ok: true, application: { ...app, payableAmount: payableAmount(app) } });
@@ -898,7 +1065,9 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   if (wipe) {
     db.cards = []; db.applications = []; db.members = []; db.inquiries = []; db.notices = [];
     db.rankTiers = JSON.parse(JSON.stringify(DEFAULT_RANK_TIERS));
-    db.settings.appSeq = 0; db.settings.inquirySeq = 0;
+    // 会員・カードも全消去されるため、会員番号・商品バーコードの連番も最初に戻す
+    // （データ保持モードでは番号・連番とも保持する）
+    db.settings.appSeq = 0; db.settings.inquirySeq = 0; db.settings.memberSeq = 0; db.settings.cardBarcodeSeq = 0;
     db.sessions = [];
     for (const f of fs.readdirSync(UPLOAD_DIR)) { try { fs.unlinkSync(path.join(UPLOAD_DIR, f)); } catch {} }
     // 本人確認書類の画像も個人情報のため、全消去時は一緒に削除する
@@ -957,12 +1126,14 @@ route('GET', '/api/admin/overview', async (req, res) => {
   if (!needAdmin(req, res)) return;
   send(res, 200, {
     ok: true,
-    cards: db.cards.map(publicCard),
+    cards: db.cards.map(adminCard),
     applications: [...db.applications].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       .map((a) => {
         const mem = a.memberId ? db.members.find((x) => x.id === a.memberId) : null;
         return {
           ...a, payableAmount: payableAmount(a),
+          // 会員番号は店舗管理だけに含める（退会済み会員の申込では出さない）
+          memberNumber: mem && !mem.withdrawn ? (mem.memberNumber || '') : '',
           memberRank: mem && !mem.withdrawn ? rankFor(a.memberId).tier.name : null,
           // 申込時点の照合用：申込した会員の本人確認ステータス（退会済み・ゲストは null）
           memberIdVerifyStatus: mem && !mem.withdrawn ? ((mem.idVerify && mem.idVerify.status) || 'none') : null,
@@ -971,7 +1142,8 @@ route('GET', '/api/admin/overview', async (req, res) => {
     members: db.members.map((m) => {
       const st = memberStats(m.id);
       return {
-        id: m.id, name: m.name, email: m.email, phone: m.phone, address: m.address || '', bank: m.bank || '', createdAt: m.createdAt || '',
+        // 会員番号は退会済みでも廃番として表示する（店頭で古い会員証を読み取ったときの照合用）
+        id: m.id, memberNumber: m.memberNumber || '', name: m.name, email: m.email, phone: m.phone, address: m.address || '', bank: m.bank || '', createdAt: m.createdAt || '',
         idVerifyStatus: (m.idVerify && m.idVerify.status) || 'none',
         withdrawn: !!m.withdrawn, withdrawnAt: m.withdrawnAt || '',
         rank: rankFor(m.id),
@@ -983,11 +1155,101 @@ route('GET', '/api/admin/overview', async (req, res) => {
     rankTiers: db.rankTiers, badges: BADGES, statuses: STATUSES,
   });
 });
+/* 会員詳細（店舗管理のみ）：会員証バーコード／会員番号を読み取ったときに開く画面のデータ。
+   登録情報・振込先の登録状況・本人確認ステータス・ランク・申込履歴の要約（直近20件）を返す。
+   退会済み会員は個人情報を返さず、廃番であることだけを返す */
+function adminMemberDetail(m) {
+  const st = memberStats(m.id);
+  const apps = db.applications.filter((a) => a.memberId === m.id)
+    .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  const summary = apps.slice(0, 20).map((a) => ({
+    id: a.id, number: a.number, method: a.method, channel: a.channel || 'online', status: a.status,
+    createdAt: a.createdAt, totalAmount: a.totalAmount, payableAmount: payableAmount(a),
+    taxMode: a.taxMode, taxAmount: a.taxAmount || 0, paidAt: a.paidAt || null, paidAmount: a.paidAmount != null ? a.paidAmount : null,
+    acceptedAt: a.acceptedAt || null, hasSignature: !!a.signature,
+    returnCount: (a.assessmentItems || []).filter((x) => x.returnStatus).length,
+    items: (a.items || []).map((i) => ({ name: i.name, kind: i.kind || 'raw', qty: i.qty, unitListPrice: i.unitListPrice, taxMode: i.taxMode || 'incl' })),
+  }));
+  if (m.withdrawn) {
+    return {
+      id: m.id, memberNumber: m.memberNumber || '', withdrawn: true, withdrawnAt: m.withdrawnAt || '',
+      appCount: apps.length, paidCount: st.count, totalAmount: st.amount, applications: summary,
+    };
+  }
+  const iv = m.idVerify || defaultIdVerify();
+  const bd = { ...(m.bankDetail || defaultBankDetail()) };
+  return {
+    id: m.id, memberNumber: m.memberNumber || '', withdrawn: false,
+    name: m.name, email: m.email, phone: m.phone, address: m.address || '',
+    bank: m.bank || '', bankDetail: bd,
+    bankRegistered: !!(bd.name || bd.branch || bd.type || bd.number || bd.holder || m.bank),
+    idVerify: { status: iv.status || 'none', docType: iv.docType || '', submittedAt: iv.submittedAt || '', verifiedAt: iv.verifiedAt || '', method: iv.method || '', rejectNote: iv.rejectNote || '' },
+    hasIdImage: !!m.idImage,
+    rank: rankFor(m.id), createdAt: m.createdAt || '',
+    appCount: apps.length, paidCount: st.count, totalAmount: st.amount, applications: summary,
+  };
+}
+/* 会員番号での会員照会（店舗管理のみ）：バーコードリーダー（キーボード入力）／手入力の会員番号で
+   会員詳細を開く。会員番号は認証情報ではないため、管理ログインなしでは絶対に返さない。
+   見つからない場合は 404、退会済みの場合は withdrawn:true で返す（店頭でその旨を案内できるように） */
+route('GET', '/api/admin/members/lookup', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const raw = new URL(req.url, 'http://localhost').searchParams.get('number') || '';
+  const number = normalizeMemberNumberInput(raw);
+  if (!number) return send(res, 400, { ok: false, error: '会員番号の形式が正しくありません（例：M000001）' });
+  const m = db.members.find((x) => x.memberNumber === number);
+  if (!m) return send(res, 404, { ok: false, error: `会員番号 ${number} の会員は見つかりませんでした` });
+  send(res, 200, { ok: true, member: adminMemberDetail(m) });
+});
+/* 店頭査定の開始（店舗管理のみ）：読み取った会員の申込を店舗側で作成する。
+   お客様のオンライン申込と同じ申込レコード（method=店頭、channel=admin-store）を作るため、
+   査定入力（状態A〜D・査定額・満額・写真・備考・一部返送）・サイン承諾・振込待ち／振込写真・
+   買取上限・消費税区分は既存の仕組みがそのまま効き、お客様のマイページ履歴にも通常の申込として表示される。
+   お客様情報は会員登録情報をスナップショットとして保存する */
+route('POST', '/api/admin/members/:memberId/applications', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const m = db.members.find((x) => x.id === p.memberId);
+  if (!m) return send(res, 404, { ok: false, error: '会員が見つかりません' });
+  if (m.withdrawn) return send(res, 400, { ok: false, error: `会員番号 ${m.memberNumber || ''} は退会済みのため、店頭査定を開始できません` });
+  const b = await readBody(req);
+  const note = String(b.note != null ? b.note : ((b.customer && b.customer.note) || '')).trim();
+  const { app, error } = buildApplication({
+    method: 'store',
+    items: Array.isArray(b.items) ? b.items : [],
+    freeItems: Array.isArray(b.freeItems) ? b.freeItems : [],
+    customer: { name: m.name, phone: m.phone, email: m.email, address: m.address || '', bank: m.bank || '', note },
+  }, m.id, 'admin-store');
+  if (error) return send(res, 400, { ok: false, error });
+  send(res, 200, { ok: true, number: app.number, application: { ...app, payableAmount: payableAmount(app), memberNumber: m.memberNumber || '' } });
+});
+/* 店頭でのサイン承諾（店舗管理のみ）：査定額を提示した後、お客様ご本人に店舗の端末へ
+   サインしていただいて承諾を記録する。お客様が自分のマイページでサインする従来の方法もそのまま使える */
+route('POST', '/api/admin/applications/:id/accept-signature', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const app = db.applications.find((a) => a.id === p.id);
+  if (!app) return send(res, 404, { ok: false, error: '申込が見つかりません' });
+  if (app.status !== '査定額提示済み') return send(res, 400, { ok: false, error: '査定額の提示後にのみ承諾できます' });
+  const b = await readBody(req);
+  const err = applySignatureAccept(app, b.signature);
+  if (err) return send(res, 400, { ok: false, error: err });
+  saveDB();
+  send(res, 200, { ok: true, application: { ...app, payableAmount: payableAmount(app) } });
+});
+/* 店頭での辞退（店舗管理のみ）：お客様が査定に同意しない場合に、その場で辞退として記録する */
+route('POST', '/api/admin/applications/:id/decline', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const app = db.applications.find((a) => a.id === p.id);
+  if (!app) return send(res, 404, { ok: false, error: '申込が見つかりません' });
+  if (app.status !== '査定額提示済み') return send(res, 400, { ok: false, error: '査定額の提示後にのみ辞退できます' });
+  applyDecline(app);
+  saveDB();
+  send(res, 200, { ok: true, application: { ...app, payableAmount: payableAmount(app) } });
+});
 /* 本人確認の管理：確認待ち／確認済みの一覧（画像自体は含めない。画像は専用エンドポイントで返す） */
 route('GET', '/api/admin/id-verifications', async (req, res) => {
   if (!needAdmin(req, res)) return;
   const view = (m) => ({
-    id: m.id, name: m.name, phone: m.phone, email: m.email,
+    id: m.id, memberNumber: m.memberNumber || '', name: m.name, phone: m.phone, email: m.email,
     docType: (m.idVerify && m.idVerify.docType) || '', submittedAt: (m.idVerify && m.idVerify.submittedAt) || '',
     verifiedAt: (m.idVerify && m.idVerify.verifiedAt) || '', method: (m.idVerify && m.idVerify.method) || '',
     hasImage: !!m.idImage,
@@ -1075,6 +1337,18 @@ route('DELETE', '/api/admin/notices/:id', async (req, res, p) => {
   db.notices.splice(i, 1); saveDB();
   send(res, 200, { ok: true });
 });
+/* 商品バーコードでのカード照会（店舗管理のみ）：ラベルのバーコードを読み取ると、そのカードの
+   編集・価格・上限確認へ進める。お客様向けには公開しない */
+route('GET', '/api/admin/cards/lookup', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const raw = new URL(req.url, 'http://localhost').searchParams.get('number') || '';
+  const number = normalizeCardBarcodeInput(raw);
+  if (!number) return send(res, 400, { ok: false, error: '商品バーコード番号の形式が正しくありません（例：C0000019）' });
+  if (number === 'check') return send(res, 400, { ok: false, error: '商品バーコード番号のチェックデジットが合っていません。番号をご確認ください' });
+  const card = db.cards.find((c) => c.barcodeNumber === number);
+  if (!card) return send(res, 404, { ok: false, error: `商品バーコード ${number} のカードは見つかりませんでした` });
+  send(res, 200, { ok: true, card: adminCard(card) });
+});
 route('POST', '/api/admin/cards', async (req, res) => {
   if (!needAdmin(req, res)) return;
   const b = await readBody(req);
@@ -1093,8 +1367,10 @@ route('POST', '/api/admin/cards', async (req, res) => {
     try { card.image = await fetchImageToUploads(b.imageUrl, 'card-' + card.id); }
     catch (e) { return send(res, 400, { ok: false, error: '画像URLから読み込めませんでした：' + e.message }); }
   }
+  // 商品バーコード番号を自動発行する（発行後は固定。再発行はしない）
+  card.barcodeNumber = nextCardBarcodeNumber();
   db.cards.push(card); saveDB();
-  send(res, 200, { ok: true, card: publicCard(card) });
+  send(res, 200, { ok: true, card: adminCard(card) });
 });
 /* カード一括登録：配列を1件ずつ検証して登録する。1件のエラーで全体は止めず、
    登録できた件数と、スキップした行（行番号と理由）を返す */
@@ -1153,6 +1429,8 @@ route('POST', '/api/admin/cards/bulk', async (req, res) => {
       bonusPercent: bonus.value || 0, badge,
       limitQuantity: limit.value ? Math.floor(limit.value) : 0,
       active: item.active !== false, image: '', taxMode: cardTaxModeOf(item.taxMode),
+      // 一括登録でも商品バーコード番号を1件ずつ自動発行する
+      barcodeNumber: nextCardBarcodeNumber(),
     };
     db.cards.push(card);
     knownNames.add(name);
@@ -1168,7 +1446,7 @@ route('POST', '/api/admin/cards/bulk', async (req, res) => {
     catch (e) { warnings.push({ row: p.row, reason: '画像取得失敗：' + e.message + '（カードは画像なしで登録しました）' }); }
   }
   if (created.length) saveDB();
-  send(res, 200, { ok: true, created: created.length, skipped, warnings, cards: created.map(publicCard) });
+  send(res, 200, { ok: true, created: created.length, skipped, warnings, cards: created.map(adminCard) });
 });
 route('PUT', '/api/admin/cards/:id', async (req, res, p) => {
   if (!needAdmin(req, res)) return;
@@ -1177,6 +1455,7 @@ route('PUT', '/api/admin/cards/:id', async (req, res, p) => {
   const b = await readBody(req);
   // カードごとの消費税区分：指定された場合は許可リストのみ（不正なら他の項目も変更せずに拒否する）
   if (b.taxMode !== undefined && !CARD_TAX_MODES.includes(b.taxMode)) return send(res, 400, { ok: false, error: '消費税区分が不正です' });
+  // 商品バーコード番号（barcodeNumber）は発行後固定のため、送られてきても変更しない
   if (b.name !== undefined) card.name = b.name;
   if (b.category !== undefined) card.category = b.category;
   if (b.storePrice !== undefined) card.storePrice = yen(b.storePrice);
@@ -1198,7 +1477,7 @@ route('PUT', '/api/admin/cards/:id', async (req, res, p) => {
     } catch (e) { return send(res, 400, { ok: false, error: '画像URLから読み込めませんでした：' + e.message }); }
   }
   saveDB();
-  send(res, 200, { ok: true, card: publicCard(card) });
+  send(res, 200, { ok: true, card: adminCard(card) });
 });
 route('DELETE', '/api/admin/cards/:id', async (req, res, p) => {
   if (!needAdmin(req, res)) return;
@@ -1221,7 +1500,7 @@ route('POST', '/api/admin/cards/:id/image', async (req, res, p) => {
   deleteUploadFile(card.image);
   card.image = '/uploads/' + fname;
   saveDB();
-  send(res, 200, { ok: true, url: card.image, card: publicCard(card) });
+  send(res, 200, { ok: true, url: card.image, card: adminCard(card) });
 });
 route('DELETE', '/api/admin/cards/:id/image', async (req, res, p) => {
   if (!needAdmin(req, res)) return;
@@ -1230,7 +1509,7 @@ route('DELETE', '/api/admin/cards/:id/image', async (req, res, p) => {
   deleteUploadFile(card.image);
   card.image = '';
   saveDB();
-  send(res, 200, { ok: true, card: publicCard(card) });
+  send(res, 200, { ok: true, card: adminCard(card) });
 });
 route('POST', '/api/admin/applications/:id/status', async (req, res, p) => {
   if (!needAdmin(req, res)) return;
