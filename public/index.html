@@ -131,7 +131,7 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
 
 /* ===== デザイン刷新（DESIGN.md / 承認済み見本）: 白基調・縦長写真＋価格ピル・下部ナビ・上部固定検索＋チップ・角丸8/4 ===== */
 :root{--bg:#ffffff;--bg-sub:#f5f5f5;--card:#ffffff;--ink:#333333;--ink-sub:#666666;--mut:#8a8a8a;--acc:#c8102e;--acc-active:#a50d26;--acc-soft:#fdeef0;--acc2:#0a7d4f;--line:#e5e5e5;--link:#0b6bcb;--ok:#0a7d4f;--warn:#b26a00;--badge-bg:#fff3c4;--badge-ink:#6b5200}
-body{background:var(--bg);color:var(--ink);font-size:15px;line-height:1.4;padding-bottom:calc(66px + env(safe-area-inset-bottom))}
+body{background:var(--bg);color:var(--ink);font-size:15px;line-height:1.4;padding-bottom:calc(78px + env(safe-area-inset-bottom))}
 body.adminMode{padding-bottom:0}
 body.adminMode .bottomNav{display:none}
 h2{color:var(--ink-sub);font-size:20px}
@@ -190,12 +190,12 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--ink);box
 /* 下部ナビ（お客様画面のみ。店舗管理への入口は出さない） */
 .bottomNav{position:fixed;left:0;right:0;bottom:0;z-index:65;background:#fff;border-top:1px solid var(--line)}
 .bottomNavInner{max-width:960px;margin:0 auto;display:grid;grid-template-columns:repeat(5,1fr);padding-bottom:env(safe-area-inset-bottom)}
-.bottomNav button{background:none;border:none;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:2px;min-height:56px;padding:6px 2px 7px;font-size:10px;color:var(--mut);position:relative}
-.bottomNav button svg{width:23px;height:23px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.bottomNav button{background:none;border:none;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:3px;min-height:64px;padding:8px 2px 9px;font-size:11px;color:var(--mut);position:relative}
+.bottomNav button svg{width:27px;height:27px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .bottomNav button.on{color:var(--ink);font-weight:700}
-.bnCircle{width:52px;height:52px;border-radius:50%;background:var(--acc);color:#fff;display:flex;align-items:center;justify-content:center;font-size:21px;font-weight:800;margin-top:-24px;border:3px solid #fff;position:relative;line-height:1}
-.bnCircle svg{width:24px;height:24px;stroke:#fff}
-.bnCount{position:absolute;top:-4px;right:-6px;min-width:19px;height:19px;padding:0 5px;border-radius:999px;background:#333;color:#fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;border:2px solid #fff}
+.bnCircle{width:60px;height:60px;border-radius:50%;background:var(--acc);color:#fff;display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:800;margin-top:-28px;border:3px solid #fff;position:relative;line-height:1}
+.bnCircle svg{width:28px;height:28px;stroke:#fff}
+.bnCount{position:absolute;top:-4px;right:-6px;min-width:21px;height:21px;padding:0 5px;border-radius:999px;background:#333;color:#fff;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;border:2px solid #fff}
 .bnCount.hidden{display:none}
 footer{padding-bottom:8px}
 </style>
@@ -249,7 +249,7 @@ footer{padding-bottom:8px}
 
   <!-- 買取リスト -->
   <section id="view-list">
-    <div class="shopHead"><div class="shopName" id="topShopName" onclick="show('list')">カードショップ</div><button id="menuBtn" class="burger menuOpen" aria-label="メニューを開く"><span></span><span></span><span></span></button></div>
+    <div class="shopHead"><div class="shopName" id="topShopName" onclick="show('list')">カードショップ</div></div>
     <div class="stickyBar">
       <div class="searchWrap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg><input id="q" placeholder="カード名で検索" aria-label="カード名で検索"></div>
       <div class="chipRow" id="catChips"></div>
@@ -271,7 +271,7 @@ footer{padding-bottom:8px}
 
   <!-- カート・申込 -->
   <section id="view-cart" class="hidden">
-    <div class="listHead"><h2>カート・買取申込</h2><button class="burger menuOpen" aria-label="メニューを開く"><span></span><span></span><span></span></button></div>
+    <div class="listHead"><h2>カート・買取申込</h2></div>
     <p class="backHome"><a href="#" onclick="show('list');return false;">← 買取リストに戻る</a></p>
     <div id="cartAuthNotice" class="hidden">
       <div class="err">申込にはログインが必要です。会員登録／ログインをしてからお申し込みください。</div>
@@ -298,7 +298,7 @@ footer{padding-bottom:8px}
 
   <!-- 状況確認 -->
   <section id="view-lookup" class="hidden">
-    <div class="listHead"><h2>申込状況の確認</h2><button class="burger menuOpen" aria-label="メニューを開く"><span></span><span></span><span></span></button></div>
+    <div class="listHead"><h2>申込状況の確認</h2></div>
     <p class="backHome"><a href="#" onclick="show('list');return false;">← 買取リストに戻る</a></p>
     <label>受付番号（例：KB-000001）</label><input id="lkNumber">
     <label>電話番号</label><input id="lkPhone">
@@ -308,7 +308,7 @@ footer{padding-bottom:8px}
 
   <!-- お問い合わせ（回答もサイト内で完結。メールは使わない） -->
   <section id="view-contact" class="hidden">
-    <div class="listHead"><h2>お問い合わせ</h2><button class="burger menuOpen" aria-label="メニューを開く"><span></span><span></span><span></span></button></div>
+    <div class="listHead"><h2>お問い合わせ</h2></div>
     <p class="backHome"><a href="#" onclick="show('list');return false;">← 買取リストに戻る</a></p>
     <p class="mut">店舗へのご質問はこちらからお送りください。回答はメールではなく、このサイト内で行います。送信後に表示される<b>受付番号</b>と電話番号で、返信の確認と追加の返信ができます（会員の方はマイページからも確認できます）。</p>
     <div class="card">
@@ -332,7 +332,7 @@ footer{padding-bottom:8px}
 
   <!-- 会員 -->
   <section id="view-auth" class="hidden">
-    <div class="listHead"><h2>会員登録</h2><button class="burger menuOpen" aria-label="メニューを開く"><span></span><span></span><span></span></button></div>
+    <div class="listHead"><h2>会員登録</h2></div>
     <p class="backHome"><a href="#" onclick="show('list');return false;">← 買取リストに戻る</a></p>
     <label>お名前</label><input id="rName">
     <label>メールアドレス</label><input id="rEmail">
@@ -348,7 +348,7 @@ footer{padding-bottom:8px}
     <button class="btn" id="loginBtn">ログイン</button>
   </section>
   <section id="view-mypage" class="hidden">
-    <div class="listHead"><h2>マイページ</h2><button class="burger menuOpen" aria-label="メニューを開く"><span></span><span></span><span></span></button></div>
+    <div class="listHead"><h2>マイページ</h2></div>
     <p class="backHome"><a href="#" onclick="show('list');return false;">← 買取リストに戻る</a></p>
     <div id="myInfo"></div>
     <h3>登録情報の編集</h3>
@@ -374,7 +374,7 @@ footer{padding-bottom:8px}
 
   <!-- 利用規約 -->
   <section id="view-terms" class="hidden">
-    <div class="listHead"><h2>利用規約</h2><button class="burger menuOpen" aria-label="メニューを開く"><span></span><span></span><span></span></button></div>
+    <div class="listHead"><h2>利用規約</h2></div>
     <p class="backHome"><a href="#" onclick="show('list');return false;">← 買取リストに戻る</a></p>
     <div class="card" style="text-align:left">
       <p>この利用規約（以下「本規約」といいます）は、<span class="lgName">未設定（設定後に表示されます）</span>（以下「当店」といいます）が運営するトレーディングカード買取申込サイト（以下「本サイト」といいます）において提供する買取申込サービス（以下「本サービス」といいます）の利用条件を定めるものです。本サービスをご利用になるお客様（以下「お客様」といいます）は、本規約に同意のうえ本サービスをご利用ください。</p>
@@ -433,7 +433,7 @@ footer{padding-bottom:8px}
 
   <!-- プライバシーポリシー -->
   <section id="view-privacy" class="hidden">
-    <div class="listHead"><h2>プライバシーポリシー</h2><button class="burger menuOpen" aria-label="メニューを開く"><span></span><span></span><span></span></button></div>
+    <div class="listHead"><h2>プライバシーポリシー</h2></div>
     <p class="backHome"><a href="#" onclick="show('list');return false;">← 買取リストに戻る</a></p>
     <div class="card" style="text-align:left">
       <p><span class="lgName">未設定（設定後に表示されます）</span>（以下「当店」といいます）は、トレーディングカード買取申込サイト（以下「本サイト」といいます）の運営にあたり、お客様の個人情報を適切に取り扱うことが重要な責務であると考え、個人情報の保護に関する法律（個人情報保護法）その他の関係法令を遵守し、本プライバシーポリシー（以下「本ポリシー」といいます）に基づき個人情報を取り扱います。</p>
@@ -706,7 +706,6 @@ function closeDrawer(){
   d.classList.remove('open'); $('#drawerOverlay').classList.remove('open');
   d.setAttribute('aria-hidden','true');
 }
-document.querySelectorAll('.menuOpen').forEach(b=>b.onclick=openDrawer);
 $('#drawerClose').onclick=closeDrawer;
 $('#drawerOverlay').onclick=closeDrawer;
 $('#drawerLogout').onclick=()=>{closeDrawer();$('#logoutBtn').click();};
