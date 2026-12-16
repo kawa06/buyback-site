@@ -55,7 +55,7 @@ const INACTIVE = ['辞退（返送）', 'キャンセル', '返送済み'];
 function defaultDB() {
   return {
     settings: {
-      shopName: 'カードショップ', shopIcon: '', address: '', hours: '', permitNumber: '', shippingAddress: '',
+      shopName: 'カードショップ', shopIcon: '', taxMode: 'incl', address: '', hours: '', permitNumber: '', shippingAddress: '',
       adminPassHash: null, appSeq: 0, inquirySeq: 0,
       adminEmail: '', mailAuthEnabled: false,
     },
@@ -86,6 +86,8 @@ function loadDB() {
     db.settings = Object.assign(defaultDB().settings, db.settings);
     // 店舗アイコンは後から追加した項目。旧データには無いので空文字（未設定＝店名のみ表示）で補完する
     if (typeof db.settings.shopIcon !== 'string' || (db.settings.shopIcon && !db.settings.shopIcon.startsWith('/uploads/'))) db.settings.shopIcon = '';
+    // 価格表示（消費税込み／別）は後から追加した項目。旧データ・不正値はデフォルトの税込みにする
+    if (!['incl', 'excl'].includes(db.settings.taxMode)) db.settings.taxMode = 'incl';
     // 2段階認証は廃止したため、旧データで有効になっていても起動時に強制的に無効化し、
     // パスワードのみでログインできる状態に戻す（ロックアウト防止）。旧項目も除去する
     let migrated = false;
@@ -159,6 +161,9 @@ function loadDB() {
       if (a.paidAt === undefined) a.paidAt = null;
       if (a.paymentAmountMemo === undefined) a.paymentAmountMemo = null;
       if (a.paidAmount === undefined) a.paidAmount = null;
+      // 消費税の記録は後から追加した項目。旧申込は税込み・税額0として扱い、金額は変えない
+      if (a.taxMode === undefined) a.taxMode = 'incl';
+      if (a.taxAmount === undefined) a.taxAmount = 0;
       if (!Array.isArray(a.assessmentItems)) a.assessmentItems = [];
       // 明細ごとの返送ステータス（null=買取対象 / 返送待ち / 返送済み）を補完する。
       // 旧データで辞退・返送済みの申込は、全明細が返送対象だったものとして扱う
@@ -244,11 +249,20 @@ function appliedCount(cardId) {
   }
   return n;
 }
-/* お支払い額：査定明細のうち返送対象でないものの査定額合計（振込金額の元になる額） */
-function payableAmount(app) {
+/* お支払い額の課税対象額：査定明細のうち返送対象でないものの査定額合計。
+   査定前（明細の査定額が無い）場合は査定合計を使う。税込み設定ではこれがそのままお支払い額になる */
+function payableBaseAmount(app) {
   if (!app.assessmentItems || !app.assessmentItems.length) return app.totalAmount || 0;
   return app.assessmentItems.reduce((s, x) => s + (x.returnStatus ? 0 : (x.price || 0)), 0);
 }
+/* お支払い額（振込金額）：税別申込では課税対象額に消費税10%（切り捨て）を加えた税込額。
+   申込時点の taxMode スナップショットで計算するため、後から設定を変えても過去の申込は変わらない */
+function payableAmount(app) {
+  const base = payableBaseAmount(app);
+  return base + taxAmountFor(base, app.taxMode);
+}
+/* 申込レコードの税額表示を現在のお支払い対象に合わせて更新する（査定保存・返送切替・振込完了時） */
+function refreshAppTax(app) { app.taxAmount = taxAmountFor(payableBaseAmount(app), app.taxMode); }
 function publicCard(c) {
   const applied = appliedCount(c.id);
   const limit = c.limitQuantity || 0;
@@ -339,6 +353,11 @@ function readBody(req) {
   });
 }
 const yen = (n) => Number(n) || 0;
+/* 価格表示（消費税）：'incl'=消費税込み（デフォルト・従来どおり）／'excl'=消費税別。
+   税別では登録価格を税抜として扱い、合計に消費税10%（課税対象額に対して1回だけ・切り捨て）を加える */
+const TAX_MODES = ['incl', 'excl'];
+const taxModeOf = (v) => (v === 'excl' ? 'excl' : 'incl');
+const taxAmountFor = (base, mode) => (taxModeOf(mode) === 'excl' ? Math.floor(Math.max(0, yen(base)) / 10) : 0);
 /* 種類別価格の解釈：未指定・null・空欄は「その種類は受付なし(null)」。数値が来たらその金額にする */
 const optPriceOrNull = (v) => (v === undefined || v === null || v === '') ? null : yen(v);
 /* アップロード済み画像URLだけを許可（それ以外は空文字） */
@@ -444,6 +463,8 @@ function buildApplication(body, memberId) {
     id: uid(), number, method, memberId: memberId || null,
     customer: { name: cust.name, phone: cust.phone, email: cust.email || '', address: cust.address || '', bank: cust.bank || '', note: cust.note || '' },
     items, assessmentItems, status: '受付済み', totalAmount: null, createdAt: new Date().toISOString(),
+    // 申込時点の価格表示（消費税）をスナップショットとして保存する。税額は査定確定後に更新される
+    taxMode: taxModeOf(db.settings.taxMode), taxAmount: 0,
     signature: null, acceptedAt: null,
     paymentPhotos: [], paidAt: null, paymentAmountMemo: null, paidAmount: null,
   };
@@ -464,7 +485,7 @@ route('GET', '/api/public', async (req, res) => {
   const s = db.settings;
   send(res, 200, {
     ok: true,
-    shop: { name: s.shopName, icon: imageUrlOrEmpty(s.shopIcon), address: s.address, hours: s.hours, permitNumber: s.permitNumber, shippingAddress: s.shippingAddress },
+    shop: { name: s.shopName, icon: imageUrlOrEmpty(s.shopIcon), taxMode: taxModeOf(s.taxMode), address: s.address, hours: s.hours, permitNumber: s.permitNumber, shippingAddress: s.shippingAddress },
     cards: db.cards.filter((c) => c.active).map(publicCard),
     notices: sortNotices(db.notices.filter((n) => n.published)).map(publicNotice),
     categories: [...new Set(db.cards.map((c) => c.category).filter(Boolean))],
@@ -821,6 +842,7 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   deleteUploadFile(db.settings.shopIcon); db.settings.shopIcon = '';
   db.settings.shopName = 'カードショップ';
   db.settings.address = ''; db.settings.hours = ''; db.settings.permitNumber = ''; db.settings.shippingAddress = '';
+  db.settings.taxMode = 'incl'; // 価格表示もデフォルト（消費税込み）に戻す
   // 会員の2段階認証設定も無効化する（データ保持モードでも、買い手・会員が一から設定し直せるように）
   for (const m of db.members) { m.mailAuthEnabled = false; }
   db.sessions = db.sessions.filter((s) => s.kind !== 'member-pending');
@@ -908,7 +930,7 @@ route('GET', '/api/admin/overview', async (req, res) => {
         paidCount: st.count, totalAmount: st.amount,
       };
     }),
-    settings: { shopName: db.settings.shopName, shopIcon: imageUrlOrEmpty(db.settings.shopIcon), address: db.settings.address, hours: db.settings.hours, permitNumber: db.settings.permitNumber, shippingAddress: db.settings.shippingAddress },
+    settings: { shopName: db.settings.shopName, shopIcon: imageUrlOrEmpty(db.settings.shopIcon), taxMode: taxModeOf(db.settings.taxMode), address: db.settings.address, hours: db.settings.hours, permitNumber: db.settings.permitNumber, shippingAddress: db.settings.shippingAddress },
     rankTiers: db.rankTiers, badges: BADGES, statuses: STATUSES,
   });
 });
@@ -1181,7 +1203,8 @@ route('POST', '/api/admin/applications/:id/complete-payment', async (req, res, p
   app.paymentPhotos = photos;
   app.paidAt = new Date().toISOString();
   if (b.amount !== undefined && b.amount !== '' && b.amount !== null) app.paymentAmountMemo = yen(b.amount);
-  // 実際に支払った額を記録する（金額メモがあればそれ、無ければ返送分を除いたお支払い額）
+  refreshAppTax(app);
+  // 実際に支払った額を記録する（金額メモがあればそれ、無ければ返送分を除いたお支払い額＝税別申込では税込額）
   app.paidAmount = app.paymentAmountMemo != null ? app.paymentAmountMemo : payableAmount(app);
   app.status = '支払い完了';
   saveDB();
@@ -1203,6 +1226,7 @@ route('POST', '/api/admin/applications/:id/return-item', async (req, res, p) => 
   // 辞退（全返送）の申込は、全明細が返送済みになったら申込ステータスも「返送済み」に進める（戻した場合は辞退へ戻す）
   if (app.status === '辞退（返送）' && app.assessmentItems.length && app.assessmentItems.every((x) => x.returnStatus === '返送済み')) app.status = '返送済み';
   else if (app.status === '返送済み' && app.assessmentItems.some((x) => x.returnStatus !== '返送済み')) app.status = '辞退（返送）';
+  refreshAppTax(app); // 返送対象の増減で課税対象額が変わるため税額も合わせる
   saveDB();
   send(res, 200, { ok: true, application: { ...app, payableAmount: payableAmount(app) } });
 });
@@ -1232,6 +1256,7 @@ route('POST', '/api/admin/applications/:id/assessment', async (req, res, p) => {
     return { ...app.assessmentItems[i], grade, price, note: it.note || '', photos: Array.isArray(it.photos) ? it.photos.slice(0, 6) : [] };
   });
   app.totalAmount = total;
+  refreshAppTax(app);
   app.status = '査定額提示済み';
   saveDB();
   send(res, 200, { ok: true, application: app });
@@ -1264,6 +1289,10 @@ route('PUT', '/api/admin/settings', async (req, res) => {
   if (!needAdmin(req, res)) return;
   const b = await readBody(req);
   for (const k of ['shopName', 'address', 'hours', 'permitNumber', 'shippingAddress']) if (b[k] !== undefined) db.settings[k] = b[k];
+  if (b.taxMode !== undefined) {
+    if (!TAX_MODES.includes(b.taxMode)) return send(res, 400, { ok: false, error: '価格表示（消費税）の設定が不正です' });
+    db.settings.taxMode = b.taxMode;
+  }
   saveDB();
   send(res, 200, { ok: true });
 });
