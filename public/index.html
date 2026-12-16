@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>トレカ買取</title>
 <style>
-:root{--bg:#f6f4ef;--card:#fff;--ink:#222;--mut:#777;--acc:#c8102e;--acc2:#1a7f4b;--line:#e3ded2}
+:root{--bg:#ffffff;--bg-sub:#f5f5f5;--card:#fff;--ink:#333;--ink-sub:#666;--mut:#8a8a8a;--acc:#c8102e;--acc2:#0a7d4f;--line:#e5e5e5}
 *{box-sizing:border-box}body{margin:0;font-family:system-ui,"Hiragino Sans",sans-serif;background:var(--bg);color:var(--ink)}
-header{background:#222;color:#fff;padding:14px 16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+header{background:#fff;color:var(--ink);padding:14px 16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
 header h1{font-size:20px;margin:0;cursor:pointer}
 nav{display:flex;gap:8px;flex-wrap:wrap}
 nav button,.btn{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px;font-size:15px;cursor:pointer;min-height:44px}
@@ -103,7 +103,7 @@ table{width:100%;border-collapse:collapse}th,td{border-bottom:1px solid var(--li
 .err{background:#fdecec;border:1px solid #e5a3a3;padding:10px;border-radius:8px;margin:10px 0}
 .ok{background:#e7f6ec;border:1px solid #9fd3ae;padding:10px;border-radius:8px;margin:10px 0}
 img.photo{width:84px;height:84px;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
-img.thumb{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:10px;border:1px solid var(--line);margin-bottom:8px;background:#eee}
+img.thumb{width:100%;aspect-ratio:63/88;object-fit:cover;border-radius:10px;border:1px solid var(--line);margin-bottom:8px;background:#eee}
 .cropWrap{position:fixed;inset:0;background:rgba(0,0,0,.65);display:flex;align-items:center;justify-content:center;z-index:60;padding:12px}
 .cropWrap.hidden{display:none}
 .cropPanel{background:#fff;border-radius:14px;padding:16px;max-width:560px;width:100%;max-height:94vh;overflow:auto}
@@ -128,6 +128,76 @@ img.thumb-s{width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px
 }
 h2{margin:18px 0 8px}h3{margin:14px 0 6px}
 footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-size:13px}
+
+/* ===== デザイン刷新（DESIGN.md / 承認済み見本）: 白基調・縦長写真＋価格ピル・下部ナビ・上部固定検索＋チップ・角丸8/4 ===== */
+:root{--bg:#ffffff;--bg-sub:#f5f5f5;--card:#ffffff;--ink:#333333;--ink-sub:#666666;--mut:#8a8a8a;--acc:#c8102e;--acc-active:#a50d26;--acc-soft:#fdeef0;--acc2:#0a7d4f;--line:#e5e5e5;--link:#0b6bcb;--ok:#0a7d4f;--warn:#b26a00;--badge-bg:#fff3c4;--badge-ink:#6b5200}
+body{background:var(--bg);color:var(--ink);font-size:15px;line-height:1.4;padding-bottom:calc(66px + env(safe-area-inset-bottom))}
+body.adminMode{padding-bottom:0}
+body.adminMode .bottomNav{display:none}
+h2{color:var(--ink-sub);font-size:20px}
+h3{color:var(--ink)}
+main{padding-top:8px}
+.card{border-radius:8px}
+nav button,.btn{border-radius:4px;font-weight:700}
+.btn.primary:active{background:var(--acc-active);border-color:var(--acc-active)}
+.burger,.drawerClose{border-radius:4px}
+.burger span{background:var(--ink)}
+.viewSeg button{border-radius:4px}
+.viewSeg button.on{background:#333;border-color:#333}
+.seg button{border-radius:4px}
+input,select,textarea{border-radius:4px;font-size:16px}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--ink);box-shadow:0 0 0 2px rgba(0,0,0,.08)}
+.price{color:var(--ink);font-variant-numeric:tabular-nums}
+.cname{font-weight:400}
+.badge{border:none;border-radius:4px;background:var(--badge-bg);color:var(--badge-ink);padding:2px 8px}
+.badge.limit{background:var(--acc-soft);color:var(--acc)}
+.badge.stop{background:#eeeeee;color:var(--mut)}
+.badge.sale{background:var(--badge-bg);color:var(--badge-ink)}
+.badge.newb{background:#e2f2e9;color:var(--ok)}
+.err,.ok{border-radius:4px}
+.cropPanel{border-radius:12px}
+.cropFrame{border-radius:8px;max-width:340px}
+/* 店名ヘッダー行（リスト画面） */
+.shopHead{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 0 2px}
+.shopHead .shopName{font-size:20px;font-weight:800;color:var(--ink);cursor:pointer;line-height:1.3}
+.listHead h2{margin:14px 0 6px;font-size:17px}
+/* 上部固定の検索バー＋カテゴリチップ */
+.stickyBar{position:sticky;top:0;z-index:40;background:#fff;margin:0 -16px;padding:8px 16px 6px}
+.searchWrap{position:relative}
+.searchWrap svg{position:absolute;left:12px;top:50%;transform:translateY(-50%);width:20px;height:20px;color:var(--mut);pointer-events:none}
+.searchWrap input{margin:0;height:44px;padding:10px 12px 10px 40px;background:var(--bg-sub);border:1px solid transparent;border-radius:4px}
+.searchWrap input:focus{background:#fff;border-color:var(--ink)}
+.chipRow{display:flex;gap:8px;overflow-x:auto;padding:8px 0 4px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.chipRow::-webkit-scrollbar{display:none}
+.chip{flex:none;min-height:40px;padding:8px 18px;border:1px solid var(--line);border-radius:4px;background:#fff;color:var(--ink);font-size:14px;cursor:pointer}
+.chip.on{background:#333;border-color:#333;color:#fff;font-weight:700}
+.catHidden{display:none}
+/* 縦長写真＋価格ピル＋バッジ重ね */
+.thumbWrap{position:relative;margin-bottom:8px;border-radius:8px;overflow:hidden;background:var(--bg-sub)}
+.thumbWrap img.thumb{width:100%;aspect-ratio:63/88;object-fit:cover;display:block;border:none;border-radius:0;margin:0;background:var(--bg-sub)}
+.thumbNone{aspect-ratio:63/88;display:flex;align-items:center;justify-content:center;color:#c4c4c4;font-size:42px;font-weight:800;background:var(--bg-sub)}
+.pricePill{position:absolute;left:8px;bottom:8px;max-width:calc(100% - 16px);background:rgba(0,0,0,.72);color:#fff;font-weight:700;font-size:14px;line-height:1.3;padding:3px 10px;border-radius:999px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+.badgeRow{position:absolute;top:8px;left:8px;display:flex;flex-direction:column;align-items:flex-start;gap:4px;max-width:calc(100% - 16px)}
+.badgeRow .badge{margin:0}
+.card.soldout .thumbWrap img.thumb,.card.soldout .thumbNone{opacity:.55}
+.cardGrid[data-cols="list"] .thumbWrap{max-width:260px}
+.cardGrid:not([data-cols="list"]) .badge{padding:2px 7px}
+@media(max-width:680px){
+.cardGrid:not([data-cols="list"]) .pricePill{font-size:12px;padding:2px 8px;left:6px;bottom:6px}
+.cardGrid:not([data-cols="list"]) .badgeRow{top:6px;left:6px}
+.cardGrid:not([data-cols="list"]) .thumbWrap{margin-bottom:6px}
+}
+/* 下部ナビ（お客様画面のみ。店舗管理への入口は出さない） */
+.bottomNav{position:fixed;left:0;right:0;bottom:0;z-index:65;background:#fff;border-top:1px solid var(--line)}
+.bottomNavInner{max-width:960px;margin:0 auto;display:grid;grid-template-columns:repeat(5,1fr);padding-bottom:env(safe-area-inset-bottom)}
+.bottomNav button{background:none;border:none;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:2px;min-height:56px;padding:6px 2px 7px;font-size:10px;color:var(--mut);position:relative}
+.bottomNav button svg{width:23px;height:23px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.bottomNav button.on{color:var(--ink);font-weight:700}
+.bnCircle{width:52px;height:52px;border-radius:50%;background:var(--acc);color:#fff;display:flex;align-items:center;justify-content:center;font-size:21px;font-weight:800;margin-top:-24px;border:3px solid #fff;position:relative;line-height:1}
+.bnCircle svg{width:24px;height:24px;stroke:#fff}
+.bnCount{position:absolute;top:-4px;right:-6px;min-width:19px;height:19px;padding:0 5px;border-radius:999px;background:#333;color:#fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;border:2px solid #fff}
+.bnCount.hidden{display:none}
+footer{padding-bottom:8px}
 </style>
 </head>
 <body>
@@ -179,12 +249,14 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
 
   <!-- 買取リスト -->
   <section id="view-list">
-    <div class="listHead"><h2>買取リスト</h2><button id="menuBtn" class="burger menuOpen" aria-label="メニューを開く"><span></span><span></span><span></span></button></div>
-    <div id="homeNotices"></div>
-    <div class="row">
-      <div style="flex:2;min-width:180px"><input id="q" placeholder="カード名で検索"></div>
-      <div style="flex:1;min-width:140px"><select id="catSel"><option value="">すべてのカテゴリ</option></select></div>
+    <div class="shopHead"><div class="shopName" id="topShopName" onclick="show('list')">カードショップ</div><button id="menuBtn" class="burger menuOpen" aria-label="メニューを開く"><span></span><span></span><span></span></button></div>
+    <div class="stickyBar">
+      <div class="searchWrap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg><input id="q" placeholder="カード名で検索" aria-label="カード名で検索"></div>
+      <div class="chipRow" id="catChips"></div>
+      <select id="catSel" class="catHidden" aria-hidden="true" tabindex="-1"><option value="">すべてのカテゴリ</option></select>
     </div>
+    <div class="listHead"><h2>買取リスト</h2></div>
+    <div id="homeNotices"></div>
     <label>買取方法</label>
     <div class="seg" id="methodSeg">
       <button data-m="store" class="on">店頭買取</button>
@@ -546,6 +618,16 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
     </div>
   </section>
 </main>
+<!-- 下部ナビ（お客様画面の主要導線。店舗管理への入口はここにも出さない） -->
+<nav class="bottomNav" aria-label="主要メニュー">
+  <div class="bottomNavInner">
+    <button data-bn="list" onclick="show('list')"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7"/><rect x="13" y="4" width="7" height="7"/><rect x="4" y="13" width="7" height="7"/><rect x="13" y="13" width="7" height="7"/></svg><span>リスト</span></button>
+    <button data-bn="contact" onclick="show('contact')"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.3a2.6 2.6 0 1 1 3.6 2.4c-.8.35-1.1.8-1.1 1.8"/><circle cx="12" cy="17" r=".6" fill="currentColor"/></svg><span>お問い合わせ</span></button>
+    <button data-bn="cart" onclick="show('cart')"><span class="bnCircle">買<span class="bnCount hidden" id="bnCartCount"></span></span><span>カート</span></button>
+    <button data-bn="mypage" onclick="show('mypage')"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.6"/><path d="M4.5 20c1.4-3.4 4.2-5 7.5-5s6.1 1.6 7.5 5"/></svg><span>マイページ</span></button>
+    <button data-bn="menu" onclick="openDrawer()"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span>メニュー</span></button>
+  </div>
+</nav>
 <footer><span id="footShop"></span> ｜ トレカ買取申込サイト ｜ <a href="#" onclick="show('contact');return false;">お問い合わせ</a> ｜ <a href="#" onclick="show('terms');return false;">利用規約</a> ｜ <a href="#" onclick="show('privacy');return false;">プライバシーポリシー</a></footer>
 
 <!-- 本人確認書類のA4印刷用エリア（印刷時のみ表示される） -->
@@ -560,7 +642,7 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
   </div>
 </div>
 
-<!-- カード画像トリミング編集（管理画面からのみ使用。枠は買取リスト表示と同じ16:9） -->
+<!-- カード画像トリミング編集（管理画面からのみ使用。枠は買取リスト表示と同じ縦長63:88） -->
 <div id="cropWrap" class="cropWrap hidden">
   <div class="cropPanel">
     <h3 style="margin-top:0">画像の切り取り</h3>
@@ -581,7 +663,7 @@ footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-siz
         <button type="button" class="btn" data-bg="#222222">黒</button>
       </div>
     </div>
-    <p class="mut" id="cropHint">画像をドラッグして位置を調整し、スライダーで拡大・縮小できます。枠（16:9）が買取リストでの表示範囲です。</p>
+    <p class="mut" id="cropHint">画像をドラッグして位置を調整し、スライダーで拡大・縮小できます。枠（縦長63:88）が買取リストでの表示範囲です。</p>
     <div class="row"><button type="button" class="btn primary" id="cropOk">この範囲で決定</button><button type="button" class="btn" id="cropCancel">キャンセル</button></div>
   </div>
 </div>
@@ -606,6 +688,7 @@ function show(view){
   if(view==='terms'||view==='privacy')renderLegal();
   if(isAdmin)window.scrollTo(0,0);
   if(view==='cart')renderCart(); if(view==='mypage')loadMypage(); if(view==='admin')initAdmin(); if(view==='contact')initContact();
+  syncBottomNav(view);
 }
 const fmtDate=s=>s?new Date(s).toLocaleString('ja-JP'):'';
 document.querySelectorAll('#custNav button[data-view]').forEach(b=>b.onclick=()=>show(b.dataset.view));
@@ -656,10 +739,12 @@ async function loadPublic(){
   pub=await api('/api/public');
   $('#shopTitle').textContent=pub.shop.name+' トレカ買取';
   $('#footShop').textContent=pub.shop.name;
+  const tsn=$('#topShopName'); if(tsn)tsn.textContent=pub.shop.name;
   renderLegal();
   $('#shopInfo').innerHTML=`所在地：${pub.shop.address||'未設定'}<br>営業時間：${pub.shop.hours||'未設定'}<br>古物商許可番号：${pub.shop.permitNumber||'未設定'}<br>宅配送付先：${pub.shop.shippingAddress||'未設定'}`;
   const cs=$('#catSel'); cs.innerHTML='<option value="">すべてのカテゴリ</option>'+pub.categories.map(c=>`<option>${c}</option>`).join('');
   const ab=$('#aBadge'); ab.innerHTML='<option value="">なし</option>'+pub.badges.map(b=>`<option>${b}</option>`).join('');
+  renderCatChips();
   renderNotices();
   renderCards();
 }
@@ -695,19 +780,36 @@ function priceOfKind(c,kind){
 function kindConfigured(c,kind){const d=kindDefOf(kind);return d.key==='raw'||c[d.storeField]!=null||c[d.mailField]!=null;}
 /* 申込明細の種類表示（自由記入の明細には付けない） */
 function kindLabel(it){return it&&it.cardId?'（'+kindDefOf(it.kind).label+'）':'';}
+/* バッジの色ルール: 強化買取=黄、店頭/郵送限定=薄赤、その他=黄、受付終了=グレー */
+function badgeClass(b){return (b==='店頭買取限定'||b==='郵送買取限定')?'badge limit':'badge';}
+
+/* カテゴリチップ（横スクロール）。選択は従来のカテゴリ絞り込み（#catSel）と連動する */
+function renderCatChips(){
+  const wrap=$('#catChips'); if(!wrap||!pub)return;
+  const cur=$('#catSel').value;
+  const cats=[''].concat(pub.categories||[]);
+  wrap.innerHTML=cats.map(c=>`<button type="button" class="chip${c===cur?' on':''}" data-cat="${escAttr(c)}">${c?esc(c):'すべて'}</button>`).join('');
+  wrap.querySelectorAll('.chip').forEach(b=>b.onclick=()=>{$('#catSel').value=b.dataset.cat;renderCatChips();renderCards();});
+}
+/* 下部ナビの選択状態と管理画面での非表示 */
+function syncBottomNav(view){
+  document.body.classList.toggle('adminMode',view==='admin');
+  const map={list:'list',contact:'contact',cart:'cart',mypage:'mypage',auth:'mypage'};
+  const key=map[view]||'';
+  document.querySelectorAll('.bottomNav button[data-bn]').forEach(b=>b.classList.toggle('on',b.dataset.bn===key));
+}
 function renderCards(){
   const q=($('#q').value||'').toLowerCase(), cat=$('#catSel').value;
   const grid=$('#cardGrid'); grid.innerHTML='';
   pub.cards.filter(c=>(!q||c.name.toLowerCase().includes(q))&&(!cat||c.category===cat)).forEach(c=>{
     const blocked=(method==='mail'&&c.badge==='店頭買取限定')||(method==='store'&&c.badge==='郵送買取限定');
     const extraKinds=KIND_DEFS.filter(k=>k.key!=='raw'&&kindConfigured(c,k.key));
-    const d=document.createElement('div'); d.className='card';
-    d.innerHTML=`${c.image?`<img class="thumb" src="${c.image}" alt="">`:''}${c.badge?`<span class="badge">${c.badge}</span>`:''}${c.soldOut?'<span class="badge stop">受付終了（買取上限に到達）</span>':''}
-      <div class="cname"><b>${c.name}</b> <span class="mut">${c.category||''}</span></div>
+    const d=document.createElement('div'); d.className='card'+(c.soldOut?' soldout':'');
+    d.innerHTML=`<div class="thumbWrap">${c.image?`<img class="thumb" loading="lazy" src="${c.image}" alt="">`:`<div class="thumbNone">${esc((c.name||'').slice(0,1))}</div>`}<div class="badgeRow">${c.badge?`<span class="${badgeClass(c.badge)}">${c.badge}</span>`:''}${c.soldOut?'<span class="badge stop">受付終了（買取上限に到達）</span>':''}</div><span class="pricePill">${method==='store'?'店頭':'郵送'} ${yen(priceOf(c))}</span></div>
+      <div class="cname">${c.name} <span class="mut">${c.category||''}</span></div>
       <div class="price">${yen(priceOf(c))}<span class="mut" style="font-size:13px">（素体）</span></div>
-      <div class="mut sub">店頭 ${yen(c.storePrice)} ／ 郵送 ${yen(c.mailPrice)}${c.bonusPercent?` ／ 買取アップ率 +${c.bonusPercent}%`:''}</div>
+      <div class="mut sub">${method==='store'?'郵送':'店頭'} ${yen(method==='store'?c.mailPrice:c.storePrice)}${c.remainingCount!=null?` ・ 残り受付 ${c.remainingCount} 枚`:''}${c.bonusPercent?` ／ 買取アップ率 +${c.bonusPercent}%`:''}</div>
       ${extraKinds.map(k=>{const here=priceOfKind(c,k.key);return `<div class="psabox" style="font-weight:700">${k.label}価格：${here!=null?yen(here):'この方法では受付なし'}<br><span class="mut" style="font-weight:400">${k.label} 店頭 ${c[k.storeField]!=null?yen(c[k.storeField]):'受付なし'} ／ 郵送 ${c[k.mailField]!=null?yen(c[k.mailField]):'受付なし'}</span></div>`;}).join('')}
-      ${c.remainingCount!=null?`<div class="mut">残り受付 ${c.remainingCount} 枚</div>`:''}
       <div class="row"><select id="kind-${c.id}" style="width:auto">${KIND_DEFS.map(k=>{const p=priceOfKind(c,k.key);const dis=k.key!=='raw'&&p==null;return `<option value="${k.key}" ${dis?'disabled':''}>${k.label}${dis?'（受付なし）':''}</option>`;}).join('')}</select><input type="number" min="1" value="1" style="width:80px" id="qty-${c.id}">
       <button class="btn primary" ${blocked||c.soldOut?'disabled':''}>カートに入れる</button></div>
       ${blocked?'<div class="mut">この買取方法では申込できません</div>':''}`;
@@ -737,7 +839,7 @@ document.querySelectorAll('#methodSeg button').forEach(b=>b.onclick=()=>{
   if(removed){updateCartCount(); msg('買取方法を変更したため、この方法で受け付けていない種類の明細をカートから外しました');}
   renderCards();renderCart();
 });
-function updateCartCount(){const n=Object.values(cart).reduce((a,b)=>a+b,0);$('#cartCount').textContent=n?`(${n})`:'';}
+function updateCartCount(){const n=Object.values(cart).reduce((a,b)=>a+b,0);$('#cartCount').textContent=n?`(${n})`:'';const bn=$('#bnCartCount');if(bn){bn.textContent=n;bn.classList.toggle('hidden',!n);}}
 
 /* カートのキーは「カードID|種類」。同じカードでも種類ごとに別明細になる */
 function cartEntries(){return Object.entries(cart).map(([key,qty])=>{const [id,kind]=key.split('|');return {key,card:pub.cards.find(c=>c.id===id),kind:KIND_DEFS.some(k=>k.key===kind)?kind:'raw',qty};}).filter(e=>e.card);}
@@ -1414,10 +1516,10 @@ function fileToDataURLCompressed(f){
 }
 async function uploadCardImageData(cardId,data){await api(`/api/admin/cards/${cardId}/image`,{method:'POST',headers:aHead(),body:JSON.stringify({data})});}
 
-/* カード画像トリミング編集：枠はお客様側リスト表示と同じ16:9。
+/* カード画像トリミング編集：枠はお客様側リスト表示と同じ縦長63:88。
    切り取り結果は Canvas で 960×540 の JPEG を生成してアップロードする。
-   「全体を表示」モードでは写真全体を余白付きで 16:9 に収める。 */
-const CROP_RATIO=16/9, CROP_OUT_W=960, CROP_OUT_H=540;
+   「全体を表示」モードでは写真全体を余白付きで縦長63:88に収める。 */
+const CROP_RATIO=63/88, CROP_OUT_W=630, CROP_OUT_H=880;
 let cropState=null;
 function cropBaseScale(){const st=cropState,iw=st.img.naturalWidth,ih=st.img.naturalHeight;
   return st.mode==='crop'?Math.max(st.fw/iw,st.fh/ih):Math.min(st.fw/iw,st.fh/ih);}
@@ -1447,7 +1549,7 @@ function openCropEditor(file){
       document.querySelectorAll('#cropBgBtns button').forEach(b=>b.classList.toggle('on',b.dataset.bg==='#ffffff'));
       $('#cropZoom').value=100;
       $('#cropZoomRow').classList.remove('hidden');$('#cropBgRow').classList.add('hidden');
-      $('#cropHint').textContent='画像をドラッグして位置を調整し、スライダーで拡大・縮小できます。枠（16:9）が買取リストでの表示範囲です。';
+      $('#cropHint').textContent='画像をドラッグして位置を調整し、スライダーで拡大・縮小できます。枠（縦長63:88）が買取リストでの表示範囲です。';
       cropState={img,url,fw,fh,mode:'crop',bg:'#ffffff',zoom:1,ds:1,x:0,y:0,resolve,done:false};
       cropResetView();
     };
@@ -1463,8 +1565,8 @@ document.querySelectorAll('#cropModeSeg button').forEach(b=>b.onclick=()=>{
   $('#cropZoomRow').classList.toggle('hidden',fit);
   $('#cropBgRow').classList.toggle('hidden',!fit);
   $('#cropHint').textContent=fit
-    ? '写真全体を枠（16:9）に収めて表示します。余白の色を選べます。'
-    : '画像をドラッグして位置を調整し、スライダーで拡大・縮小できます。枠（16:9）が買取リストでの表示範囲です。';
+    ? '写真全体を枠（縦長63:88）に収めて表示します。余白の色を選べます。'
+    : '画像をドラッグして位置を調整し、スライダーで拡大・縮小できます。枠（縦長63:88）が買取リストでの表示範囲です。';
   cropResetView();
 });
 document.querySelectorAll('#cropBgBtns button').forEach(b=>b.onclick=()=>{
