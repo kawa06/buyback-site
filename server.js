@@ -55,7 +55,7 @@ const INACTIVE = ['辞退（返送）', 'キャンセル', '返送済み'];
 function defaultDB() {
   return {
     settings: {
-      shopName: 'カードショップ', address: '', hours: '', permitNumber: '', shippingAddress: '',
+      shopName: 'カードショップ', shopIcon: '', address: '', hours: '', permitNumber: '', shippingAddress: '',
       adminPassHash: null, appSeq: 0, inquirySeq: 0,
       adminEmail: '', mailAuthEnabled: false,
     },
@@ -84,6 +84,8 @@ function loadDB() {
   try {
     // 旧データに無い設定項目（2段階認証など）をデフォルトで補完する
     db.settings = Object.assign(defaultDB().settings, db.settings);
+    // 店舗アイコンは後から追加した項目。旧データには無いので空文字（未設定＝店名のみ表示）で補完する
+    if (typeof db.settings.shopIcon !== 'string' || (db.settings.shopIcon && !db.settings.shopIcon.startsWith('/uploads/'))) db.settings.shopIcon = '';
     // 2段階認証は廃止したため、旧データで有効になっていても起動時に強制的に無効化し、
     // パスワードのみでログインできる状態に戻す（ロックアウト防止）。旧項目も除去する
     let migrated = false;
@@ -462,7 +464,7 @@ route('GET', '/api/public', async (req, res) => {
   const s = db.settings;
   send(res, 200, {
     ok: true,
-    shop: { name: s.shopName, address: s.address, hours: s.hours, permitNumber: s.permitNumber, shippingAddress: s.shippingAddress },
+    shop: { name: s.shopName, icon: imageUrlOrEmpty(s.shopIcon), address: s.address, hours: s.hours, permitNumber: s.permitNumber, shippingAddress: s.shippingAddress },
     cards: db.cards.filter((c) => c.active).map(publicCard),
     notices: sortNotices(db.notices.filter((n) => n.published)).map(publicNotice),
     categories: [...new Set(db.cards.map((c) => c.category).filter(Boolean))],
@@ -816,6 +818,7 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   db.settings.mailAuthEnabled = false;
   db.settings.adminEmail = '';
   db.mailCodes = [];
+  deleteUploadFile(db.settings.shopIcon); db.settings.shopIcon = '';
   db.settings.shopName = 'カードショップ';
   db.settings.address = ''; db.settings.hours = ''; db.settings.permitNumber = ''; db.settings.shippingAddress = '';
   // 会員の2段階認証設定も無効化する（データ保持モードでも、買い手・会員が一から設定し直せるように）
@@ -905,7 +908,7 @@ route('GET', '/api/admin/overview', async (req, res) => {
         paidCount: st.count, totalAmount: st.amount,
       };
     }),
-    settings: { shopName: db.settings.shopName, address: db.settings.address, hours: db.settings.hours, permitNumber: db.settings.permitNumber, shippingAddress: db.settings.shippingAddress },
+    settings: { shopName: db.settings.shopName, shopIcon: imageUrlOrEmpty(db.settings.shopIcon), address: db.settings.address, hours: db.settings.hours, permitNumber: db.settings.permitNumber, shippingAddress: db.settings.shippingAddress },
     rankTiers: db.rankTiers, badges: BADGES, statuses: STATUSES,
   });
 });
@@ -1232,6 +1235,30 @@ route('POST', '/api/admin/applications/:id/assessment', async (req, res, p) => {
   app.status = '査定額提示済み';
   saveDB();
   send(res, 200, { ok: true, application: app });
+});
+/* 店舗アイコン（店名の横に表示する画像）：管理画面から設定・差し替え・削除できる。
+   未設定（空文字）のときはお客様画面に何も表示しない（従来どおり店名のみ） */
+route('POST', '/api/admin/shop-icon', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const b = await readBody(req);
+  const m = /^data:image\/(jpeg|png);base64,(.+)$/.exec(b.data || '');
+  if (!m) return send(res, 400, { ok: false, error: 'JPEG/PNG画像が必要です' });
+  const buf = Buffer.from(m[2], 'base64');
+  if (!buf.length || buf.length > 5 * 1024 * 1024) return send(res, 400, { ok: false, error: '画像サイズが大きすぎます（5MBまで）' });
+  const ext = m[1] === 'jpeg' ? 'jpg' : 'png';
+  const fname = `shop-icon-${Date.now()}-${crypto.randomBytes(3).toString('hex')}.${ext}`;
+  fs.writeFileSync(path.join(UPLOAD_DIR, fname), buf);
+  deleteUploadFile(db.settings.shopIcon);
+  db.settings.shopIcon = '/uploads/' + fname;
+  saveDB();
+  send(res, 200, { ok: true, url: db.settings.shopIcon });
+});
+route('DELETE', '/api/admin/shop-icon', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  deleteUploadFile(db.settings.shopIcon);
+  db.settings.shopIcon = '';
+  saveDB();
+  send(res, 200, { ok: true, url: '' });
 });
 route('PUT', '/api/admin/settings', async (req, res) => {
   if (!needAdmin(req, res)) return;
