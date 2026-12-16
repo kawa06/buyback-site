@@ -271,7 +271,7 @@ footer{padding-bottom:8px}
     </div>
     <p class="mut">表示価格は選択中の買取方法の価格です。限定バッジのあるカードは、その方法でのみ申し込めます。</p>
     <div class="viewSeg" id="viewSeg"><span class="lbl">表示</span><button data-v="list">1列</button><button data-v="2">2列</button><button data-v="3">3列</button><button data-v="4">4列</button><button data-v="5">5列</button></div>
-    <div class="cardGrid" id="cardGrid" data-cols="2"></div>
+    <div class="cardGrid" id="cardGrid" data-cols="3"></div>
     <h3>店舗情報（特定商取引法に基づく表示）</h3>
     <div class="card" id="shopInfo"></div>
   </section>
@@ -845,9 +845,9 @@ function renderCards(){
   if(!grid.children.length) grid.innerHTML='<p class="mut">該当するカードがありません。</p>';
 }
 $('#q').oninput=renderCards; $('#catSel').onchange=renderCards;
-/* 買取リストの表示切替（リスト／2列／3列／4列／5列）。デフォルトは2列。選択は保存して次回も維持する */
-let cardView=localStorage.getItem('cardView')||'2';
-if(!['2','3','4','5','list'].includes(cardView))cardView='2';
+/* 買取リストの表示切替（リスト／2列／3列／4列／5列）。デフォルトは3列。選択は保存して次回も維持する */
+let cardView=localStorage.getItem('cardView')||'3';
+if(!['2','3','4','5','list'].includes(cardView))cardView='3';
 function applyCardView(){
   $('#cardGrid').dataset.cols=cardView;
   document.querySelectorAll('#viewSeg button').forEach(b=>b.classList.toggle('on',b.dataset.v===cardView));
