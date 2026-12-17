@@ -20,11 +20,30 @@ const DB_FILE = path.join(DATA_DIR, 'db.json');
 const PUBLIC_DIR = path.join(__dirname, 'public');
 
 const DEFAULT_RANK_TIERS = [
-  { id: 'regular', name: 'レギュラー', minCount: 0, minAmount: 0, bonusPercent: 0, perks: '通常買取' },
-  { id: 'bronze', name: 'ブロンズ', minCount: 3, minAmount: 30000, bonusPercent: 3, perks: '買取金額 +3%' },
-  { id: 'silver', name: 'シルバー', minCount: 10, minAmount: 150000, bonusPercent: 5, perks: '買取金額 +5%' },
-  { id: 'gold', name: 'ゴールド', minCount: 25, minAmount: 500000, bonusPercent: 10, perks: '買取金額 +10%' },
+  { id: 'regular', name: 'レギュラー', minCount: 0, minAmount: 0, bonusPercent: 0, perks: '通常買取', icon: '' },
+  { id: 'bronze', name: 'ブロンズ', minCount: 3, minAmount: 30000, bonusPercent: 3, perks: '買取金額 +3%', icon: '' },
+  { id: 'silver', name: 'シルバー', minCount: 10, minAmount: 150000, bonusPercent: 5, perks: '買取金額 +5%', icon: '' },
+  { id: 'gold', name: 'ゴールド', minCount: 25, minAmount: 500000, bonusPercent: 10, perks: '買取金額 +10%', icon: '' },
 ];
+/* 保存済みランク設定の正規化：旧データ（icon無し）・不正値を安全な形にそろえる。
+   icon は /uploads/ の画像URLのみ有効で、それ以外は ''（未設定＝ランク名のみ表示） */
+function normalizeRankTiers(input) {
+  const list = (Array.isArray(input) && input.length) ? input : DEFAULT_RANK_TIERS;
+  return list.map((t, i) => {
+    const d = DEFAULT_RANK_TIERS[i] || {};
+    const src = (t && typeof t === 'object') ? t : {};
+    return {
+      id: (typeof src.id === 'string' && src.id) ? src.id : (d.id || ('tier' + i)),
+      name: (typeof src.name === 'string' && src.name.trim()) ? src.name.trim().slice(0, 20) : (d.name || ('ランク' + (i + 1))),
+      minCount: Math.max(0, parseInt(src.minCount, 10) || 0),
+      minAmount: Math.max(0, parseInt(src.minAmount, 10) || 0),
+      bonusPercent: Number(src.bonusPercent) || 0, // yen() は後方定義のためここでは直接計算する（loadDBは定義前に走る）
+      perks: typeof src.perks === 'string' ? src.perks : (d.perks || ''),
+      icon: (typeof src.icon === 'string' && src.icon.startsWith('/uploads/')) ? src.icon : '',
+    };
+  });
+}
+function rankTiersView() { return normalizeRankTiers(db.rankTiers); }
 const BADGES = ['店頭買取限定', '郵送買取限定', '強化買取中', '期間限定', '新着'];
 /* 買取の種類（価格区分）：カード1件が種類ごとの店頭／郵送価格を持ち、価格が未設定（null）の種類は受付なし。
    raw（素体）は storePrice/mailPrice（数値）を使い、それ以外の種類は専用フィールドで未設定=null とする。
@@ -336,6 +355,12 @@ function loadDB() {
         }
       }
     }
+    // ランクアイコンは後から追加した項目。旧データは icon='' で補完し、表示は従来どおり
+    {
+      const before = JSON.stringify(db.rankTiers);
+      db.rankTiers = normalizeRankTiers(db.rankTiers);
+      if (JSON.stringify(db.rankTiers) !== before) migrated = true;
+    }
     if (migrated) saveDB();
   } catch (e) {
     // マイグレーションで失敗しても、読み込めたデータ自体は保持して起動する（初期化しない）
@@ -464,7 +489,7 @@ function memberStats(memberId) {
 }
 function rankFor(memberId) {
   const st = memberStats(memberId);
-  const tiers = [...db.rankTiers].sort((a, b) => a.minCount - b.minCount || a.minAmount - b.minAmount);
+  const tiers = [...rankTiersView()].sort((a, b) => a.minCount - b.minCount || a.minAmount - b.minAmount);
   let cur = tiers[0], next = null;
   for (const t of tiers) {
     if (st.count >= t.minCount && st.amount >= t.minAmount) cur = t; else { next = t; break; }
@@ -718,7 +743,7 @@ route('GET', '/api/public', async (req, res) => {
     cards: db.cards.filter((c) => c.active).map((c) => publicCard(c)),
     notices: sortNotices(db.notices.filter((n) => n.published)).map(publicNotice),
     categories: [...new Set(db.cards.map((c) => c.category).filter(Boolean))],
-    rankTiers: db.rankTiers, badges: BADGES,
+    rankTiers: rankTiersView(), badges: BADGES,
   });
 });
 route('POST', '/api/member/register', async (req, res) => {
@@ -1071,6 +1096,9 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   // 会員の2段階認証設定も無効化する（データ保持モードでも、買い手・会員が一から設定し直せるように）
   for (const m of db.members) { m.mailAuthEnabled = false; }
   db.sessions = db.sessions.filter((s) => s.kind !== 'member-pending');
+  // ランクアイコンは店舗のブランディングのため、データ保持モードでも画像と設定を必ず消去する
+  for (const t of normalizeRankTiers(db.rankTiers)) deleteUploadFile(t.icon);
+  db.rankTiers = normalizeRankTiers(db.rankTiers).map((t) => ({ ...t, icon: '' }));
   if (wipe) {
     db.cards = []; db.applications = []; db.members = []; db.inquiries = []; db.notices = [];
     db.rankTiers = JSON.parse(JSON.stringify(DEFAULT_RANK_TIERS));
@@ -1144,6 +1172,7 @@ route('GET', '/api/admin/overview', async (req, res) => {
           // 会員番号は店舗管理だけに含める（退会済み会員の申込では出さない）
           memberNumber: mem && !mem.withdrawn ? (mem.memberNumber || '') : '',
           memberRank: mem && !mem.withdrawn ? rankFor(a.memberId).tier.name : null,
+          memberRankIcon: mem && !mem.withdrawn ? (rankFor(a.memberId).tier.icon || '') : '',
           // 申込時点の照合用：申込した会員の本人確認ステータス（退会済み・ゲストは null）
           memberIdVerifyStatus: mem && !mem.withdrawn ? ((mem.idVerify && mem.idVerify.status) || 'none') : null,
         };
@@ -1161,7 +1190,7 @@ route('GET', '/api/admin/overview', async (req, res) => {
       };
     }),
     settings: { shopName: db.settings.shopName, shopIcon: imageUrlOrEmpty(db.settings.shopIcon), taxMode: taxModeOf(db.settings.taxMode), address: db.settings.address, hours: db.settings.hours, permitNumber: db.settings.permitNumber, shippingAddress: db.settings.shippingAddress },
-    rankTiers: db.rankTiers, badges: BADGES, statuses: STATUSES,
+    rankTiers: rankTiersView(), badges: BADGES, statuses: STATUSES,
   });
 });
 /* 会員詳細（店舗管理のみ）：会員証バーコード／会員番号を読み取ったときに開く画面のデータ。
@@ -1644,13 +1673,55 @@ route('PUT', '/api/admin/rank-tiers', async (req, res) => {
   if (!needAdmin(req, res)) return;
   const b = await readBody(req);
   if (!Array.isArray(b.tiers) || !b.tiers.length) return send(res, 400, { ok: false, error: 'ランク設定が必要です' });
-  db.rankTiers = b.tiers.map((t, i) => ({
-    id: t.id || ('tier' + i), name: t.name || ('ランク' + (i + 1)),
-    minCount: Math.max(0, parseInt(t.minCount, 10) || 0), minAmount: Math.max(0, parseInt(t.minAmount, 10) || 0),
-    bonusPercent: yen(t.bonusPercent), perks: t.perks || '',
-  }));
+  // アイコンは専用APIでのみ変更する。名前・条件の保存では既存アイコンをIDで引き継ぐ
+  const curIcons = {};
+  for (const t of normalizeRankTiers(db.rankTiers)) curIcons[t.id] = t.icon;
+  const tiers = [];
+  for (let i = 0; i < b.tiers.length; i++) {
+    const t = b.tiers[i] || {};
+    const id = (typeof t.id === 'string' && t.id) ? t.id : ('tier' + i);
+    const name = typeof t.name === 'string' ? t.name.trim() : '';
+    if (!name || name.length > 20) return send(res, 400, { ok: false, error: 'ランク名は1〜20文字で入力してください' });
+    tiers.push({
+      id, name,
+      minCount: Math.max(0, parseInt(t.minCount, 10) || 0), minAmount: Math.max(0, parseInt(t.minAmount, 10) || 0),
+      bonusPercent: yen(t.bonusPercent), perks: typeof t.perks === 'string' ? t.perks : '',
+      icon: curIcons[id] || '',
+    });
+  }
+  db.rankTiers = tiers;
   saveDB();
-  send(res, 200, { ok: true, rankTiers: db.rankTiers });
+  send(res, 200, { ok: true, rankTiers: rankTiersView() });
+});
+/* ランクアイコン（ランク名の横に表示する画像）：ランクごとに設定・差し替え・削除できる。
+   未設定（空文字）のときはランク名のみの従来表示。店舗アイコンと同じ保存方式 */
+route('POST', '/api/admin/rank-tiers/:id/icon', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  db.rankTiers = normalizeRankTiers(db.rankTiers);
+  const tier = db.rankTiers.find((t) => t.id === p.id);
+  if (!tier) return send(res, 404, { ok: false, error: 'ランクが見つかりません' });
+  const b = await readBody(req);
+  const m = /^data:image\/(jpeg|png);base64,(.+)$/.exec(b.data || '');
+  if (!m) return send(res, 400, { ok: false, error: 'JPEG/PNG画像が必要です' });
+  const buf = Buffer.from(m[2], 'base64');
+  if (!buf.length || buf.length > 5 * 1024 * 1024) return send(res, 400, { ok: false, error: '画像サイズが大きすぎます（5MBまで）' });
+  const ext = m[1] === 'jpeg' ? 'jpg' : 'png';
+  const fname = `rank-icon-${tier.id}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}.${ext}`;
+  fs.writeFileSync(path.join(UPLOAD_DIR, fname), buf);
+  deleteUploadFile(tier.icon);
+  tier.icon = '/uploads/' + fname;
+  saveDB();
+  send(res, 200, { ok: true, url: tier.icon, rankTiers: rankTiersView() });
+});
+route('DELETE', '/api/admin/rank-tiers/:id/icon', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  db.rankTiers = normalizeRankTiers(db.rankTiers);
+  const tier = db.rankTiers.find((t) => t.id === p.id);
+  if (!tier) return send(res, 404, { ok: false, error: 'ランクが見つかりません' });
+  deleteUploadFile(tier.icon);
+  tier.icon = '';
+  saveDB();
+  send(res, 200, { ok: true, url: '', rankTiers: rankTiersView() });
 });
 
 /* ---- Star CloudPRNT（レシート／ラベルプリンター連携） ----
