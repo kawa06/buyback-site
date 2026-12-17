@@ -245,6 +245,26 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--ink);box
 .chipRow::-webkit-scrollbar{display:none}
 .chip{flex:none;min-height:40px;padding:8px 18px;border:1px solid var(--line);border-radius:4px;background:#fff;color:var(--ink);font-size:14px;cursor:pointer}
 .chip.on{background:#333;border-color:#333;color:#fff;font-weight:700}
+/* 売上集計・買取集計（店舗管理のみ・図で集計。外部ライブラリなしの自前SVG） */
+.kpiGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:10px 0}
+.kpiCard{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px}
+.kpiCard .kpiLabel{font-size:13px;color:var(--mut);font-weight:700}
+.kpiCard .kpiValue{font-size:22px;font-weight:800;margin-top:2px;word-break:break-all}
+.kpiCard .kpiSub{font-size:12px;color:var(--mut);margin-top:2px}
+.chartCard{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin:10px 0}
+.chartCard h4{margin:0 0 8px}
+.chartWrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.chartTip{min-height:22px;font-size:14px;font-weight:700;margin-top:6px}
+.chartLegend{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--mut);margin-top:4px}
+.chartLegend .sw{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:4px;vertical-align:-1px}
+.hbarRow{display:grid;grid-template-columns:minmax(90px,34%) 1fr auto;gap:8px;align-items:center;margin:6px 0;font-size:14px}
+.hbarRow .hbarLabel{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hbarTrack{background:var(--bg-sub);border-radius:6px;height:18px;overflow:hidden}
+.hbarFill{height:100%;border-radius:6px;background:var(--acc)}
+.hbarFill.green{background:var(--acc2)}
+.hbarRow .hbarValue{font-weight:700;white-space:nowrap}
+.analyticsPeriod{display:flex;gap:8px;overflow-x:auto;padding:8px 0 4px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.analyticsPeriod::-webkit-scrollbar{display:none}
 .catHidden{display:none}
 /* 縦長写真＋価格ピル＋バッジ重ね */
 .thumbWrap{position:relative;margin-bottom:8px;border-radius:8px;overflow:hidden;background:var(--bg-sub)}
@@ -324,6 +344,7 @@ tr.memberHit td{background:var(--acc-soft)}
     <button data-t="aSecCards">カード管理</button>
     <button data-t="aSecApps">申込一覧</button>
     <button data-t="aSecHistory">履歴</button>
+    <button data-t="aSecAnalytics">買取集計</button>
     <button data-t="aSecPayments">振込待ち一覧</button>
     <button data-t="aSecReturns">返送一覧</button>
     <button data-t="aSecMembers">お客様一覧・店頭査定</button>
@@ -705,6 +726,21 @@ tr.memberHit td{background:var(--acc-soft)}
       <h3>履歴（支払い完了）</h3>
       <p class="mut">支払いが完了した申込は申込一覧からここへ移ります。明細・査定・承諾サイン・振込証跡写真・支払い完了日時・お支払い額を確認できます（データは削除されません）。一部返送の申込も分割されず申込ごとここへ移り、返送分の「返送済み」操作は各申込の査定結果から行えます（返送一覧にも引き続き表示されます）。</p>
       <div id="aHistory"></div>
+      </div>
+      <div id="aSecAnalytics">
+      <h3>買取集計</h3>
+      <p class="mut">「支払い完了」の申込だけを集計します。金額は実際に支払った額（返送分を除く）で、支払い日時（無い旧申込は申込日時）を日本時間の日付で数えます。種類別・カテゴリ別は返送分を除く査定明細（1枚ごとの査定額）の合計で、ランクアップ額・消費税の加算分は含みません。</p>
+      <div class="analyticsPeriod" id="buyPeriodChips"></div>
+      <div class="row hidden" id="buyCustomRow" style="align-items:center">
+        <label style="margin:0">開始日<input id="buyFrom" type="date" style="width:auto;margin:0 4px"></label>
+        <label style="margin:0">終了日<input id="buyTo" type="date" style="width:auto;margin:0 4px"></label>
+        <button type="button" class="btn" id="buyCustomApply">この期間で集計</button>
+      </div>
+      <div class="row" style="align-items:center;margin:6px 0">
+        <span class="mut" id="buyRangeLabel"></span>
+        <button type="button" class="btn" id="buyCsvBtn">日別CSVを出力</button>
+      </div>
+      <div id="buyAnalyticsBody"><p class="mut">読み込み中…</p></div>
       </div>
       <div id="aSecPayments">
       <h3>振込待ち一覧</h3>
@@ -1631,6 +1667,112 @@ function renderAdminCards(){
     :'<p class="mut">この絞り込みに当てはまるカードはありません。</p>';
   document.querySelectorAll('.labelSel').forEach(cb=>cb.onchange=()=>{if(cb.checked)labelSelectedIds.add(cb.value);else labelSelectedIds.delete(cb.value);renderLabelDangerButtons();});
 }
+
+/* ---- 買取集計（店舗管理のみ・図で集計） ----
+   グラフは外部ライブラリを使わず自前のSVG／横棒で描く（オフラインでも表示できる）。
+   集計はサーバーAPI（/api/admin/analytics/buyback）が保存済み申込から計算する */
+const ANALYTICS_PERIOD_LABELS=[['today','今日'],['week','今週'],['month','今月'],['lastMonth','先月'],['year','今年'],['all','全期間'],['custom','カスタム']];
+let buyPeriod='month';
+function analyticsPeriodChipsHtml(current){
+  return ANALYTICS_PERIOD_LABELS.map(([k,t])=>`<button type="button" class="chip${current===k?' on':''}" data-period="${k}">${t}</button>`).join('');
+}
+/* 推移の棒グラフ（積み上げ2色対応）。棒をタップすると下に金額が出る。
+   series: [{key,label,total,count,a,b}] a=下段（赤） b=上段（緑） */
+function analyticsBarChartSvg(series,aLabel,bLabel){
+  const max=Math.max(1,...series.map(s=>s.total));
+  const barW=34,gap=10,left=8,top=14,bottom=26,height=210;
+  const width=Math.max(320,left*2+series.length*(barW+gap));
+  const plotH=height-top-bottom;
+  const y=v=>top+plotH-(v/max)*plotH;
+  let grid='';
+  for(let i=0;i<=4;i++){
+    const v=max*i/4,gy=y(v);
+    grid+=`<line x1="${left}" y1="${gy}" x2="${width-left}" y2="${gy}" stroke="#e5e5e5" stroke-width="1"/><text x="${left}" y="${gy-3}" font-size="10" fill="#8a8a8a">${yen(Math.round(v))}</text>`;
+  }
+  const labelEvery=series.length>14?Math.ceil(series.length/14):1;
+  const bars=series.map((s,i)=>{
+    const x=left+i*(barW+gap);
+    const aH=(s.a/max)*plotH,bH=(s.b/max)*plotH;
+    const tip=`${s.key}：${yen(s.total)}（${s.count}件）${aLabel?'／'+aLabel+' '+yen(s.a):''}${bLabel?'／'+bLabel+' '+yen(s.b):''}`;
+    return `<g class="analyticsBar" data-tip="${esc(tip)}" style="cursor:pointer">`
+      +(s.a>0?`<rect x="${x}" y="${y(s.a)}" width="${barW}" height="${Math.max(1,aH)}" rx="3" fill="#c8102e"><title>${esc(tip)}</title></rect>`:'')
+      +(s.b>0?`<rect x="${x}" y="${y(s.a+s.b)}" width="${barW}" height="${Math.max(1,bH)}" rx="3" fill="#0a7d4f"><title>${esc(tip)}</title></rect>`:'')
+      +(s.total===0?`<rect x="${x}" y="${y(0)-2}" width="${barW}" height="2" fill="#e5e5e5"><title>${esc(tip)}</title></rect>`:'')
+      +(i%labelEvery===0?`<text x="${x+barW/2}" y="${height-8}" font-size="10" fill="#666" text-anchor="middle">${esc(s.label)}</text>`:'')
+      +'</g>';
+  }).join('');
+  return `<div class="chartWrap"><svg width="${width}" height="${height}" role="img" aria-label="推移グラフ">${grid}${bars}</svg></div>`
+    +`<div class="chartLegend">${aLabel?`<span><span class="sw" style="background:#c8102e"></span>${esc(aLabel)}</span>`:''}${bLabel?`<span><span class="sw" style="background:#0a7d4f"></span>${esc(bLabel)}</span>`:''}<span>棒をタップすると金額が出ます</span></div>`
+    +'<div class="chartTip" data-chart-tip></div>';
+}
+/* 横棒グラフ（内訳・ランキング用）。rows: [{label,total,count}] countは枚数 */
+function analyticsHBarHtml(rows,green){
+  if(!rows.length)return '<p class="mut">この期間のデータはありません。</p>';
+  const max=Math.max(1,...rows.map(r=>r.total));
+  return rows.map(r=>`<div class="hbarRow"><div class="hbarLabel" title="${esc(r.label)}">${esc(r.label)}</div>`
+    +`<div class="hbarTrack"><div class="hbarFill${green?' green':''}" style="width:${Math.max(1,Math.round(r.total/max*100))}%"></div></div>`
+    +`<div class="hbarValue">${yen(r.total)}<span class="mut">（${r.count}枚）</span></div></div>`).join('');
+}
+function analyticsBindBarTips(root){
+  root.querySelectorAll('.analyticsBar').forEach(g=>g.addEventListener('click',()=>{
+    const card=g.closest('.chartCard');
+    const tip=card?card.querySelector('[data-chart-tip]'):null;
+    if(tip)tip.textContent=g.dataset.tip||'';
+  }));
+}
+function buyAnalyticsParams(){
+  const p=new URLSearchParams({period:buyPeriod});
+  if(buyPeriod==='custom'){p.set('from',$('#buyFrom').value||'');p.set('to',$('#buyTo').value||'');}
+  return p;
+}
+function renderBuyPeriodChips(){
+  const chips=$('#buyPeriodChips'); if(!chips)return;
+  chips.innerHTML=analyticsPeriodChipsHtml(buyPeriod);
+  chips.querySelectorAll('[data-period]').forEach(b=>b.onclick=()=>{
+    buyPeriod=b.dataset.period;
+    $('#buyCustomRow').classList.toggle('hidden',buyPeriod!=='custom');
+    if(buyPeriod!=='custom')loadBuybackAnalytics(); else renderBuyPeriodChips();
+  });
+}
+async function loadBuybackAnalytics(){
+  const body=$('#buyAnalyticsBody'); if(!body||!adminToken)return;
+  renderBuyPeriodChips();
+  try{
+    const r=await api('/api/admin/analytics/buyback?'+buyAnalyticsParams().toString(),{headers:aHead()});
+    renderBuybackAnalytics(r);
+  }catch(e){
+    body.innerHTML='<p class="err">買取集計を取得できませんでした：'+esc(e.message)+'</p>';
+  }
+}
+function renderBuybackAnalytics(r){
+  const body=$('#buyAnalyticsBody'); if(!body)return;
+  const k=r.kpi;
+  $('#buyRangeLabel').textContent=`集計期間：${r.from} 〜 ${r.to}（${r.granularity==='month'?'月別':'日別'}）`;
+  const series=r.series.map(s=>({key:s.key,label:s.label,total:s.total,count:s.count,a:s.mail,b:s.store}));
+  body.innerHTML=`
+    ${k.count===0?'<p class="mut">この期間に支払い完了した買取はまだありません。期間を変えると過去の買取も集計できます。</p>':''}
+    <div class="kpiGrid">
+      <div class="kpiCard"><div class="kpiLabel">支払い合計</div><div class="kpiValue">${yen(k.total)}</div><div class="kpiSub">成立 ${k.count}件・${k.copies}枚</div></div>
+      <div class="kpiCard"><div class="kpiLabel">平均買取額</div><div class="kpiValue">${yen(k.average)}</div><div class="kpiSub">1件あたり</div></div>
+      <div class="kpiCard"><div class="kpiLabel">店頭買取</div><div class="kpiValue">${yen(k.storeTotal)}</div><div class="kpiSub">${k.storeCount}件</div></div>
+      <div class="kpiCard"><div class="kpiLabel">郵送買取</div><div class="kpiValue">${yen(k.mailTotal)}</div><div class="kpiSub">${k.mailCount}件</div></div>
+    </div>
+    <div class="chartCard"><h4>支払い額推移（${r.granularity==='month'?'月別':'日別'}・郵送／店頭）</h4>${analyticsBarChartSvg(series,'郵送','店頭')}</div>
+    <div class="chartCard"><h4>種類別（査定明細・返送分を除く）</h4>${analyticsHBarHtml(r.byKind)}</div>
+    <div class="chartCard"><h4>カテゴリ別トップ10（査定明細・返送分を除く）</h4>${analyticsHBarHtml(r.byCategory,true)}</div>`;
+  analyticsBindBarTips(body);
+}
+$('#buyCustomApply').onclick=()=>loadBuybackAnalytics();
+$('#buyCsvBtn').onclick=async()=>{
+  try{
+    const r=await fetch('/api/admin/analytics/buyback.csv?'+buyAnalyticsParams().toString(),{headers:aHead()});
+    if(!r.ok){const j=await r.json().catch(()=>({}));throw new Error(j.error||('HTTP '+r.status));}
+    const url=URL.createObjectURL(await r.blob());
+    const a=document.createElement('a');a.href=url;a.download='buyback.csv';a.click();
+    setTimeout(()=>URL.revokeObjectURL(url),5000);
+  }catch(e){msg('CSV出力に失敗しました：'+e.message);}
+};
+
 async function loadAdmin(){
   adminData=await api('/api/admin/overview',{headers:aHead()});
   if(typeof fillAone72295Adj==='function')fillAone72295Adj();
@@ -3200,6 +3342,7 @@ let adminSec='aSecCards';
 function showAdminSec(id){
   if(!document.getElementById(id))id='aSecCards';
   adminSec=id;
+  if(id==='aSecAnalytics'&&adminToken)loadBuybackAnalytics();
   document.querySelectorAll('#adminBody>div[id^="aSec"]').forEach(el=>el.classList.toggle('hidden',el.id!==id));
   /* 読み取り欄は使う画面（カード管理・お客様一覧・店頭査定）だけに表示する */
   const scanPanel=document.getElementById('aScanPanel');
