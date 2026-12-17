@@ -300,14 +300,33 @@ footer{padding-bottom:8px}
    バーコードは白地に黒で大きく表示し、番号を下に印字する（読み取れないときの手入力用） */
 .memberCard{max-width:560px;margin:0 auto 12px;background:#fff;border:1px solid var(--line);border-radius:8px;padding:16px}
 .memberCardHead{display:flex;align-items:center;gap:8px;min-width:0}
-.memberCardHead .mcShop{font-size:17px;font-weight:800;color:var(--ink);line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.memberCardHead .mcLabel{margin-left:auto;flex:none;font-size:13px;font-weight:700;color:var(--ink-sub)}
-.memberCard .mcName{font-size:18px;font-weight:700;margin-top:12px}
-.memberCard .mcRank{font-size:13px;color:var(--ink-sub);margin-top:2px}
+.memberCardHead .mcShop{font-size:17px;font-weight:800;color:var(--mc-ink,var(--ink));line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.memberCardHead .mcLabel{margin-left:auto;flex:none;font-size:13px;font-weight:700;color:var(--mc-sub,var(--ink-sub))}
+.memberCard .mcName{font-size:18px;font-weight:700;margin-top:12px;color:var(--mc-ink,var(--ink))}
+.memberCard .mcRank{font-size:13px;color:var(--mc-sub,var(--ink-sub));margin-top:2px}
+.memberCard .mcRank b{color:var(--mc-ink,var(--ink))}
 .memberCard .mcBarcode{background:#fff;padding:14px 10px 8px;margin-top:12px;border:1px solid var(--line);border-radius:4px}
 .memberCard .mcBarcode svg{display:block;width:100%;height:96px;background:#fff}
 .memberCard .mcNumber{text-align:center;font-size:20px;font-weight:700;letter-spacing:3px;margin-top:8px;font-variant-numeric:tabular-nums;color:#000}
-.memberCard .mcNote{font-size:12px;color:var(--mut);margin-top:10px;line-height:1.5}
+.memberCard .mcNote{font-size:12px;color:var(--mc-sub,var(--mut));margin-top:10px;line-height:1.5}
+/* ランク別会員証デザイン（常時有効・管理設定なし）：ランクの相対位置で柄が変わる。
+   バーコード自体は読み取りのため白地に黒のまま（クワイエットゾーン含む）で、
+   柄はカードの背景・枠・ランクバッジだけに付ける。文字色は柄ごとに固定し、
+   端末の表示モードによらずコントラストを保つ */
+.memberCard--rank0{--mc-ink:#111827;--mc-sub:#475569;--mc-badge-bg:#475569;--mc-badge-ink:#fff;background:linear-gradient(135deg,#e5e7eb,#cbd5e1);border-color:#94a3b8;box-shadow:0 2px 8px rgba(0,0,0,.15)}
+.memberCard--rank0 .mcBarcode{border:1px solid #d1d5db}
+.memberCard--rank0 .mcRank b{background:#475569;color:#fff;border-radius:4px;padding:1px 8px}
+.memberCard--rank1{--mc-ink:#4a2f14;--mc-sub:#7a5a33;--mc-badge-bg:rgba(176,116,52,.18);--mc-badge-ink:#6b4218;background:radial-gradient(circle at 8px 8px,rgba(176,116,52,.28) 3px,transparent 4px) 0 0/22px 22px,linear-gradient(135deg,#fff8ef,#f3e2c7);border-color:#d9b98a}
+.memberCard--rank2{--mc-ink:#fff;--mc-sub:rgba(255,255,255,.88);--mc-badge-bg:rgba(255,255,255,.22);--mc-badge-ink:#fff;background:repeating-linear-gradient(45deg,rgba(255,255,255,.10) 0 10px,transparent 10px 20px),linear-gradient(135deg,#8c5a2b,#c98a4b 45%,#7a4a21);border-color:#6e441e}
+.memberCard--rank3{--mc-ink:#3d362b;--mc-sub:#6b6152;--mc-badge-bg:rgba(255,255,255,.45);--mc-badge-ink:#4a4033;background:repeating-linear-gradient(90deg,rgba(255,255,255,.35) 0 2px,transparent 2px 6px),linear-gradient(135deg,#e6ded2,#b8ab96 50%,#d8cfc2);border-color:#a89a83}
+.memberCard--rank4{--mc-ink:#26313c;--mc-sub:#55636f;--mc-badge-bg:rgba(255,255,255,.55);--mc-badge-ink:#33424f;background:repeating-linear-gradient(45deg,rgba(255,255,255,.35) 0 10px,transparent 10px 20px),linear-gradient(135deg,#f4f6f8,#c9d1d9 45%,#eef2f5 70%,#aeb9c4);border-color:#9fb0bd}
+.memberCard--rank5{--mc-ink:#5a3d00;--mc-sub:#7a5c14;--mc-badge-bg:rgba(255,255,255,.5);--mc-badge-ink:#6b4a00;background:radial-gradient(circle at 10px 10px,rgba(255,255,255,.55) 2px,transparent 3px) 0 0/26px 26px,linear-gradient(135deg,#fff3c4,#f2c94c 50%,#ffe9a3);border-color:#d9ae3a}
+.memberCard--rank6{--mc-ink:#3a2700;--mc-sub:#5c430a;--mc-badge-bg:rgba(255,255,255,.45);--mc-badge-ink:#4a3200;background:repeating-linear-gradient(45deg,rgba(255,255,255,.16) 0 10px,transparent 10px 20px),linear-gradient(135deg,#b57f06,#d4a017 40%,#f6d365 62%,#c9930a);border-color:#9a6a00}
+.memberCard--rank7{--mc-ink:#fff;--mc-sub:rgba(255,255,255,.88);--mc-badge-bg:rgba(255,255,255,.22);--mc-badge-ink:#fff;background:linear-gradient(135deg,#1b2a6b,#6b1b8f 55%,#c8102e);border-color:#141f4d}
+.memberCard--rank8{--mc-ink:#fff;--mc-sub:rgba(220,240,255,.9);--mc-badge-bg:rgba(255,255,255,.22);--mc-badge-ink:#fff;background:radial-gradient(circle at 18% 22%,rgba(255,255,255,.95) 1.5px,transparent 2.5px),radial-gradient(circle at 78% 16%,rgba(255,255,255,.8) 1.5px,transparent 2.5px),radial-gradient(circle at 62% 72%,rgba(255,255,255,.85) 1.5px,transparent 2.5px),radial-gradient(circle at 30% 84%,rgba(255,255,255,.7) 1.5px,transparent 2.5px),linear-gradient(135deg,#0f2027,#2a2a72 55%,#4a1d6b);border-color:#0b1620}
+.memberCard--rank9{--mc-ink:#1d3557;--mc-sub:#47617f;--mc-badge-bg:rgba(255,255,255,.65);--mc-badge-ink:#1d4e79;background:radial-gradient(circle at 16% 20%,rgba(255,255,255,.95) 2px,transparent 3px),radial-gradient(circle at 82% 14%,rgba(255,255,255,.9) 2px,transparent 3px),radial-gradient(circle at 66% 78%,rgba(255,255,255,.9) 2px,transparent 3px),radial-gradient(circle at 28% 86%,rgba(255,255,255,.85) 2px,transparent 3px),linear-gradient(135deg,#d9f2ff,#f3e8ff 40%,#fff3cf 72%,#d9fbe8);border-color:#a8d8f0;box-shadow:inset 0 0 0 2px rgba(255,255,255,.7),0 2px 10px rgba(90,160,220,.25)}
+.rankDesignBadge{display:inline-block;border:1px solid rgba(0,0,0,.18);border-radius:4px;padding:1px 8px;font-weight:700;color:var(--mc-ink,var(--ink))}
+
 /* 店舗管理：会員バーコード読み取り・会員詳細・店頭査定 */
 .memberNumberCell{font-variant-numeric:tabular-nums;font-weight:700;white-space:nowrap}
 tr.memberHit td{background:var(--acc-soft)}
@@ -1629,6 +1648,24 @@ function code128Svg(text){
   const total=x+quiet;
   return `<svg viewBox="0 0 ${total} 64" preserveAspectRatio="none" role="img" aria-label="会員番号バーコード ${escAttr(text)}"><rect x="0" y="0" width="${total}" height="64" fill="#fff"/>${rects}</svg>`;
 }
+/* RANK_CARD_DESIGN_START */
+/* ランク別会員証デザイン：ランクの相対位置（0=一番下 … count-1=一番上）を
+   10段階パレット（0シンプル／1淡ブロンズ／2ブロンズ／3銀ブロンズ／4シルバー／
+   5ゴールド／6濃ゴールド／7プラチナ濃グラデーション／8プリズム濃／9ダイヤモンド）
+   へ割り当てる。最下位は常にシンプル、最上位は常にダイヤモンド柄。
+   6段階（ノーマル〜ダイヤモンド）では 0,2,4,6,7,9 になる */
+const RANK_CARD_PALETTE_BY_COUNT={2:[0,9],3:[0,4,9],4:[0,2,6,9],5:[0,2,4,6,9],6:[0,2,4,6,7,9],7:[0,1,2,4,6,7,9],8:[0,1,2,3,4,6,7,9],9:[0,1,2,3,4,5,6,7,9],10:[0,1,2,3,4,5,6,7,8,9]};
+function rankCardPaletteIndex(level,count){
+  const n=Math.max(1,Math.min(10,parseInt(count,10)||1));
+  const i=Math.max(0,Math.min(n-1,parseInt(level,10)||0));
+  if(n===1)return 0;
+  return RANK_CARD_PALETTE_BY_COUNT[n][i];
+}
+function rankCardClass(level,count){return 'memberCard--rank'+rankCardPaletteIndex(level,count);}
+/* RANK_CARD_DESIGN_END */
+/* ランク一覧（公開API優先、管理画面では管理データ）での現在ランクの位置 */
+function rankLevelOf(rank){if(!rank||!rank.tier)return 0;if(Number.isInteger(rank.level))return rank.level;const tiers=(pub&&Array.isArray(pub.rankTiers)&&pub.rankTiers.length)?pub.rankTiers:((typeof adminData!=='undefined'&&adminData&&adminData.rankTiers)||[]);const i=tiers.findIndex(t=>t.id===rank.tier.id);return i>=0?i:0;}
+function rankTierCount(){const tiers=(pub&&Array.isArray(pub.rankTiers)&&pub.rankTiers.length)?pub.rankTiers:((typeof adminData!=='undefined'&&adminData&&adminData.rankTiers)||[]);return tiers.length||5;}
 /* 会員証カードのHTML（マイページ用）。店名・店舗アイコン（設定時のみ）・氏名・ランク・
    バーコード・会員番号（バーコードの下に印字）を表示する */
 function memberCardHtml(member,shop,rank){
@@ -1637,7 +1674,7 @@ function memberCardHtml(member,shop,rank){
   const icon=(shop&&shop.icon)||'';
   const rankName=rank&&rank.tier?rank.tier.name:'';
   const bonus=rank&&rank.tier?rank.tier.bonusPercent:null;
-  return `<div class="memberCard">
+  return `<div class="memberCard ${rankCardClass(rankLevelOf(rank),rankTierCount())}">
     <div class="memberCardHead">${icon?`<img class="shopIcon" src="${escAttr(icon)}" alt="">`:''}<span class="mcShop">${esc(shopName)}</span><span class="mcLabel">会員証</span></div>
     <div class="mcName">${esc(member.name||'')} さん</div>
     ${rankName?`<div class="mcRank">現在のランク：${rankIconHtml(rank.tier)}<b>${esc(rankName)}</b>${bonus!=null?`（買取 +${esc(bonus)}%）`:''}</div>`:''}
@@ -2282,7 +2319,7 @@ function renderScanMemberDetail(m,focusAppId){
       <tr><th>住所</th><td colspan="3">${esc(m.address||'未登録')}</td></tr>
       <tr><th>振込先</th><td colspan="3">${m.bankRegistered?esc(scanBankText(m)):'<span class="mut">未登録（マイページから登録をご案内ください）</span>'}</td></tr>
       <tr><th>本人確認</th><td colspan="3">${idvBadge(iv.status)}${iv.docType?` ｜ 書類：${esc(iv.docType)}`:''}${iv.submittedAt?` ｜ 提出：${fmtDate(iv.submittedAt)}`:''}${iv.verifiedAt?` ｜ 確認：${fmtDate(iv.verifiedAt)}`:''}${iv.status==='rejected'&&iv.rejectNote?` ｜ 却下理由：${esc(iv.rejectNote)}`:''}${m.hasIdImage?` <button type="button" class="btn" onclick="viewIdImage('${m.id}')">書類画像を見る</button>`:''}</td></tr>
-      <tr><th>ランク</th><td colspan="3">${rk.tier?`${rankIconHtml(rk.tier)}<b>${esc(rk.tier.name)}</b>（買取 +${rk.tier.bonusPercent}%）`:'-'} ｜ 支払い完了 ${rk.count||0} 件 ／ 累計 ${yen(rk.amount||0)}${rk.nextTier?` ｜ 次のランク「${rankIconHtml(rk.nextTier,'rankIconSm')}${esc(rk.nextTier.name)}」まであと ${Math.max(0,rk.nextTier.minCount-(rk.count||0))} 件・${yen(Math.max(0,rk.nextTier.minAmount-(rk.amount||0)))}`:''}</td></tr>
+      <tr><th>ランク</th><td colspan="3">${rk.tier?`<span class="rankDesignBadge ${rankCardClass(rankLevelOf(rk),rankTierCount())}">${rankIconHtml(rk.tier)}<b>${esc(rk.tier.name)}</b></span>（買取 +${rk.tier.bonusPercent}%）`:'-'} ｜ 支払い完了 ${rk.count||0} 件 ／ 累計 ${yen(rk.amount||0)}${rk.nextTier?` ｜ 次のランク「${rankIconHtml(rk.nextTier,'rankIconSm')}${esc(rk.nextTier.name)}」まであと ${Math.max(0,rk.nextTier.minCount-(rk.count||0))} 件・${yen(Math.max(0,rk.nextTier.minAmount-(rk.amount||0)))}`:''}</td></tr>
       <tr><th>登録日</th><td colspan="3">${m.createdAt?fmtDate(m.createdAt):'-'} ｜ 申込履歴 ${m.appCount} 件（直近${Math.min(20,m.appCount)}件を下に表示）</td></tr>
       <tr><th>メール認証</th><td colspan="3">${m.emailVerified?'<span class="badge">メール認証済み</span>'+(m.emailVerifiedAt?' ｜ '+fmtDate(m.emailVerifiedAt):''):'<span class="badge stop">メール未認証</span>'}</td></tr>
     </table>
