@@ -811,7 +811,33 @@ tr.memberHit td{background:var(--acc-soft)}
       <p class="mut">全体設定です。税別にすると、登録価格・査定額は税抜として扱われ、お客様画面に「税別」と表示され、お支払い額に消費税10%（返送分を除く査定合計に対して切り捨て）が加わります。カードごとに消費税区分（全体設定に従う／税込み／税別）を指定した場合はカード側が優先され、税込カードと税別カードが混在した申込では税別カード分だけに消費税が加わります。過去の申込は変わりません。</p>
       <label>所在地</label><input id="sAddr"><label>営業時間</label><input id="sHours"><label>古物商許可番号</label><input id="sPermit"><label>宅配送付先</label><input id="sShip">
       <button class="btn" id="aSaveSettings">店舗情報を保存</button>
-      <h3>Star CloudPRNT プリンター連携</h3>
+      
+<h3>メール通知（Resend）</h3>
+<div class="card">
+<p class="mut">注文・申込・メッセージなどを、お客様へメールでもお知らせします（サイト内メッセージは今まで通り残ります）。送信にはメール送信サービス <b>Resend</b> を使います。Resendでアカウントを作り、APIキー（re_…）を発行してここに保存してください。</p>
+<p class="mut"><b>お客様へ送るには、Resendで送信元ドメインの認証（DNS設定）が必要です。</b>認証前のテスト用アドレス（onboarding@resend.dev）は、Resendアカウント本人のメールアドレス宛てにしか届きません。送信元アドレスには、認証済みドメインのアドレス（例：info@あなたのドメイン）を入力してください。</p>
+<p id="emailStatus" class="mut">読み込み中…</p>
+<label><input type="checkbox" id="emailEnabled" style="width:auto"> メール通知を有効にする</label>
+<label>Resend APIキー（re_…）</label>
+<input id="emailApiKey" type="password" placeholder="変更する場合のみ入力" autocomplete="off">
+<p class="mut">キーはサーバー側にのみ保存され、画面には再表示されません（設定済みかどうかと末尾4文字だけが分かります）。譲渡用リセットで消去されます。</p>
+<label>送信元名（空欄なら店名）</label><input id="emailFromName" placeholder="例：KRX TCG">
+<label>送信元メールアドレス（認証済みドメインのアドレス）</label><input id="emailFromAddress" placeholder="例：info@example.com" autocomplete="off">
+<label>店舗宛て新着通知の宛先（任意。新しい注文・申込が入ったらこのアドレスにも知らせます）</label><input id="emailAdminEmail" placeholder="例：shop@example.com" autocomplete="off">
+<label>サイトURL（メール内のリンク用。空欄なら自動）</label><input id="emailSiteUrl" placeholder="例：https://example.com" autocomplete="off">
+<label>通知する出来事</label>
+<div id="emailEvents"></div>
+<div class="row">
+<button class="btn primary" id="emailSave">メール通知設定を保存</button>
+<button class="btn" id="emailClearKey">APIキーを削除</button>
+</div>
+<label>テスト送信先</label><input id="emailTestTo" placeholder="例：your@mail.example" autocomplete="off">
+<div class="row"><button class="btn" id="emailTest">テストメールを送る</button></div>
+<div id="emailTestResult"></div>
+<h4 style="margin:16px 0 6px">送信ログ（直近20件）</h4>
+<div id="emailLog"><p class="mut">読み込み中…</p></div>
+</div>
+<h3>Star CloudPRNT プリンター連携</h3>
       <div class="card" id="cloudPrntCard">
         <p class="mut">Star mC-Print3（レシート：査定明細）／ mC-Label3（ラベル：商品バーコードラベル）を、プリンター側からこのサイトへ定期的に問い合わせる CloudPRNT 方式でつなぎます。店舗のネットワークにポート開放は不要です。使い方：①下で役割ごとに「有効化」する ②表示されたURLをプリンターの CloudPRNT 設定（サーバーURL）に登録する ③「テスト印刷」で確認する。URLには秘密のトークンが含まれるため、他人に教えないでください。URLを再発行すると古いURLは使えなくなります（プリンター側の設定も新しいURLに直してください）。</p>
         <div id="cpMsg"></div>
@@ -1880,7 +1906,7 @@ async function loadAdmin(){
   loadAdminInquiries();
   loadIdVerifications();
   loadAdminNotices();
-  loadCloudPrnt();
+  loadCloudPrnt(); loadEmailSettings();
   loadLink();
   renderRankRows();
   const s=adminData.settings; $('#sName').value=s.shopName; renderShopIconAdmin();$('#sAddr').value=s.address;$('#sHours').value=s.hours;$('#sPermit').value=s.permitNumber;$('#sShip').value=s.shippingAddress;$('#sTaxMode').value=s.taxMode==='excl'?'excl':'incl';updateTaxNotes();
@@ -2753,6 +2779,60 @@ let cloudPrntState=null;
 const CP_ROLE_LABEL={receipt:'レシートプリンター（査定明細・Star mC-Print3）',label:'ラベルプリンター（商品ラベル・Star mC-Label3）'};
 const CP_STATUS_LABEL={queued:'待機中',sent:'送信済み（印刷中）',completed:'完了',failed:'失敗',cancelled:'キャンセル'};
 function cpMsg(t,ok){const el=$('#cpMsg');if(el)el.innerHTML=t?`<div class="${ok?'ok':'err'}">${esc(t)}</div>`:'';msg(t,ok);}
+
+/* メール通知設定（Resend）：キーは再表示しない。状態と末尾4文字だけを表示する */
+async function loadEmailSettings(){
+try{
+const r=await api('/api/admin/email',{headers:aHead()});
+const e=r.email;
+$('#emailStatus').innerHTML='現在の状態：'+(e.enabled?'<b>有効</b>':'<b>無効</b>')
++'<br>APIキー：'+(e.configured?'設定済み（末尾4文字：'+esc(e.last4||'')+'）':'未設定')
++(e.fromAddress?'<br>送信元：'+esc(e.fromAddress):'<br>送信元：未設定');
+$('#emailEnabled').checked=!!e.enabled;
+$('#emailFromName').value=e.fromName||'';
+$('#emailFromAddress').value=e.fromAddress||'';
+$('#emailAdminEmail').value=e.adminEmail||'';
+$('#emailSiteUrl').value=e.siteUrl||'';
+$('#emailEvents').innerHTML=(e.eventDefs||[]).map(d=>
+'<label style="font-weight:400;display:block"><input type="checkbox" class="emailEventFlag" data-k="'+esc(d.key)+'" style="width:auto"'+(e.events&&e.events[d.key]!==false?' checked':'')+'> '+esc(d.label)+'</label>').join('');
+$('#emailLog').innerHTML=(e.log&&e.log.length)?e.log.map(l=>
+'<p class="mut" style="margin:4px 0">'+esc(String(l.at||'').slice(0,16).replace('T',' '))+' '
++(l.ok?'<b style="color:green">送信成功</b>':'<b style="color:#c00">送信失敗</b>')
++' '+esc(l.to||'')+'／'+esc(l.subject||'')+(l.ok?'':'<br>'+esc(l.error||''))+'</p>').join('')
+:'<p class="mut">まだ送信記録はありません。</p>';
+}catch(err){const el=$('#emailStatus');if(el)el.textContent='メール通知設定の読み込みに失敗しました';}
+}
+(function(){
+const save=$('#emailSave'); if(!save)return;
+save.onclick=async()=>{
+try{
+const events={};
+document.querySelectorAll('.emailEventFlag').forEach(c=>{events[c.dataset.k]=c.checked;});
+const body={enabled:$('#emailEnabled').checked,fromName:$('#emailFromName').value.trim(),
+fromAddress:$('#emailFromAddress').value.trim(),adminEmail:$('#emailAdminEmail').value.trim(),
+siteUrl:$('#emailSiteUrl').value.trim(),events};
+const key=$('#emailApiKey').value.trim(); if(key)body.apiKey=key;
+await api('/api/admin/email',{method:'PUT',headers:aHead(),body:JSON.stringify(body)});
+$('#emailApiKey').value='';
+msg('メール通知設定を保存しました',1); loadEmailSettings();
+}catch(e){msg(e.message);}
+};
+$('#emailClearKey').onclick=async()=>{
+if(!confirm('保存されているResend APIキーを削除しますか？メール通知は送れなくなります。'))return;
+try{
+await api('/api/admin/email',{method:'PUT',headers:aHead(),body:JSON.stringify({clearKey:true,enabled:false})});
+msg('APIキーを削除しました',1); loadEmailSettings();
+}catch(e){msg(e.message);}
+};
+$('#emailTest').onclick=async()=>{
+const box=$('#emailTestResult'); box.innerHTML='<p class="mut">テストメールを送信しています…</p>';
+try{
+await api('/api/admin/email/test',{method:'POST',headers:aHead(),body:JSON.stringify({to:$('#emailTestTo').value.trim()})});
+box.innerHTML='<div class="ok">テストメールを送信しました。受信箱（迷惑メールフォルダも）をご確認ください。</div>';
+loadEmailSettings();
+}catch(e){box.innerHTML='<div class="err">'+esc(e.message)+'</div>'; loadEmailSettings();}
+};
+})();
 async function loadCloudPrnt(){
   if(!adminToken)return;
   try{
