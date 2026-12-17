@@ -201,6 +201,7 @@ function defaultDB() {
     rankTiers: JSON.parse(JSON.stringify(DEFAULT_RANK_TIERS)),
     cards: [], applications: [], members: [], sessions: [], mailCodes: [], inquiries: [], notices: [], printJobs: [],
     pointLedger: [], linkOutbox: [], linkInboxIds: [], linkSentIds: [], linkActivity: [], linkStockMirror: [],
+    labelHistory: [], // ラベル印刷記録の変更履歴（「一つ戻る」用・直近20件。店舗管理のみ）
   };
 }
 let db;
@@ -313,6 +314,9 @@ function loadDB() {
       if (t.adminUnread === undefined) t.adminUnread = t.status === '未対応';
       if (t.customerUnread === undefined) t.customerUnread = false;
     }
+    // ラベル印刷記録の履歴（「一つ戻る」用）は後から追加した項目。旧データ・不正値は空にする
+    if (!Array.isArray(db.labelHistory)) { db.labelHistory = []; migrated = true; }
+    db.labelHistory = db.labelHistory.filter((h) => h && ['print', 'reset'].includes(h.type) && Array.isArray(h.items)).slice(-20);
     if (!Array.isArray(db.cards)) db.cards = [];
     for (const c of db.cards) {
       // 種類別価格（PSA10／PSA9／PSA8以下／BOX／パック／未開封）は後から追加した項目。旧データには無いので
@@ -543,6 +547,20 @@ function labelPriceOf(c) { return Number.isInteger(c.storePrice) ? c.storePrice 
 function markLabelPrinted(card) {
   card.labelPrintedAt = new Date().toISOString();
   card.labelPrintedPrice = labelPriceOf(card);
+}
+/* ラベル印刷記録の変更履歴（「一つ戻る」用）。変更前の状態を直近20件までサーバーに保持する。
+   type: 'print'（印刷済み記録）／'reset'（リセット）。items: [{id, at, price}]（変更前） */
+function labelSnapshotOf(card) { return { id: card.id, at: card.labelPrintedAt || null, price: Number.isInteger(card.labelPrintedPrice) ? card.labelPrintedPrice : null }; }
+function pushLabelHistory(type, beforeItems) {
+  if (!beforeItems.length) return;
+  if (!Array.isArray(db.labelHistory)) db.labelHistory = [];
+  db.labelHistory.push({ type, at: new Date().toISOString(), items: beforeItems });
+  if (db.labelHistory.length > 20) db.labelHistory = db.labelHistory.slice(-20);
+}
+function labelUndoView() {
+  const h = Array.isArray(db.labelHistory) && db.labelHistory.length ? db.labelHistory[db.labelHistory.length - 1] : null;
+  if (!h) return { canUndo: false, label: '' };
+  return { canUndo: true, label: (h.type === 'reset' ? '直前のリセット' : '直前の印刷記録') + h.items.length + '件' };
 }
 function publicCard(c, forAdmin) {
   const applied = appliedCount(c.id);
@@ -1638,6 +1656,7 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   // 譲渡先が旧URLでプリンター接続できたり、旧ジョブ（お客様情報入り明細）が印刷されたりしないように）
   resetCloudPrnt();
   resetLinkSettings(); // サイト連携の秘密・キューも必ず消去する
+  db.labelHistory = []; // ラベル印刷記録の履歴も次の所有者に残さない
   // 会員の2段階認証設定も無効化する（データ保持モードでも、買い手・会員が一から設定し直せるように）
   for (const m of db.members) { m.mailAuthEnabled = false; }
   db.sessions = db.sessions.filter((s) => s.kind !== 'member-pending');
@@ -1711,6 +1730,7 @@ route('GET', '/api/admin/overview', async (req, res) => {
   send(res, 200, {
     ok: true,
     cards: db.cards.map(adminCard),
+    labelUndo: labelUndoView(),
     applications: [...db.applications].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       .map((a) => {
         const mem = a.memberId ? db.members.find((x) => x.id === a.memberId) : null;
@@ -2773,14 +2793,16 @@ route('POST', '/api/admin/cloudprnt/print-labels', async (req, res) => {
   const requested = cards.length;
   const capped = requested > 200;
   if (capped) cards = cards.slice(0, 200);
+  const labelBefore = [];
   const jobs = cards.map((card) => {
     const { buf, preview } = buildCardLabel(card);
     const job = enqueuePrintJob('label', 'label', `ラベル ${card.name}`, buf, preview);
-    if (job) markLabelPrinted(card); // 送信（キュー投入）成功時点で印刷済みとして記録
+    if (job) { labelBefore.push(labelSnapshotOf(card)); markLabelPrinted(card); } // 送信（キュー投入）成功時点で印刷済みとして記録
     return job;
   }).filter(Boolean);
+  pushLabelHistory('print', labelBefore);
   saveDB();
-  send(res, 200, { ok: true, queued: jobs.length, requested, capped, jobs: jobs.map(publicPrintJob) });
+  send(res, 200, { ok: true, queued: jobs.length, requested, capped, jobs: jobs.map(publicPrintJob), labelUndo: labelUndoView() });
 });
 /* ブラウザ印刷したカードラベルを印刷済みとして記録する（店舗管理のみ・最大200件） */
 route('POST', '/api/admin/labels/mark-printed', async (req, res) => {
@@ -2790,16 +2812,60 @@ route('POST', '/api/admin/labels/mark-printed', async (req, res) => {
   if (!ids.length) return send(res, 400, { ok: false, error: '印刷したカードを指定してください' });
   if (ids.length > 200) return send(res, 400, { ok: false, error: '一度に記録できるラベルは200件までです' });
   const updated = [];
+  const labelBefore = [];
   for (const id of ids) {
     const card = db.cards.find((c) => c.id === id);
     if (!card) return send(res, 404, { ok: false, error: 'カードが見つかりません' });
     if (!card.barcodeNumber) continue;
+    labelBefore.push(labelSnapshotOf(card));
     markLabelPrinted(card);
     updated.push(adminCard(card));
   }
   if (!updated.length) return send(res, 400, { ok: false, error: 'ラベル印刷の対象カードがありません' });
+  pushLabelHistory('print', labelBefore);
   saveDB();
-  send(res, 200, { ok: true, count: updated.length, cards: updated });
+  send(res, 200, { ok: true, count: updated.length, cards: updated, labelUndo: labelUndoView() });
+});
+/* ラベル印刷記録をリセットして「未印刷」に戻す（店舗管理のみ）。
+   ids / cardIds のどちらでも受け付ける。受付終了・停止中のカードも対象にできる。
+   実際に記録があったカードだけを数え、変更前を履歴に残す（「一つ戻る」で復元できる） */
+route('POST', '/api/admin/labels/reset', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const b = await readBody(req);
+  const raw = Array.isArray(b.ids) ? b.ids : (Array.isArray(b.cardIds) ? b.cardIds : []);
+  const ids = [...new Set(raw.map((x) => String(x)))];
+  if (!ids.length) return send(res, 400, { ok: false, error: 'リセットするカードを指定してください' });
+  if (ids.length > 1000) return send(res, 400, { ok: false, error: '一度にリセットできるのは1000件までです' });
+  const targets = [];
+  for (const id of ids) {
+    const card = db.cards.find((c) => c.id === id);
+    if (!card) return send(res, 404, { ok: false, error: 'カードが見つかりません' });
+    targets.push(card);
+  }
+  const changed = targets.filter((card) => card.labelPrintedAt || card.labelPrintedPrice != null);
+  const labelBefore = changed.map(labelSnapshotOf);
+  for (const card of changed) { card.labelPrintedAt = null; card.labelPrintedPrice = null; }
+  pushLabelHistory('reset', labelBefore);
+  saveDB();
+  send(res, 200, { ok: true, count: changed.length, cards: targets.map(adminCard), labelUndo: labelUndoView() });
+});
+/* ラベル印刷記録の直前の変更（印刷記録／リセット）を1つ戻す（店舗管理のみ）。
+   戻した操作自体は履歴に積まない（やり直しはしない） */
+route('POST', '/api/admin/labels/undo', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  await readBody(req);
+  if (!Array.isArray(db.labelHistory) || !db.labelHistory.length) return send(res, 400, { ok: false, error: '戻せる操作がありません' });
+  const h = db.labelHistory.pop();
+  const updated = [];
+  for (const it of h.items) {
+    const card = db.cards.find((c) => c.id === it.id);
+    if (!card) continue;
+    card.labelPrintedAt = typeof it.at === 'string' ? it.at : null;
+    card.labelPrintedPrice = Number.isInteger(it.price) ? it.price : null;
+    updated.push(adminCard(card));
+  }
+  saveDB();
+  send(res, 200, { ok: true, count: updated.length, undoneType: h.type, cards: updated, labelUndo: labelUndoView() });
 });
 route('POST', '/api/admin/cloudprnt/jobs/:id/cancel', async (req, res, p) => {
   if (!needAdmin(req, res)) return;
