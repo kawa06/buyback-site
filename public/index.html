@@ -627,8 +627,10 @@ tr.memberHit td{background:var(--acc-soft)}
           </select>
           <button type="button" class="btn" id="printSelectedLabelsBtn">選択したカードのラベルを印刷</button>
           <button type="button" class="btn" id="printAllLabelsBtn">全カードのラベルを印刷</button>
+          <button type="button" class="btn" id="cpLabelSelectedBtn">選択したカードのラベルをプリンターへ送信</button>
+          <button type="button" class="btn" id="cpLabelAllBtn">全カードのラベルをプリンターへ送信</button>
         </div>
-        <p class="mut">各カードには商品バーコード番号（C始まり）が自動発行されています。ラベルにはカード名・店頭買取価格・バーコード・番号が印字されます。バーコードはベクター（SVG）で印字されるため、拡大してもにじみません。Brother QLで印刷する場合は、印刷ダイアログで用紙を62mm幅ラベルに合わせ、倍率は100%（実際のサイズ）にしてください。読み取るとこの管理画面でそのカードが開きます。お客様画面には表示されません。</p>
+        <p class="mut">各カードには商品バーコード番号（C始まり）が自動発行されています。ラベルにはカード名・店頭買取価格・バーコード・番号が印字されます。バーコードはベクター（SVG）で印字されるため、拡大してもにじみません。Brother QLで印刷する場合は、印刷ダイアログで用紙を62mm幅ラベルに合わせ、倍率は100%（実際のサイズ）にしてください。読み取るとこの管理画面でそのカードが開きます。お客様画面には表示されません。「プリンターへ送信」は、ランク・店舗情報の「Star CloudPRNT プリンター連携」でラベルプリンターを有効化してURLを設定すると、Star mC-Label3 へ直接送れます（1カード=1枚・最大200枚）。</p>
       </div>
       <div id="aCards"></div>
       <div id="aCardEdit" class="hidden">
@@ -636,7 +638,7 @@ tr.memberHit td{background:var(--acc-soft)}
       <div class="card">
         <label>商品バーコード番号（発行後は固定・変更できません）</label>
         <div id="eBarcode"></div>
-        <div class="row" style="margin:6px 0 10px"><button type="button" class="btn" id="eLabelPrint">このカードのラベルを印刷</button></div>
+        <div class="row" style="margin:6px 0 10px"><button type="button" class="btn" id="eLabelPrint">このカードのラベルを印刷</button><button type="button" class="btn" id="eCpLabelPrint">このカードのラベルをプリンターへ送信</button></div>
         <label>カード名</label><input id="eName">
         <label>カテゴリ</label><input id="eCat">
         <div class="row"><div style="flex:1"><label>店頭買取価格（素体・円）<span class="taxNote" data-form="e"></span></label><input id="eStore" type="number" min="0"></div><div style="flex:1"><label>郵送買取価格（素体・円）</label><input id="eMail" type="number" min="0"></div></div>
@@ -729,6 +731,15 @@ tr.memberHit td{background:var(--acc-soft)}
       <p class="mut">全体設定です。税別にすると、登録価格・査定額は税抜として扱われ、お客様画面に「税別」と表示され、お支払い額に消費税10%（返送分を除く査定合計に対して切り捨て）が加わります。カードごとに消費税区分（全体設定に従う／税込み／税別）を指定した場合はカード側が優先され、税込カードと税別カードが混在した申込では税別カード分だけに消費税が加わります。過去の申込は変わりません。</p>
       <label>所在地</label><input id="sAddr"><label>営業時間</label><input id="sHours"><label>古物商許可番号</label><input id="sPermit"><label>宅配送付先</label><input id="sShip">
       <button class="btn" id="aSaveSettings">店舗情報を保存</button>
+      <h3>Star CloudPRNT プリンター連携</h3>
+      <div class="card" id="cloudPrntCard">
+        <p class="mut">Star mC-Print3（レシート：査定明細）／ mC-Label3（ラベル：商品バーコードラベル）を、プリンター側からこのサイトへ定期的に問い合わせる CloudPRNT 方式でつなぎます。店舗のネットワークにポート開放は不要です。使い方：①下で役割ごとに「有効化」する ②表示されたURLをプリンターの CloudPRNT 設定（サーバーURL）に登録する ③「テスト印刷」で確認する。URLには秘密のトークンが含まれるため、他人に教えないでください。URLを再発行すると古いURLは使えなくなります（プリンター側の設定も新しいURLに直してください）。</p>
+        <div id="cpMsg"></div>
+        <div id="cpRoles"><p class="mut">読み込み中…</p></div>
+        <h4>印刷ジョブ（直近50件）</h4>
+        <div class="row"><button type="button" class="btn" id="cpRefreshBtn">状態を更新</button></div>
+        <div id="cpJobs"><p class="mut">読み込み中…</p></div>
+      </div>
       </div>
       <div id="aSecSecurity">
       <h3>パスワード変更</h3>
@@ -1463,7 +1474,7 @@ async function loadAdmin(){
   $('#adminMenuBtn').classList.remove('hidden'); /* ログイン後にだけ管理メニューの3本線ボタンを出す */
   showAdminSec(adminSec); /* タブ切り替え：選択中のセクションだけを表示（再描画でも維持） */
   $('#aCards').innerHTML='<table><tr><th>ラベル</th><th>カード</th><th>商品バーコード</th><th>画像</th><th>店頭（素体）</th><th>郵送（素体）</th><th>種類別価格（店頭／郵送）</th><th>消費税</th><th>アップ率</th><th>バッジ</th><th>上限</th><th>申込済</th><th>状態</th><th>操作</th></tr>'+
-    adminData.cards.map(c=>`<tr><td><input type="checkbox" class="labelSel" value="${c.id}" style="width:auto" aria-label="ラベル印刷に選択"></td><td>${esc(c.name)}<br><span class="mut">${esc(c.category||'')}</span></td><td class="memberNumberCell">${esc(c.barcodeNumber||'-')}</td><td>${c.image?`<img class="thumb-s" src="${c.image}" alt="">`:'<span class="mut">なし</span>'}<br><input type="file" accept="image/jpeg,image/png" id="ci-${c.id}" style="width:180px"><div class="row"><button class="btn" onclick="setCardImage('${c.id}')">${c.image?'差し替え':'設定'}</button>${c.image?`<button class="btn" onclick="delCardImage('${c.id}')">画像を削除</button>`:''}</div></td><td>${yen(c.storePrice)}</td><td>${yen(c.mailPrice)}</td><td>${KIND_DEFS.filter(k=>k.key!=='raw'&&kindConfigured(c,k.key)).map(k=>`${k.label} ${c[k.storeField]!=null?yen(c[k.storeField]):'-'}／${c[k.mailField]!=null?yen(c[k.mailField]):'-'}`).join('<br>')||'<span class="mut">設定なし</span>'}</td><td>${c.taxMode==='excl'?'税別':c.taxMode==='incl'?'税込み':`全体設定に従う（現在：${adminData.settings&&adminData.settings.taxMode==='excl'?'税別':'税込み'}）`}</td><td>+${c.bonusPercent}%</td><td>${c.badge||''}</td><td>${c.limitQuantity||'無制限'}</td><td>${c.appliedCount}枚${c.soldOut?'（受付終了）':''}</td><td>${c.active?'公開中':'停止'}</td><td><button class="btn" onclick="editCard('${c.id}')">編集</button> <button class="btn" onclick="printCardLabel('${c.id}')">ラベル印刷</button> <button class="btn danger" onclick="delCard('${c.id}')">カードを削除</button></td></tr>`).join('')+'</table>';
+    adminData.cards.map(c=>`<tr><td><input type="checkbox" class="labelSel" value="${c.id}" style="width:auto" aria-label="ラベル印刷に選択"></td><td>${esc(c.name)}<br><span class="mut">${esc(c.category||'')}</span></td><td class="memberNumberCell">${esc(c.barcodeNumber||'-')}</td><td>${c.image?`<img class="thumb-s" src="${c.image}" alt="">`:'<span class="mut">なし</span>'}<br><input type="file" accept="image/jpeg,image/png" id="ci-${c.id}" style="width:180px"><div class="row"><button class="btn" onclick="setCardImage('${c.id}')">${c.image?'差し替え':'設定'}</button>${c.image?`<button class="btn" onclick="delCardImage('${c.id}')">画像を削除</button>`:''}</div></td><td>${yen(c.storePrice)}</td><td>${yen(c.mailPrice)}</td><td>${KIND_DEFS.filter(k=>k.key!=='raw'&&kindConfigured(c,k.key)).map(k=>`${k.label} ${c[k.storeField]!=null?yen(c[k.storeField]):'-'}／${c[k.mailField]!=null?yen(c[k.mailField]):'-'}`).join('<br>')||'<span class="mut">設定なし</span>'}</td><td>${c.taxMode==='excl'?'税別':c.taxMode==='incl'?'税込み':`全体設定に従う（現在：${adminData.settings&&adminData.settings.taxMode==='excl'?'税別':'税込み'}）`}</td><td>+${c.bonusPercent}%</td><td>${c.badge||''}</td><td>${c.limitQuantity||'無制限'}</td><td>${c.appliedCount}枚${c.soldOut?'（受付終了）':''}</td><td>${c.active?'公開中':'停止'}</td><td><button class="btn" onclick="editCard('${c.id}')">編集</button> <button class="btn" onclick="printCardLabel('${c.id}')">ラベル印刷</button> <button class="btn" onclick="cpPrintCardLabel('${c.id}')">ラベルをプリンターへ送信</button> <button class="btn danger" onclick="delCard('${c.id}')">カードを削除</button></td></tr>`).join('')+'</table>';
   const fsel=$('#aAppFilter');
   if(appFilter==='支払い完了')appFilter=''; /* 支払い完了は申込一覧に出ない（履歴へ移動）ため絞り込み対象から外す */
   fsel.innerHTML='<option value="">すべて</option>'+adminData.statuses.filter(s=>s!=='支払い完了').map(s=>`<option value="${s}" ${s===appFilter?'selected':''}>${s}</option>`).join('');
@@ -1475,6 +1486,7 @@ async function loadAdmin(){
   loadAdminInquiries();
   loadIdVerifications();
   loadAdminNotices();
+  loadCloudPrnt();
   $('#aRanks').innerHTML=adminData.rankTiers.map((t,i)=>`<div class="row"><input value="${t.name}" id="rk-n-${i}" style="width:110px"><span>件数</span><input type="number" value="${t.minCount}" id="rk-c-${i}" style="width:80px"><span>累計¥</span><input type="number" value="${t.minAmount}" id="rk-a-${i}" style="width:110px"><span>+％</span><input type="number" value="${t.bonusPercent}" id="rk-b-${i}" style="width:70px"><input value="${t.perks||''}" id="rk-p-${i}" placeholder="特典" style="flex:1"></div>`).join('');
   const s=adminData.settings; $('#sName').value=s.shopName; renderShopIconAdmin();$('#sAddr').value=s.address;$('#sHours').value=s.hours;$('#sPermit').value=s.permitNumber;$('#sShip').value=s.shippingAddress;$('#sTaxMode').value=s.taxMode==='excl'?'excl':'incl';updateTaxNotes();
 }
@@ -1501,8 +1513,8 @@ function adminAppCardHtml(a,interactive){
     ${a.status==='支払い完了'?`<div style="margin-top:6px"><span class="mut">振込完了日時：${fmtDate(a.paidAt)}${a.paidAmount!=null?` ｜ お支払い額：${yen(a.paidAmount)}`:''}${a.paymentAmountMemo!=null?` ｜ 振込金額メモ：${yen(a.paymentAmountMemo)}`:''}</span><br>${(a.paymentPhotos||[]).map(p=>`<img class="photo" src="${p}">`).join('')}</div>`:''}
     ${interactive?`<div class="row"><select id="st-${a.id}" style="width:auto">${adminData.statuses.filter(s=>s!=='支払い完了'||s===a.status).map(s=>`<option ${s===a.status?'selected':''}>${s}</option>`).join('')}</select>
     <button class="btn" onclick="setStatus('${a.id}')">ステータス変更</button>
-    <button class="btn" onclick="toggleAssess('${a.id}')">査定入力</button>${a.totalAmount!=null?`<button class="btn" onclick="printReceipt('${a.id}')">査定明細レシート印刷</button>`:''}</div>
-    <div id="as-${a.id}" class="hidden">${assessForm(a)}</div>`:adminAssessReadonlyHtml(a)+(a.totalAmount!=null?`<div class="row" style="margin-top:8px"><button class="btn" onclick="printReceipt('${a.id}')">査定明細レシート印刷</button></div>`:'')}</div>`;
+    <button class="btn" onclick="toggleAssess('${a.id}')">査定入力</button>${a.totalAmount!=null?`<button class="btn" onclick="printReceipt('${a.id}')">査定明細レシート印刷</button><button class="btn" onclick="sendAssessmentToPrinter('${a.id}')">プリンターへ送信</button>`:''}</div>
+    <div id="as-${a.id}" class="hidden">${assessForm(a)}</div>`:adminAssessReadonlyHtml(a)+(a.totalAmount!=null?`<div class="row" style="margin-top:8px"><button class="btn" onclick="printReceipt('${a.id}')">査定明細レシート印刷</button><button class="btn" onclick="sendAssessmentToPrinter('${a.id}')">プリンターへ送信</button></div>`:'')}</div>`;
 }
 /* 申込一覧：支払い完了以外の申込を表示（ステータス絞り込み対応）。支払い完了は「履歴」へ移る */
 function renderAdminApps(){
@@ -1762,7 +1774,7 @@ function scanAppHtml(a){
     ${a.status==='支払い完了'?`<br><span class="mut">振込完了：${fmtDate(a.paidAt)}${a.paidAmount!=null?` ｜ ${yen(a.paidAmount)}`:''}</span>`:''}
     <div class="row" style="margin-top:8px">
       ${canAssess?`<button type="button" class="btn" onclick="toggleScanAssess('${a.id}')">査定入力</button>`:''}
-      ${a.totalAmount!=null?`<button type="button" class="btn" onclick="printReceipt('${a.id}')">査定明細レシート印刷</button>`:''}
+      ${a.totalAmount!=null?`<button type="button" class="btn" onclick="printReceipt('${a.id}')">査定明細レシート印刷</button><button type="button" class="btn" onclick="sendAssessmentToPrinter('${a.id}')">プリンターへ送信</button>`:''}
       ${['成立・振込待ち','振込手続き中','承諾済み'].includes(a.status)?`<button type="button" class="btn" onclick="showAdminSec('aSecPayments')">振込待ち一覧へ</button>`:''}
     </div>
     <div id="scan-as-${a.id}" class="hidden"></div>
@@ -2033,7 +2045,119 @@ window.printReceipt=aid=>{
   };
   const one=$('#eLabelPrint');
   if(one)one.onclick=()=>{if(editingCardId)printCardLabel(editingCardId);};
+  const cpAll=$('#cpLabelAllBtn');
+  if(cpAll)cpAll.onclick=()=>sendLabelsToPrinter(null);
+  const cpSel=$('#cpLabelSelectedBtn');
+  if(cpSel)cpSel.onclick=()=>{
+    const ids=[...document.querySelectorAll('.labelSel:checked')].map(el=>el.value);
+    if(!ids.length){msg('プリンターへ送るカードが選択されていません');return;}
+    sendLabelsToPrinter(ids);
+  };
+  const cpOne=$('#eCpLabelPrint');
+  if(cpOne)cpOne.onclick=()=>{if(editingCardId)sendLabelsToPrinter([editingCardId]);};
 })();
+
+/* ---- Star CloudPRNT プリンター連携（店舗管理のみ） ---- */
+let cloudPrntState=null;
+const CP_ROLE_LABEL={receipt:'レシートプリンター（査定明細・Star mC-Print3）',label:'ラベルプリンター（商品ラベル・Star mC-Label3）'};
+const CP_STATUS_LABEL={queued:'待機中',sent:'送信済み（印刷中）',completed:'完了',failed:'失敗',cancelled:'キャンセル'};
+function cpMsg(t,ok){const el=$('#cpMsg');if(el)el.innerHTML=t?`<div class="${ok?'ok':'err'}">${esc(t)}</div>`:'';msg(t,ok);}
+async function loadCloudPrnt(){
+  if(!adminToken)return;
+  try{
+    cloudPrntState=await api('/api/admin/cloudprnt',{headers:aHead()});
+    renderCloudPrnt();
+  }catch(e){
+    const el=$('#cpRoles');if(el)el.innerHTML='<p class="err">プリンター連携の状態を取得できませんでした。</p>';
+  }
+}
+function renderCloudPrnt(){
+  const rolesEl=$('#cpRoles'),jobsEl=$('#cpJobs');
+  if(!rolesEl||!jobsEl||!cloudPrntState)return;
+  rolesEl.innerHTML=['receipt','label'].map(role=>{
+    const r=(cloudPrntState.roles||{})[role]||{};
+    const url=r.urlPath?location.origin+r.urlPath:'';
+    const status=r.lastPollAt?`最終接続：${fmtDate(r.lastPollAt)}`:'まだプリンターから接続がありません';
+    const detail=[r.mac?`MAC：${r.mac}`:'',r.model?`機種情報：${r.model}`:'',r.statusCode?`ステータス：${r.statusCode}`:'',`待機中・送信中：${r.pending||0}件`].filter(Boolean).join(' ｜ ');
+    return `<div class="card" style="margin:10px 0">
+      <b>${esc(CP_ROLE_LABEL[role]||role)}</b> ｜ ${r.enabled?'<span class="badge">有効</span>':'<span class="badge stop">無効</span>'}
+      <div class="row" style="margin-top:8px">
+        <button type="button" class="btn ${r.enabled?'':'primary'}" onclick="cpToggle('${role}',${r.enabled?'false':'true'})">${r.enabled?'無効化する':'有効化する'}</button>
+        <button type="button" class="btn" onclick="cpTestPrint('${role}')" ${r.enabled?'':'disabled'}>テスト印刷</button>
+        <button type="button" class="btn" onclick="cpRegenerate('${role}')">URLを再発行</button>
+      </div>
+      <label>プリンターに登録するURL（CloudPRNTサーバーURL）</label>
+      <div class="row">
+        <input id="cpUrl-${role}" readonly value="${escAttr(url)}" placeholder="有効化するとURLが発行されます" style="flex:1;min-width:240px;margin:0">
+        <button type="button" class="btn" onclick="cpCopyUrl('${role}')" ${url?'':'disabled'}>URLをコピー</button>
+      </div>
+      <p class="mut">${esc(status)}${detail?`<br>${esc(detail)}`:''}</p>
+    </div>`;
+  }).join('');
+  const jobs=cloudPrntState.jobs||[];
+  jobsEl.innerHTML=jobs.length?'<table><tr><th>ジョブ</th><th>プリンター</th><th>状態</th><th>作成日時</th><th>操作</th></tr>'+
+    jobs.map(j=>`<tr><td>${esc(j.title||j.kind||'')}${j.error?`<br><span class="mut">${esc(j.error)}</span>`:''}</td><td>${j.role==='label'?'ラベル':'レシート'}</td><td>${esc(CP_STATUS_LABEL[j.status]||j.status)}</td><td>${fmtDate(j.createdAt)}</td><td>${j.status==='queued'?`<button type="button" class="btn" onclick="cpCancelJob('${j.id}')">キャンセル</button> `:''}<button type="button" class="btn" onclick="cpReprintJob('${j.id}')">再印刷</button></td></tr>`).join('')+'</table>'
+    :'<p class="mut">印刷ジョブはまだありません。</p>';
+}
+window.cpToggle=async(role,enabled)=>{
+  try{
+    cloudPrntState=await api('/api/admin/cloudprnt',{method:'PUT',headers:aHead(),body:JSON.stringify({role,enabled})});
+    renderCloudPrnt();
+    cpMsg(enabled?'プリンター連携を有効化しました。表示されたURLをプリンターのCloudPRNT設定に登録してください':'プリンター連携を無効化しました',1);
+  }catch(e){cpMsg(e.message);}
+};
+window.cpRegenerate=async role=>{
+  if(!confirm('URLを再発行しますか？古いURLは使えなくなり、プリンター側の設定も新しいURLに直す必要があります。'))return;
+  try{
+    cloudPrntState=await api(`/api/admin/cloudprnt/${role}/regenerate-token`,{method:'POST',headers:aHead(),body:'{}'});
+    renderCloudPrnt();
+    cpMsg('URLを再発行しました。新しいURLをプリンターに登録してください',1);
+  }catch(e){cpMsg(e.message);}
+};
+window.cpCopyUrl=async role=>{
+  const el=$('#cpUrl-'+role);if(!el||!el.value)return;
+  try{await navigator.clipboard.writeText(el.value);cpMsg('URLをコピーしました',1);}
+  catch{el.select();document.execCommand&&document.execCommand('copy');cpMsg('URLを選択しました。コピーしてください',1);}
+};
+window.cpTestPrint=async role=>{
+  try{
+    await api(`/api/admin/cloudprnt/${role}/test-print`,{method:'POST',headers:aHead(),body:'{}'});
+    cpMsg('テスト印刷をプリンターへ送信しました（プリンターが次に問い合わせたときに印刷されます）',1);
+    loadCloudPrnt();
+  }catch(e){cpMsg(e.message);}
+};
+window.cpCancelJob=async id=>{
+  try{
+    await api(`/api/admin/cloudprnt/jobs/${id}/cancel`,{method:'POST',headers:aHead(),body:'{}'});
+    cpMsg('印刷ジョブをキャンセルしました',1);loadCloudPrnt();
+  }catch(e){cpMsg(e.message);}
+};
+window.cpReprintJob=async id=>{
+  try{
+    await api(`/api/admin/cloudprnt/jobs/${id}/reprint`,{method:'POST',headers:aHead(),body:'{}'});
+    cpMsg('再印刷をプリンターへ送信しました',1);loadCloudPrnt();
+  }catch(e){cpMsg(e.message);}
+};
+const cpRefresh=$('#cpRefreshBtn');
+if(cpRefresh)cpRefresh.onclick=()=>loadCloudPrnt();
+/* 査定明細をレシートプリンターへ送る */
+window.sendAssessmentToPrinter=async aid=>{
+  try{
+    await api('/api/admin/cloudprnt/print-assessment',{method:'POST',headers:aHead(),body:JSON.stringify({applicationId:aid})});
+    msg('査定明細をプリンターへ送信しました（プリンターが次に問い合わせたときに印刷されます）',1);
+    loadCloudPrnt();
+  }catch(e){msg(e.message);}
+};
+/* 商品バーコードラベルをラベルプリンターへ送る（ids=null は全カード） */
+window.sendLabelsToPrinter=async ids=>{
+  try{
+    const body=ids?{cardIds:ids}:{all:true};
+    const r=await api('/api/admin/cloudprnt/print-labels',{method:'POST',headers:aHead(),body:JSON.stringify(body)});
+    msg(`ラベル${r.queued}枚をプリンターへ送信しました${r.capped?'（最大200枚までのため、残りは分けて送ってください）':''}（プリンターが次に問い合わせたときに印刷されます）`,1);
+    loadCloudPrnt();
+  }catch(e){msg(e.message);}
+};
+window.cpPrintCardLabel=cid=>sendLabelsToPrinter([cid]);
 
 /* お知らせの管理：作成・編集・削除と公開/非公開の切替。お客様画面には公開分のみ新しい順で表示される */
 let adminNotices=[];
