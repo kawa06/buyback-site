@@ -94,6 +94,10 @@ function kindPrice(card, kind, method) {
 }
 const STATUSES = ['受付済み', '査定中', '査定額提示済み', '承諾済み', '成立・振込待ち', '振込手続き中', '支払い完了', '辞退（返送）', 'キャンセル', '返送済み'];
 const INQUIRY_STATUSES = ['未対応', '対応中', '完了'];
+/* お問い合わせ／店舗発信メッセージの文字数上限（件名・本文）。
+   お客様発・店舗発・返信のすべてに同じ上限をかけ、巨大な投稿でDBが膨らむのを防ぐ */
+const MESSAGE_SUBJECT_MAX = 100;
+const MESSAGE_BODY_MAX = 2000;
 const INACTIVE = ['辞退（返送）', 'キャンセル', '返送済み'];
 
 /* 会員番号：M + 6桁ゼロ埋めの連番（例 M000001。999999 を超えたら桁が増える）。
@@ -323,6 +327,17 @@ function loadDB() {
       if (!Array.isArray(t.messages)) t.messages = [];
       if (t.adminUnread === undefined) t.adminUnread = t.status === '未対応';
       if (t.customerUnread === undefined) t.customerUnread = false;
+      // 店舗発信メッセージは後から追加した項目。旧スレッドは全てお客様発（customer）・
+      // 申込紐付けなしとして補完し、既存のお問い合わせの見え方・動作は変えない
+      if (!['customer', 'admin'].includes(t.origin)) { t.origin = 'customer'; migrated = true; }
+      if (t.applicationId === undefined) { t.applicationId = null; migrated = true; }
+      if (typeof t.applicationNumber !== 'string') { t.applicationNumber = ''; migrated = true; }
+      if (typeof t.subject !== 'string') t.subject = '';
+      if (typeof t.name !== 'string') t.name = '';
+      if (typeof t.phone !== 'string') t.phone = '';
+      if (typeof t.email !== 'string') t.email = '';
+      if (typeof t.createdAt !== 'string') t.createdAt = '';
+      if (typeof t.updatedAt !== 'string') t.updatedAt = t.createdAt;
     }
     // ラベル印刷記録の履歴（「一つ戻る」用）は後から追加した項目。旧データ・不正値は空にする
     if (!Array.isArray(db.labelHistory)) { db.labelHistory = []; migrated = true; }
@@ -1399,10 +1414,12 @@ route('POST', '/api/member/withdraw', async (req, res) => {
     a.customer = { name: WITHDRAWN_NAME, phone: '', email: '', address: '', bank: '', note: '' };
     if (a.signature) { deleteUploadFile(a.signature); a.signature = null; }
   }
-  // お問い合わせ：スレッド自体は店舗の記録として残し、連絡先だけ匿名化する
+  // お問い合わせ・店舗発信メッセージ：スレッド自体は店舗の記録として残し、連絡先だけ匿名化する。
+  // 電話番号を消すことで、受付番号（TO-／KB-）＋電話番号の照会でも開けなくなる。未読バッジも残さない
   for (const t of db.inquiries) {
     if (t.memberId !== m.id) continue;
     t.name = WITHDRAWN_NAME; t.email = ''; t.phone = '';
+    t.customerUnread = false; t.adminUnread = false;
   }
   // 会員レコードの匿名化（レコード自体は残し、お客様一覧で「退会済み」と分かるようにする）
   m.name = WITHDRAWN_NAME;
@@ -1446,8 +1463,16 @@ route('GET', '/api/member/me', async (req, res) => {
   // 申込履歴は終了したものも含め全件を時系列（新しい順）で返す。件数制限・自動削除はしない
   // 振込写真は管理側の記録用なのでお客様側には含めない（状態と完了日時のみ返す）
   const apps = db.applications.filter((a) => a.memberId === m.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-    .map((a) => { const c = { ...a, payableAmount: payableAmount(a) }; delete c.paymentPhotos; return c; });
-  send(res, 200, { ok: true, member: memberPublic(m), rank: rankFor(m.id), applications: apps, points: { balance: pointBalanceOf(m.id), history: pointHistoryOf(m.id) } });
+    .map((a) => {
+      const c = { ...a, payableAmount: payableAmount(a) };
+      delete c.paymentPhotos;
+      // 申込に紐付いた店舗発信メッセージ等を申込詳細にそのまま出す（本人の申込のみ）。
+      // ここでは既読にしない：マイページを開いただけでは読んだことにならず、
+      // スレッドを開いたとき（会員スレッド取得／既読API）に初めて既読になる
+      c.messages = threadsForApplication(a).map(inquiryView);
+      return c;
+    });
+  send(res, 200, { ok: true, member: memberPublic(m), rank: rankFor(m.id), applications: apps, unreadMessageCount: db.inquiries.filter((t) => t.memberId === m.id && t.customerUnread).length, points: { balance: pointBalanceOf(m.id), history: pointHistoryOf(m.id) } });
 });
 route('POST', '/api/applications', async (req, res) => {
   // 買取申込は会員ログイン必須
@@ -1490,7 +1515,29 @@ route('POST', '/api/lookup', async (req, res) => {
   const pub = { ...app, payableAmount: payableAmount(app) };
   delete pub.signature;
   delete pub.paymentPhotos;
+  // 申込に紐付いたメッセージも申込詳細に出す。受付番号＋電話番号で本人が開いた時点で
+  // 表示されるため、そのスレッドは既読にする（他人の申込・電話番号違いではここへ来ない）
+  const threads = threadsForApplication(app);
+  let readChanged = false;
+  for (const t of threads) if (t.customerUnread) { t.customerUnread = false; readChanged = true; }
+  if (readChanged) saveDB();
+  pub.messages = threads.map(inquiryView);
   send(res, 200, { ok: true, application: pub });
+});
+/* 非ログインのお客様：受付番号（KB-）＋電話番号で開いた申込に紐付くスレッドへ返信する。
+   申込とスレッドの紐付けが一致する場合のみ許可し、電話番号違い・他人の申込では返信できない */
+route('POST', '/api/lookup/messages/:id/reply', async (req, res, p) => {
+  const b = await readBody(req);
+  if (!b.number || !String(b.phone || '').trim()) return send(res, 404, { ok: false, error: '申込が見つかりません' });
+  const app = db.applications.find((a) => a.number === b.number && a.customer.phone === b.phone);
+  const t = app ? db.inquiries.find((x) => x.id === p.id && x.applicationId === app.id) : null;
+  if (!t) return send(res, 404, { ok: false, error: 'メッセージが見つかりません' });
+  const body = cleanMessageBody(b);
+  if (!body) return send(res, 400, { ok: false, error: '返信内容を入力してください' });
+  if (body.length > MESSAGE_BODY_MAX) return send(res, 400, { ok: false, error: `返信は${MESSAGE_BODY_MAX}文字以内で入力してください` });
+  customerPosted(t, body);
+  t.customerUnread = false;
+  send(res, 200, { ok: true, inquiry: inquiryView(t) });
 });
 route('POST', '/api/member/applications/:id/respond', async (req, res, p) => {
   const s = getSession(req, 'member');
@@ -1510,16 +1557,62 @@ route('POST', '/api/member/applications/:id/respond', async (req, res, p) => {
   send(res, 200, { ok: true, application: { ...app, payableAmount: payableAmount(app) } });
 });
 
-/* ---- お問い合わせ（サイト内メッセージ。メールは使わない） ---- */
+/* ---- お問い合わせ・店舗発信メッセージ（サイト内メッセージ。メールは使わない） ----
+   お客様発のお問い合わせと、店舗が会員詳細・申込詳細から送る店舗発信メッセージは
+   同じスレッド（db.inquiries）に保存し、未読・返信・ステータスの仕組みを共有する。
+   origin='admin' が店舗発信、applicationId/applicationNumber が申込紐付け（任意）。
+   公開APIには一切含めず、本人（会員ログイン／受付番号＋電話番号）と店舗管理だけが見られる */
 function inquiryView(t) {
   return {
     id: t.id, number: t.number, memberId: t.memberId || null,
+    origin: t.origin === 'admin' ? 'admin' : 'customer',
+    applicationId: t.applicationId || null, applicationNumber: t.applicationNumber || '',
     name: t.name, email: t.email || '', phone: t.phone, subject: t.subject || '',
     status: t.status, messages: t.messages, createdAt: t.createdAt, updatedAt: t.updatedAt,
     adminUnread: !!t.adminUnread, customerUnread: !!t.customerUnread,
-    hasNewReply: !!t.customerUnread, // お客様側：店舗からの新着返信があるか
+    hasNewReply: !!t.customerUnread, // お客様側：店舗からの新着返信／メッセージがあるか
     hasNewMessage: !!t.adminUnread,  // 管理側：お客様からの新着があるか
   };
+}
+/* 本文の取り出し（body / message どちらの項目名でも受ける既存互換）と文字数チェック用 */
+function cleanMessageBody(b) {
+  return String((b && b.body !== undefined) ? b.body : ((b && b.message) || '')).trim();
+}
+function messageBodyError(body) {
+  if (!body) return 'メッセージ内容を入力してください';
+  if (body.length > MESSAGE_BODY_MAX) return `メッセージは${MESSAGE_BODY_MAX}文字以内で入力してください`;
+  return null;
+}
+function messageSubjectError(subject) {
+  if (subject.length > MESSAGE_SUBJECT_MAX) return `件名は${MESSAGE_SUBJECT_MAX}文字以内で入力してください`;
+  return null;
+}
+/* 申込に紐付いたスレッド（新しい順）。申込詳細への埋め込み表示で使う */
+function threadsForApplication(app) {
+  if (!app) return [];
+  return db.inquiries.filter((t) => t.applicationId === app.id)
+    .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+}
+/* 店舗発信メッセージのスレッドを新規作成する。宛先の氏名・電話・メールは送信時点の
+   スナップショットを残し（お客様発スレッドと同じ形）、お客様側を未読にする。
+   ステータスは店舗が対応を始めた状態として「対応中」から始める（未対応＝お客様発の未着手と区別） */
+function createAdminMessage({ memberId, name, phone, email, subject, body, application }) {
+  db.settings.inquirySeq = (db.settings.inquirySeq || 0) + 1;
+  const now = new Date().toISOString();
+  const t = {
+    id: uid(), number: 'TO-' + String(db.settings.inquirySeq).padStart(6, '0'),
+    origin: 'admin',
+    memberId: memberId || null, name: name || '', email: email || '', phone: phone || '',
+    applicationId: application ? application.id : null,
+    applicationNumber: application ? application.number : '',
+    subject: subject || (application ? `申込 ${application.number} について` : '店舗からのお知らせ'),
+    status: '対応中',
+    messages: [{ from: 'admin', body, at: now }],
+    adminUnread: false, customerUnread: true,
+    createdAt: now, updatedAt: now,
+  };
+  db.inquiries.push(t); saveDB();
+  return t;
 }
 function inquirySummary(t) {
   const last = t.messages[t.messages.length - 1];
@@ -1549,14 +1642,19 @@ route('POST', '/api/inquiries', async (req, res) => {
   const name = String(b.name || (m && m.name) || '').trim();
   const phone = String(b.phone || (m && m.phone) || '').trim();
   const email = String(b.email || (m && m.email) || '').trim();
-  const body = String(b.body !== undefined ? b.body : (b.message || '')).trim();
+  const body = cleanMessageBody(b);
   if (!name || !phone || !body) return send(res, 400, { ok: false, error: 'お名前・電話番号・お問い合わせ内容は必須です' });
+  if (name.length > 100 || phone.length > 30 || email.length > 254) return send(res, 400, { ok: false, error: 'お名前・電話番号・メールアドレスが長すぎます' });
+  const bodyErr = messageBodyError(body); if (bodyErr) return send(res, 400, { ok: false, error: bodyErr });
+  const subject = String(b.subject || '').trim();
+  const subjectErr = messageSubjectError(subject); if (subjectErr) return send(res, 400, { ok: false, error: subjectErr });
   db.settings.inquirySeq = (db.settings.inquirySeq || 0) + 1;
   const now = new Date().toISOString();
   const t = {
     id: uid(), number: 'TO-' + String(db.settings.inquirySeq).padStart(6, '0'),
+    origin: 'customer', applicationId: null, applicationNumber: '',
     memberId: m ? m.id : null, name, email, phone,
-    subject: String(b.subject || '').trim(),
+    subject,
     status: '未対応',
     messages: [{ from: 'customer', body, at: now }],
     adminUnread: true, customerUnread: false,
@@ -1577,8 +1675,9 @@ route('POST', '/api/inquiries/lookup/reply', async (req, res) => {
   const b = await readBody(req);
   const t = findInquiryByNumberPhone(b.number, b.phone);
   if (!t) return send(res, 404, { ok: false, error: 'お問い合わせが見つかりません' });
-  const body = String(b.body !== undefined ? b.body : (b.message || '')).trim();
+  const body = cleanMessageBody(b);
   if (!body) return send(res, 400, { ok: false, error: '返信内容を入力してください' });
+  if (body.length > MESSAGE_BODY_MAX) return send(res, 400, { ok: false, error: `返信は${MESSAGE_BODY_MAX}文字以内で入力してください` });
   customerPosted(t, body);
   t.customerUnread = false;
   send(res, 200, { ok: true, inquiry: inquiryView(t) });
@@ -1589,9 +1688,18 @@ route('GET', '/api/member/inquiries', async (req, res) => {
   if (!m) return;
   const list = db.inquiries.filter((t) => t.memberId === m.id)
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map(inquirySummary);
-  send(res, 200, { ok: true, inquiries: list });
+  send(res, 200, { ok: true, inquiries: list, unreadCount: list.filter((t) => t.customerUnread).length });
 });
 route('GET', '/api/member/inquiries/:id', async (req, res, p) => {
+  const m = needMember(req, res);
+  if (!m) return;
+  const t = db.inquiries.find((x) => x.id === p.id && x.memberId === m.id);
+  if (!t) return send(res, 404, { ok: false, error: 'お問い合わせが見つかりません' });
+  t.customerUnread = false; saveDB();
+  send(res, 200, { ok: true, inquiry: inquiryView(t) });
+});
+/* 会員：申込詳細でスレッドを開いたときの既読化（本人のスレッドのみ） */
+route('POST', '/api/member/inquiries/:id/read', async (req, res, p) => {
   const m = needMember(req, res);
   if (!m) return;
   const t = db.inquiries.find((x) => x.id === p.id && x.memberId === m.id);
@@ -1605,8 +1713,9 @@ route('POST', '/api/member/inquiries/:id/reply', async (req, res, p) => {
   const t = db.inquiries.find((x) => x.id === p.id && x.memberId === m.id);
   if (!t) return send(res, 404, { ok: false, error: 'お問い合わせが見つかりません' });
   const b = await readBody(req);
-  const body = String(b.body !== undefined ? b.body : (b.message || '')).trim();
+  const body = cleanMessageBody(b);
   if (!body) return send(res, 400, { ok: false, error: '返信内容を入力してください' });
+  if (body.length > MESSAGE_BODY_MAX) return send(res, 400, { ok: false, error: `返信は${MESSAGE_BODY_MAX}文字以内で入力してください` });
   customerPosted(t, body);
   t.customerUnread = false;
   send(res, 200, { ok: true, inquiry: inquiryView(t) });
@@ -1677,6 +1786,7 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   for (const t of normalizeRankTiers(db.rankTiers)) deleteUploadFile(t.icon);
   db.rankTiers = normalizeRankTiers(db.rankTiers).map((t) => ({ ...t, icon: '' }));
   if (wipe) {
+    // お問い合わせ・店舗発信メッセージ（db.inquiries）も全消去する（譲渡先にお客様とのやり取りを渡さない）
     db.cards = []; db.applications = []; db.members = []; db.inquiries = []; db.notices = []; db.pointLedger = []; db.linkActivity = []; db.linkStockMirror = [];
     db.rankTiers = JSON.parse(JSON.stringify(DEFAULT_RANK_TIERS));
     // 会員・カードも全消去されるため、会員番号・商品バーコードの連番も最初に戻す
@@ -1714,8 +1824,9 @@ route('POST', '/api/admin/inquiries/:id/reply', async (req, res, p) => {
   const t = db.inquiries.find((x) => x.id === p.id);
   if (!t) return send(res, 404, { ok: false, error: 'お問い合わせが見つかりません' });
   const b = await readBody(req);
-  const body = String(b.body !== undefined ? b.body : (b.message || '')).trim();
+  const body = cleanMessageBody(b);
   if (!body) return send(res, 400, { ok: false, error: '返信内容を入力してください' });
+  if (body.length > MESSAGE_BODY_MAX) return send(res, 400, { ok: false, error: `返信は${MESSAGE_BODY_MAX}文字以内で入力してください` });
   const now = new Date().toISOString();
   t.messages.push({ from: 'admin', body, at: now });
   t.updatedAt = now;
@@ -1736,6 +1847,50 @@ route('POST', '/api/admin/inquiries/:id/status', async (req, res, p) => {
   saveDB();
   send(res, 200, { ok: true, inquiry: inquiryView(t) });
 });
+/* 店舗発信メッセージ（会員詳細から）：その会員宛てに新規スレッドを作る。
+   applicationId を指定した場合は、その会員の申込であることを確認して申込に紐付ける
+   （他人の申込には紐付けられない）。退会済み会員には送れない。
+   メールは送らず、お客様がサイト（マイページ等）を見たときに表示される */
+route('POST', '/api/admin/members/:memberId/messages', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const m = db.members.find((x) => x.id === p.memberId);
+  if (!m) return send(res, 404, { ok: false, error: '会員が見つかりません' });
+  if (m.withdrawn) return send(res, 400, { ok: false, error: '退会済みの会員にはメッセージを送れません' });
+  const b = await readBody(req);
+  const body = cleanMessageBody(b);
+  const bodyErr = messageBodyError(body); if (bodyErr) return send(res, 400, { ok: false, error: bodyErr });
+  const subject = String(b.subject || '').trim();
+  const subjectErr = messageSubjectError(subject); if (subjectErr) return send(res, 400, { ok: false, error: subjectErr });
+  let application = null;
+  if (b.applicationId) {
+    application = db.applications.find((a) => a.id === b.applicationId && a.memberId === m.id) || null;
+    if (!application) return send(res, 404, { ok: false, error: '申込が見つかりません（この会員の申込ではありません）' });
+  }
+  const t = createAdminMessage({ memberId: m.id, name: m.name, phone: m.phone, email: m.email, subject, body, application });
+  send(res, 200, { ok: true, number: t.number, inquiry: inquiryView(t) });
+});
+/* 店舗発信メッセージ（申込詳細から）：その申込のお客様宛てに、申込紐付けで新規スレッドを作る。
+   会員申込ならマイページに、非ログインでも受付番号（KB-）＋電話番号の状況確認に表示される。
+   退会済み（連絡先が匿名化済み）の申込には送れない */
+route('POST', '/api/admin/applications/:id/messages', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const app = db.applications.find((a) => a.id === p.id);
+  if (!app) return send(res, 404, { ok: false, error: '申込が見つかりません' });
+  const mem = app.memberId ? db.members.find((x) => x.id === app.memberId) : null;
+  if (mem && mem.withdrawn) return send(res, 400, { ok: false, error: '退会済みのお客様にはメッセージを送れません' });
+  if (!app.customer || !String(app.customer.phone || '').trim()) return send(res, 400, { ok: false, error: 'お客様の電話番号がないためメッセージを送れません' });
+  const b = await readBody(req);
+  const body = cleanMessageBody(b);
+  const bodyErr = messageBodyError(body); if (bodyErr) return send(res, 400, { ok: false, error: bodyErr });
+  const subject = String(b.subject || '').trim();
+  const subjectErr = messageSubjectError(subject); if (subjectErr) return send(res, 400, { ok: false, error: subjectErr });
+  const t = createAdminMessage({
+    memberId: app.memberId || null,
+    name: app.customer.name || '', phone: app.customer.phone || '', email: app.customer.email || '',
+    subject, body, application: app,
+  });
+  send(res, 200, { ok: true, number: t.number, inquiry: inquiryView(t) });
+});
 route('GET', '/api/admin/overview', async (req, res) => {
   if (!needAdmin(req, res)) return;
   send(res, 200, {
@@ -1747,6 +1902,8 @@ route('GET', '/api/admin/overview', async (req, res) => {
         const mem = a.memberId ? db.members.find((x) => x.id === a.memberId) : null;
         return {
           ...a, payableAmount: payableAmount(a),
+          // 申込に紐付いたメッセージの要約（店舗管理のみ。申込詳細で未読・履歴が分かるように）
+          messageThreads: threadsForApplication(a).map(inquirySummary),
           // 会員番号は店舗管理だけに含める（退会済み会員の申込では出さない）
           memberNumber: mem && !mem.withdrawn ? (mem.memberNumber || '') : '',
           memberRank: mem && !mem.withdrawn ? rankFor(a.memberId).tier.name : null,
@@ -1805,6 +1962,9 @@ function adminMemberDetail(m) {
     hasIdImage: !!m.idImage,
     rank: rankFor(m.id), createdAt: m.createdAt || '',
     appCount: apps.length, paidCount: st.count, totalAmount: st.amount, applications: summary,
+    // この会員とのメッセージ・お問い合わせの要約（直近20件・店舗管理のみ）
+    messages: db.inquiries.filter((t) => t.memberId === m.id)
+      .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt))).slice(0, 20).map(inquirySummary),
   };
 }
 /* 会員番号での会員照会（店舗管理のみ）：バーコードリーダー（キーボード入力）／手入力の会員番号で
