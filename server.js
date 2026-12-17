@@ -2900,6 +2900,174 @@ route('POST', '/api/admin/cloudprnt/jobs/:id/reprint', async (req, res, p) => {
 /* 起動時に旧DBを補完する（cloudPrnt／printJobs が無い旧データでもそのまま動く） */
 if (ensureCloudPrnt()) saveDB();
 
+
+/* ---- 買取集計（店舗管理のみ・図で集計） ----
+   集計は保存済みレコードからその都度計算する（集計用の保存データは持たないため、
+   譲渡用リセットの扱いは元データに従う）。公開API・お客様画面には一切出さない。
+   対象は「支払い完了」の申込のみ。金額は実際に支払った額（paidAmount、
+   無ければ返送分を除くお支払い額 payableAmount）で、ランク実績と同じ数え方。
+   日付は支払い日時（paidAt、無い旧申込は申込日時）を日本時間の日付で数える。
+   種類別・カテゴリ別は返送分を除く査定明細（1枚ごとの査定額）の合計で、
+   ランクアップ額・消費税の加算分は含まない。査定明細が無い旧申込は
+   申込明細の掲載価格×数量で代用する */
+const ANALYTICS_PERIODS = ['today', 'week', 'month', 'lastMonth', 'year', 'all', 'custom'];
+function analyticsJstToday() {
+  return new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+function analyticsJstDate(iso) {
+  const t = Date.parse(iso || '');
+  if (!Number.isFinite(t)) return null;
+  return new Date(t + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+function analyticsAddDays(dateStr, days) {
+  const d = new Date(dateStr + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+function analyticsValidDate(s) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(s || ''))) return false;
+  const d = new Date(s + 'T00:00:00Z');
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+}
+/* 期間パラメータの解釈。earliest は全期間の開始日（最も古い対象レコードの日付）。
+   戻り値 { period, from, to, granularity } または { error }。粒度は92日を超えると月別 */
+function analyticsPeriod(params, earliest) {
+  const period = ANALYTICS_PERIODS.includes(params.get('period')) ? params.get('period') : 'month';
+  const today = analyticsJstToday();
+  let from, to;
+  if (period === 'today') { from = to = today; }
+  else if (period === 'week') {
+    const dow = new Date(today + 'T00:00:00Z').getUTCDay(); // 0=日曜
+    from = analyticsAddDays(today, -((dow + 6) % 7)); // 月曜始まり
+    to = analyticsAddDays(from, 6);
+  } else if (period === 'month') { from = today.slice(0, 8) + '01'; to = analyticsAddDays(analyticsAddDays(from, 32).slice(0, 8) + '01', -1); }
+  else if (period === 'lastMonth') {
+    const firstThis = today.slice(0, 8) + '01';
+    to = analyticsAddDays(firstThis, -1);
+    from = to.slice(0, 8) + '01';
+  } else if (period === 'year') { from = today.slice(0, 4) + '-01-01'; to = today.slice(0, 4) + '-12-31'; }
+  else if (period === 'custom') {
+    from = params.get('from') || '';
+    to = params.get('to') || '';
+    if (!analyticsValidDate(from) || !analyticsValidDate(to)) return { error: '開始日と終了日を YYYY-MM-DD 形式で指定してください' };
+    if (from > to) return { error: '開始日は終了日以前の日付にしてください' };
+  } else { // all
+    from = earliest && analyticsValidDate(earliest) ? earliest : today;
+    to = today;
+    if (from > to) from = to;
+  }
+  const days = Math.round((Date.parse(to + 'T00:00:00Z') - Date.parse(from + 'T00:00:00Z')) / 86400000) + 1;
+  return { period, from, to, days, granularity: days > 92 ? 'month' : 'day' };
+}
+/* 推移グラフのバケット（日別／月別）を期間分すべて用意する（買取0の日も出す） */
+function analyticsBuckets(range) {
+  const buckets = [];
+  if (range.granularity === 'month') {
+    let cur = range.from.slice(0, 7);
+    const last = range.to.slice(0, 7);
+    while (cur <= last && buckets.length < 240) {
+      buckets.push({ key: cur, label: cur.replace('-', '/') });
+      const d = new Date(cur + '-01T00:00:00Z');
+      d.setUTCMonth(d.getUTCMonth() + 1);
+      cur = d.toISOString().slice(0, 7);
+    }
+  } else {
+    let cur = range.from;
+    while (cur <= range.to && buckets.length < 1200) {
+      buckets.push({ key: cur, label: Number(cur.slice(5, 7)) + '/' + Number(cur.slice(8, 10)) });
+      cur = analyticsAddDays(cur, 1);
+    }
+  }
+  return buckets;
+}
+const analyticsBucketKey = (range, dateStr) => (range.granularity === 'month' ? dateStr.slice(0, 7) : dateStr);
+function buybackAnalytics(params, forceGranularity) {
+  const dated = db.applications
+    .filter((a) => a.status === '支払い完了')
+    .map((a) => ({ a, date: analyticsJstDate(a.paidAt || a.createdAt) }))
+    .filter((x) => x.date);
+  const earliest = dated.length ? dated.map((x) => x.date).sort()[0] : null;
+  const range = analyticsPeriod(params, earliest);
+  if (range.error) return range;
+  if (forceGranularity) range.granularity = forceGranularity;
+  const inRange = dated.filter((x) => x.date >= range.from && x.date <= range.to);
+  const series = analyticsBuckets(range).map((b) => ({ ...b, total: 0, count: 0, store: 0, mail: 0 }));
+  const byKey = new Map(series.map((b) => [b.key, b]));
+  const kpi = { total: 0, count: 0, storeTotal: 0, storeCount: 0, mailTotal: 0, mailCount: 0, copies: 0 };
+  const kindMap = new Map();
+  const categoryMap = new Map();
+  const addBreakdown = (map, label, amount, copies) => {
+    const cur = map.get(label) || { label, total: 0, count: 0 };
+    cur.total += amount; cur.count += copies;
+    map.set(label, cur);
+  };
+  for (const { a, date } of inRange) {
+    const total = yen(a.paidAmount != null ? a.paidAmount : payableAmount(a));
+    const store = a.method === 'store';
+    kpi.total += total; kpi.count += 1;
+    if (store) { kpi.storeTotal += total; kpi.storeCount += 1; }
+    else { kpi.mailTotal += total; kpi.mailCount += 1; }
+    const bucket = byKey.get(analyticsBucketKey(range, date));
+    if (bucket) {
+      bucket.total += total; bucket.count += 1;
+      if (store) bucket.store += total; else bucket.mail += total;
+    }
+    if (a.assessmentItems && a.assessmentItems.length) {
+      for (const x of a.assessmentItems) {
+        if (x.returnStatus) continue; // 返送分は買取していないため数えない
+        const it = (a.items || [])[x.itemIndex] || {};
+        kpi.copies += 1;
+        addBreakdown(kindMap, kindDef(it.kind || 'raw').label, yen(x.price), 1);
+        addBreakdown(categoryMap, it.category || '未分類', yen(x.price), 1);
+      }
+    } else {
+      // 査定明細が無い旧申込は申込明細の掲載価格×数量で代用する
+      for (const it of a.items || []) {
+        const qty = yen(it.qty);
+        const amount = yen(it.unitListPrice) * qty;
+        kpi.copies += qty;
+        addBreakdown(kindMap, kindDef(it.kind || 'raw').label, amount, qty);
+        addBreakdown(categoryMap, it.category || '未分類', amount, qty);
+      }
+    }
+  }
+  const byTotalDesc = (x, y) => y.total - x.total;
+  return {
+    ok: true,
+    period: range.period, from: range.from, to: range.to, granularity: range.granularity,
+    kpi: { ...kpi, average: kpi.count ? Math.round(kpi.total / kpi.count) : 0 },
+    series,
+    byKind: [...kindMap.values()].sort(byTotalDesc),
+    byCategory: [...categoryMap.values()].sort(byTotalDesc).slice(0, 10),
+  };
+}
+route('GET', '/api/admin/analytics/buyback', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const result = buybackAnalytics(new URL(req.url, 'http://localhost').searchParams);
+  if (result.error) return send(res, 400, { ok: false, error: result.error });
+  send(res, 200, result);
+});
+/* 期間内の日別集計CSV（帳簿用）。3年を超える期間は月別で出す */
+route('GET', '/api/admin/analytics/buyback.csv', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const params = new URL(req.url, 'http://localhost').searchParams;
+  const result = buybackAnalytics(params);
+  if (result.error) return send(res, 400, { ok: false, error: result.error });
+  const days = Math.round((Date.parse(result.to + 'T00:00:00Z') - Date.parse(result.from + 'T00:00:00Z')) / 86400000) + 1;
+  const dailyParams = new URLSearchParams({ period: 'custom', from: result.from, to: result.to });
+  const daily = days <= 1096 ? buybackAnalytics(dailyParams, 'day') : result;
+  const rows = daily.series.map((b) => [b.key, b.total, b.count, b.store, b.mail]);
+  const escCsv = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+  const csv = '﻿' + [['日付', '支払い合計', '成立件数', '店頭買取', '郵送買取'], ...rows]
+    .map((r) => r.map(escCsv).join(',')).join('\r\n') + '\r\n';
+  res.writeHead(200, {
+    'Content-Type': 'text/csv; charset=utf-8',
+    'Content-Disposition': 'attachment; filename="buyback-' + result.from + '_' + result.to + '.csv"',
+  });
+  res.end(csv);
+});
+
+
 /* ---- 静的配信・アップロード ---- */
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' };
 const server = http.createServer(async (req, res) => {
