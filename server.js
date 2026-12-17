@@ -209,12 +209,14 @@ function defaultDB() {
       },
       printJobSeq: 0,
       link: { peerUrl: '', secret: '', inventoryEnabled: false, memberEnabled: false, markupPercent: 130, buybackPointsEnabled: false, buybackPointEarnAmount: 100, buybackPointEarnPoints: 1, lastSyncAt: null, lastError: '', peerName: '' }, // 販売サイト連携（初期値は無効・未設定）
-      label72295: { offsetX: 0, offsetY: 0, start: 1 }, // エーワン72295ラベル調整（ずらしmm・開始位置）
+       label72295: { offsetX: 0, offsetY: 0, start: 1}, // エーワン72295ラベル調整（ずらしmm・開始位置）
+ email: null, // メール通知（Resend）設定。normalizeEmailSettings で補完する（APIキーはサーバー側のみ）
     },
     rankTiers: JSON.parse(JSON.stringify(DEFAULT_RANK_TIERS)),
     cards: [], applications: [], members: [], sessions: [], mailCodes: [], inquiries: [], notices: [], printJobs: [],
     pointLedger: [], linkOutbox: [], linkInboxIds: [], linkSentIds: [], linkActivity: [], linkStockMirror: [],
     labelHistory: [], // ラベル印刷記録の変更履歴（「一つ戻る」用・直近20件。店舗管理のみ）
+ emailLog: [], // メール通知の送信ログ（直近20件。店舗管理のみ）
   };
 }
 let db;
@@ -860,10 +862,324 @@ function applyDecline(app) {
 
 const routes = [];
 function route(method, pattern, handler) {
-  const keys = [];
-  const re = new RegExp('^' + pattern.replace(/:[^/]+/g, (m) => { keys.push(m.slice(1)); return '([^/]+)'; }) + '$');
-  routes.push({ method, re, keys, handler });
+const keys = [];
+const re = new RegExp('^' + pattern.replace(/:[^/]+/g, (m) => { keys.push(m.slice(1)); return '([^/]+)';}) + '$');
+routes.push({ method, re, keys, handler});
 }
+
+/* ---- メール通知（Resend） ----
+注文・申込・メッセージ等の出来事をお客様（と任意で店舗）へメールで知らせる。
+送信は Resend API（https://api.resend.com/emails）のみ。SMTPは使わない
+（追加の依存パッケージを持ち込まないため）。
+APIキーは Stripe キーと同じ扱い：サーバー側（DB）にのみ保存し、管理画面には
+設定済みかどうかと末尾4文字だけを返す。公開API・お客様画面には一切出さず、
+譲渡用リセットで必ず消去する。
+送信は非同期キュー＋再試行（最大3回）で、失敗しても注文・申込・メッセージ等の
+本処理は止めない。結果は送信ログ（直近20件）に残し管理画面で確認できる。
+テスト用に RESEND_API_BASE_URL で送信先ベースURLを差し替えられる */
+const EMAIL_EVENTS = [
+{ key: 'applicationReceived', label: '申込受付'},
+{ key: 'assessmentReady', label: '査定結果'},
+{ key: 'shopMessage', label: '店舗からのメッセージ'},
+{ key: 'applicationPaid', label: '支払い完了（振込完了）'},
+];
+const EMAIL_EVENT_KEYS = EMAIL_EVENTS.map((e) => e.key);
+function defaultEmailSettings() {
+const events = {};
+for (const k of EMAIL_EVENT_KEYS) events[k] = true; // 有効化した時点で全イベント初期ON
+return {
+enabled: false, apiKey: '', fromName: '', fromAddress: '',
+adminEmail: '', // 店舗宛て新着通知の宛先（任意。空なら店舗宛ては送らない）
+siteUrl: '', // メール内のリンク用サイトURL（空ならアクセス時のオリジンを自動で使う）
+events,
+};
+}
+function normalizeEmailSettings() {
+if (!db.settings || typeof db.settings!== 'object') db.settings = {};
+const cur = (db.settings.email && typeof db.settings.email === 'object')? db.settings.email: {};
+const s = Object.assign(defaultEmailSettings(), cur);
+s.enabled = s.enabled === true;
+for (const k of ['apiKey', 'fromName', 'fromAddress', 'adminEmail', 'siteUrl']) {
+s[k] = typeof s[k] === 'string'? s[k]: '';
+}
+const ev = (cur.events && typeof cur.events === 'object')? cur.events: {};
+s.events = {};
+for (const k of EMAIL_EVENT_KEYS) s.events[k] = ev[k]!== false;
+db.settings.email = s;
+if (!Array.isArray(db.emailLog)) db.emailLog = [];
+return s;
+}
+function emailSettingsView() {
+const s = normalizeEmailSettings();
+return {
+enabled: s.enabled,
+configured:!!s.apiKey,
+last4: s.apiKey? s.apiKey.slice(-4): null,
+fromName: s.fromName, fromAddress: s.fromAddress,
+adminEmail: s.adminEmail, siteUrl: s.siteUrl,
+events: {...s.events},
+eventDefs: EMAIL_EVENTS,
+log: (db.emailLog || []).slice(0, 20),
+};
+}
+function resetEmailSettings() {
+db.settings.email = defaultEmailSettings();
+db.emailLog = [];
+emailQueue.length = 0;
+}
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const emailAddrOk = (v) => typeof v === 'string' && v.length <= 254 && EMAIL_RE.test(v.trim());
+let emailLastOrigin = '';
+function emailCaptureOrigin(req) {
+try {
+const host = req && req.headers && req.headers.host;
+if (!host) return;
+const proto = String((req.headers['x-forwarded-proto'] || 'http')).split(',')[0].trim() || 'http';
+emailLastOrigin = proto + '://' + host;
+} catch {}
+}
+function emailSiteUrl() {
+const s = normalizeEmailSettings();
+const u = (s.siteUrl || '').trim().replace(/\/+$/, '');
+if (/^https?:\/\/[^\s]+$/.test(u)) return u;
+return emailLastOrigin || '';
+}
+function emailEsc(s) {
+return String(s == null? '': s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+}
+/* Resend へ1通送る。成功したら {id}、失敗したら例外（理由付き） */
+function resendSendOnce(payload) {
+return new Promise((resolve, reject) => {
+const s = normalizeEmailSettings();
+const base = (process.env.RESEND_API_BASE_URL || 'https://api.resend.com').replace(/\/+$/, '');
+let url;
+try { url = new URL(base + '/emails');} catch { return reject(new Error('送信先URLが不正です'));}
+const body = JSON.stringify(payload);
+const lib = url.protocol === 'http:'? http: https;
+const req = lib.request({
+method: 'POST', hostname: url.hostname, port: url.port || (url.protocol === 'http:'? 80: 443),
+path: url.pathname + url.search, timeout: 15000,
+headers: {
+'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body),
+Authorization: 'Bearer ' + s.apiKey,
+},
+}, (resp) => {
+let data = '';
+resp.on('data', (c) => { data += c; if (data.length > 100000) req.destroy();});
+resp.on('end', () => {
+let j = null;
+try { j = JSON.parse(data);} catch {}
+if (resp.statusCode >= 200 && resp.statusCode < 300) return resolve({ id: (j && j.id) || ''});
+const reason = (j && (j.message || j.name)) || data.slice(0, 200) || ('HTTP ' + resp.statusCode);
+reject(new Error('Resendエラー（HTTP ' + resp.statusCode + '）：' + reason));
+});
+});
+req.on('timeout', () => req.destroy(new Error('送信がタイムアウトしました')));
+req.on('error', reject);
+req.end(body);
+});
+}
+const emailQueue = [];
+let emailSending = false;
+let emailSentWindow = []; // 直近1分の送信数（暴走防止のレートガード）
+function emailLogPush(entry) {
+if (!Array.isArray(db.emailLog)) db.emailLog = [];
+db.emailLog.unshift(entry);
+db.emailLog = db.emailLog.slice(0, 20);
+try { saveDB();} catch {}
+}
+async function emailProcessQueue() {
+if (emailSending) return;
+emailSending = true;
+try {
+while (emailQueue.length) {
+const job = emailQueue.shift();
+// レートガード：1分に60通を超えたら少し待つ（Resendのレート制限対策）
+const nowMs = Date.now();
+emailSentWindow = emailSentWindow.filter((t) => nowMs - t < 60000);
+if (emailSentWindow.length >= 60) {
+await new Promise((r) => setTimeout(r, 5000));
+emailSentWindow = emailSentWindow.filter((t) => Date.now() - t < 60000);
+}
+let lastErr = null;
+let sentId = '';
+for (let attempt = 1; attempt <= 3; attempt++) {
+try {
+const r = await resendSendOnce(job.payload);
+sentId = r.id; lastErr = null; break;
+} catch (e) {
+lastErr = e;
+if (attempt < 3) {
+const wait = Number(process.env.EMAIL_RETRY_DELAY_MS) >= 0 && process.env.EMAIL_RETRY_DELAY_MS!== undefined
+? Number(process.env.EMAIL_RETRY_DELAY_MS) * attempt: 1000 * attempt;
+await new Promise((r) => setTimeout(r, wait));
+}
+}
+}
+emailSentWindow.push(Date.now());
+emailLogPush({
+at: new Date().toISOString(), event: job.event, to: job.to, subject: job.subject,
+ok:!lastErr, id: sentId || '', error: lastErr? String(lastErr.message || lastErr): '',
+});
+if (job.onDone) { try { job.onDone(!lastErr, lastErr);} catch {}}
+}
+} finally { emailSending = false;}
+}
+/* メール1通をキューへ入れる。無効・イベントOFF・宛先不正・未設定なら何もしない。
+本処理を止めないため、呼び出し側は戻り値を待たない（テスト送信だけ onDone で結果を受ける） */
+function queueEmail({ event, to, subject, text, force, onDone}) {
+try {
+const s = normalizeEmailSettings();
+if (!force) {
+if (!s.enabled ||!s.apiKey ||!s.fromAddress) return false;
+if (event && s.events[event] === false) return false;
+}
+const dest = String(to || '').trim();
+if (!emailAddrOk(dest)) return false;
+const shop = (db.settings && db.settings.shopName) || 'カードショップ';
+const fromName = (s.fromName || shop).replace(/[<>"\r\n]/g, '').trim() || shop;
+const siteUrl = emailSiteUrl();
+const fullText = String(text || '') + (siteUrl? '\n\nサイトはこちら：' + siteUrl + '\n': '\n')
++ '\n――\n' + shop + (siteUrl? '\n' + siteUrl: '') + '\n※このメールは送信専用です。返信はサイト内のメッセージからお願いいたします。\n';
+const html = '<div style="font-family:sans-serif;line-height:1.7;color:#222">'
++ emailEsc(fullText).replace(/\n/g, '<br>') + '</div>';
+emailQueue.push({
+event: event || 'test', to: dest, subject: String(subject || ''),
+payload: { from: fromName + ' <' + s.fromAddress.trim() + '>', to: [dest], subject: String(subject || ''), text: fullText, html},
+onDone: onDone || null,
+});
+setImmediate(() => { emailProcessQueue().catch(() => {});});
+return true;
+} catch { return false;}
+}
+/* 店舗宛て新着通知（adminEmail 設定時のみ。イベントのON/OFFはお客様宛てと共通） */
+function queueAdminEmail(event, subject, text) {
+const s = normalizeEmailSettings();
+if (!s.adminEmail) return false;
+return queueEmail({ event, to: s.adminEmail, subject: '\u3010\u5e97\u8217\u901a\u77e5\u3011' + subject, text});
+}
+const emailYen = (n) => '¥' + yen(n).toLocaleString('ja-JP');
+
+/* メール通知設定 API（店舗管理のみ）。キーは再表示しない */
+route('GET', '/api/admin/email', async (req, res) => {
+if (!needAdmin(req, res)) return;
+send(res, 200, { ok: true, email: emailSettingsView()});
+});
+route('PUT', '/api/admin/email', async (req, res) => {
+if (!needAdmin(req, res)) return;
+const b = await readBody(req);
+const s = normalizeEmailSettings();
+if (b.clearKey === true) s.apiKey = '';
+else if (b.apiKey!== undefined && String(b.apiKey).trim()!== '') {
+const key = String(b.apiKey).trim();
+if (!/^re_[A-Za-z0-9_-]+$/.test(key)) return send(res, 400, { ok: false, error: 'ResendのAPIキー（re_…）を入力してください'});
+s.apiKey = key;
+}
+if (b.enabled!== undefined) s.enabled =!!b.enabled;
+if (b.fromName!== undefined) s.fromName = String(b.fromName).replace(/[<>"\r\n]/g, '').trim().slice(0, 60);
+if (b.fromAddress!== undefined) {
+const v = String(b.fromAddress).trim();
+if (v &&!emailAddrOk(v)) return send(res, 400, { ok: false, error: '送信元メールアドレスの形式が正しくありません'});
+s.fromAddress = v;
+}
+if (b.adminEmail!== undefined) {
+const v = String(b.adminEmail).trim();
+if (v &&!emailAddrOk(v)) return send(res, 400, { ok: false, error: '店舗宛て通知先メールアドレスの形式が正しくありません'});
+s.adminEmail = v;
+}
+if (b.siteUrl!== undefined) {
+const v = String(b.siteUrl).trim().replace(/\/+$/, '');
+if (v &&!/^https?:\/\/[^\s]+$/.test(v)) return send(res, 400, { ok: false, error: 'サイトURLは https:// から始まるURLで入力してください'});
+s.siteUrl = v;
+}
+if (b.events!== undefined) {
+if (!b.events || typeof b.events!== 'object') return send(res, 400, { ok: false, error: 'イベント設定が不正です'});
+for (const k of EMAIL_EVENT_KEYS) if (b.events[k]!== undefined) s.events[k] =!!b.events[k];
+}
+if (s.enabled && (!s.apiKey ||!s.fromAddress)) {
+return send(res, 400, { ok: false, error: '有効にするには、ResendのAPIキーと送信元メールアドレスの設定が必要です'});
+}
+saveDB();
+send(res, 200, { ok: true, email: emailSettingsView()});
+});
+/* テスト送信：保存済み設定で指定アドレスへ1通送り、結果をその場で返す（無効中でも送れる） */
+route('POST', '/api/admin/email/test', async (req, res) => {
+if (!needAdmin(req, res)) return;
+const b = await readBody(req);
+const s = normalizeEmailSettings();
+const to = String(b.to || s.adminEmail || '').trim();
+if (!emailAddrOk(to)) return send(res, 400, { ok: false, error: 'テスト送信先のメールアドレスを入力してください'});
+if (!s.apiKey) return send(res, 400, { ok: false, error: '先にResendのAPIキーを保存してください'});
+if (!s.fromAddress) return send(res, 400, { ok: false, error: '先に送信元メールアドレスを保存してください'});
+const shop = (db.settings && db.settings.shopName) || 'カードショップ';
+const result = await new Promise((resolve) => {
+const queued = queueEmail({
+event: 'test', to, force: true,
+subject: '\u3010' + shop + '\u3011メール通知のテスト送信',
+text: shop + ' のメール通知テストです。\nこのメールが届いていれば、送信設定は正しくできています。',
+onDone: (ok, err) => resolve({ ok, error: err? String(err.message || err): ''}),
+});
+if (!queued) resolve({ ok: false, error: '送信キューに入れられませんでした'});
+});
+if (!result.ok) return send(res, 400, { ok: false, sent: false, error: 'テスト送信に失敗しました：' + result.error, email: emailSettingsView()});
+send(res, 200, { ok: true, sent: true, email: emailSettingsView()});
+});
+
+/* ---- メール通知：買取サイトのイベント ---- */
+function applicationCustomerEmail(app) {
+const member = app && app.memberId? db.members.find((x) => x.id === app.memberId): null;
+if (member) return member.withdrawn? '': String(member.email || '');
+return String((app && app.customer && app.customer.email) || '');
+}
+function applicationItemsText(app) {
+return (app.items || []).map((it) => '・' + it.name + ' ×' + it.qty).join('\n');
+}
+function emailApplicationReceived(app) {
+const shop = db.settings.shopName || 'カードショップ';
+queueEmail({
+event: 'applicationReceived', to: applicationCustomerEmail(app),
+subject: '\u3010' + shop + '\u3011買取申込を受け付けました（' + app.number + '）',
+text: '買取申込ありがとうございます。\n\n受付番号：' + app.number + '\n'
++ applicationItemsText(app)
++ '\n\n査定が終わりましたら、あらためてお知らせいたします。申込状況はサイトのマイページ、または受付番号＋電話番号の状況確認からご確認いただけます。',
+});
+queueAdminEmail('applicationReceived', '新しい買取申込 ' + app.number,
+'新しい買取申込が入りました。\n\n受付番号：' + app.number + '\nお客様：' + ((app.customer && app.customer.name) || '') + ' 様\n'
++ applicationItemsText(app) + '\n管理画面でご確認ください。');
+}
+function emailAssessmentReady(app) {
+const shop = db.settings.shopName || 'カードショップ';
+queueEmail({
+event: 'assessmentReady', to: applicationCustomerEmail(app),
+subject: '\u3010' + shop + '\u3011査定結果のお知らせ（' + app.number + '）',
+text: '査定が完了しました。\n\n受付番号：' + app.number
++ '\n査定合計：' + emailYen(app.totalAmount)
++ '\nお支払い額：' + emailYen(payableAmount(app))
++ '\n\n内容をご確認のうえ、サイトのマイページ（または受付番号＋電話番号の状況確認）から承諾・辞退のお手続きをお願いいたします。',
+});
+}
+function emailApplicationPaid(app) {
+const shop = db.settings.shopName || 'カードショップ';
+queueEmail({
+event: 'applicationPaid', to: applicationCustomerEmail(app),
+subject: '\u3010' + shop + '\u3011お振込完了のお知らせ（' + app.number + '）',
+text: '買取金額のお振込が完了しました。\n\n受付番号：' + app.number
++ '\nお振込金額：' + emailYen(app.paidAmount!= null? app.paidAmount: payableAmount(app))
++ '\n\nこのたびはご利用ありがとうございました。またのご利用をお待ちしております。',
+});
+}
+function emailShopMessage(thread, body) {
+const shop = db.settings.shopName || 'カードショップ';
+const member = thread.memberId? db.members.find((x) => x.id === thread.memberId): null;
+const to = member? (member.withdrawn? '': member.email): thread.email;
+queueEmail({
+event: 'shopMessage', to,
+subject: '\u3010' + shop + '\u3011' + (thread.subject || '店舗からのメッセージ'),
+text: shop + ' からメッセージが届いています。\n\n' + String(body || '')
++ '\n\n返信はサイト内のメッセージ（マイページ、または受付番号＋電話番号の状況確認）からお願いいたします。',
+});
+}
+
 
 
 /* ---- サイト連携（買取⇔販売：在庫・会員ランク・ポイント） ----
@@ -1489,8 +1805,9 @@ route('POST', '/api/applications', async (req, res) => {
     bank: form.bank || m.bank || '',
     note: form.note || '',
   };
-  const { app, error } = buildApplication(b, m.id);
-  if (error) return send(res, 400, { ok: false, error });
+   const { app, error} = buildApplication(b, m.id);
+if (error) return send(res, 400, { ok: false, error});
+emailApplicationReceived(app); // メール通知（申込受付。失敗しても申込は成立する）
   // 申込フォームで住所・振込先がプロフィールと違う内容で送られたら、次回から新しい方で
   // 自動入力されるようプロフィール側も自動更新する
   let profileChanged = false;
@@ -1611,8 +1928,9 @@ function createAdminMessage({ memberId, name, phone, email, subject, body, appli
     adminUnread: false, customerUnread: true,
     createdAt: now, updatedAt: now,
   };
-  db.inquiries.push(t); saveDB();
-  return t;
+   db.inquiries.push(t); saveDB();
+emailShopMessage(t, body); // メール通知（店舗からのメッセージ）
+return t;
 }
 function inquirySummary(t) {
   const last = t.messages[t.messages.length - 1];
@@ -1774,6 +2092,7 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   // CloudPRNTのトークン・印刷ジョブも必ず消去する（データ保持／全消去のどちらのモードでも。
   // 譲渡先が旧URLでプリンター接続できたり、旧ジョブ（お客様情報入り明細）が印刷されたりしないように）
   resetCloudPrnt();
+ resetEmailSettings(); // メール通知のAPIキー・設定・送信ログも所有者に紐付くため必ず消去する
   resetLinkSettings(); // サイト連携の秘密・キューも必ず消去する
   db.labelHistory = []; // ラベル印刷記録の履歴も次の所有者に残さない
   db.settings.label72295 = { offsetX: 0, offsetY: 0, start: 1 }; // ラベル調整も初期値に戻す
@@ -1830,11 +2149,12 @@ route('POST', '/api/admin/inquiries/:id/reply', async (req, res, p) => {
   const now = new Date().toISOString();
   t.messages.push({ from: 'admin', body, at: now });
   t.updatedAt = now;
-  t.customerUnread = true; // お客様側で「新着返信あり」と分かるようにする
-  t.adminUnread = false;
-  if (t.status !== '対応中') t.status = '対応中'; // 店舗が返信したら対応中にする
-  saveDB();
-  send(res, 200, { ok: true, inquiry: inquiryView(t) });
+   t.customerUnread = true; // お客様側で「新着返信あり」と分かるようにする
+t.adminUnread = false;
+if (t.status!== '対応中') t.status = '対応中'; // 店舗が返信したら対応中にする
+saveDB();
+emailShopMessage(t, body); // メール通知（店舗からのメッセージ）
+send(res, 200, { ok: true, inquiry: inquiryView(t)});
 });
 route('POST', '/api/admin/inquiries/:id/status', async (req, res, p) => {
   if (!needAdmin(req, res)) return;
@@ -2298,10 +2618,12 @@ route('POST', '/api/admin/applications/:id/status', async (req, res, p) => {
   // 支払い完了へは通常のステータス変更からは進めない（振込写真なしの完了を防ぐため、専用操作からのみ）
   if (b.status === '支払い完了') return send(res, 400, { ok: false, error: '支払い完了は「振込待ち一覧」から振込写真を添付して完了してください' });
   if (b.status === '査定額提示済み' && app.totalAmount == null) return send(res, 400, { ok: false, error: '先に査定を入力してください' });
-  const wasPaid = app.status === '支払い完了';
-  app.status = b.status;
-  if (wasPaid && INACTIVE.includes(b.status)) linkApplicationReversed(app);
-  saveDB();
+   const wasPaid = app.status === '支払い完了';
+const prevAppStatus = app.status;
+app.status = b.status;
+if (wasPaid && INACTIVE.includes(b.status)) linkApplicationReversed(app);
+saveDB();
+if (b.status === '査定額提示済み' && prevAppStatus!== '査定額提示済み') emailAssessmentReady(app); // メール通知（査定結果）
   send(res, 200, { ok: true, application: app });
 });
 /* 振込完了：振込証跡写真（必須・最大6枚）と振込完了日時・振込金額メモを保存して「支払い完了」にする専用操作 */
@@ -2322,9 +2644,10 @@ route('POST', '/api/admin/applications/:id/complete-payment', async (req, res, p
   refreshAppTax(app);
   // 実際に支払った額を記録する（金額メモがあればそれ、無ければ返送分を除いたお支払い額＝税別申込では税込額）
   app.paidAmount = app.paymentAmountMemo != null ? app.paymentAmountMemo : payableAmount(app);
-  app.status = '支払い完了';
-  linkApplicationPaid(app);
-  saveDB();
+   app.status = '支払い完了';
+linkApplicationPaid(app);
+saveDB();
+emailApplicationPaid(app); // メール通知（支払い完了）
   send(res, 200, { ok: true, application: { ...app, payableAmount: payableAmount(app) } });
 });
 /* 一部返送：明細（1枚）ごとに「返送対象にする（返送待ち）／返送済みにする／買取に戻す」を切り替える。
@@ -2396,9 +2719,10 @@ route('POST', '/api/admin/applications/:id/assessment', async (req, res, p) => {
   } else {
     app.rankTierId = null; app.rankTierName = ''; app.rankBonusPercent = 0;
   }
-  refreshAppTax(app);
-  app.status = '査定額提示済み';
-  saveDB();
+   refreshAppTax(app);
+app.status = '査定額提示済み';
+saveDB();
+emailAssessmentReady(app); // メール通知（査定結果）
   send(res, 200, { ok: true, application: { ...app, payableAmount: payableAmount(app) } });
 });
 /* 店舗アイコン（店名の横に表示する画像）：管理画面から設定・差し替え・削除できる。
@@ -3232,6 +3556,7 @@ route('GET', '/api/admin/analytics/buyback.csv', async (req, res) => {
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' };
 const server = http.createServer(async (req, res) => {
   try {
+    emailCaptureOrigin(req);
     const url = new URL(req.url, 'http://localhost');
     const pathname = decodeURIComponent(url.pathname);
     for (const r of routes) {
