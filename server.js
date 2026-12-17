@@ -184,6 +184,14 @@ function nextCardBarcodeNumber() {
   return candidate;
 }
 
+/* エーワン72295ラベル調整（上下・左右ずらしmm／印刷開始位置1〜95）。
+   店舗管理専用設定。公開API・お客様画面には出さない */
+function normalizeLabel72295(v) {
+  const o = (v && typeof v === 'object') ? v : {};
+  const off = (x) => { const n = Number(x); return Number.isFinite(n) ? Math.max(-10, Math.min(10, Math.round(n * 10) / 10)) : 0; };
+  const st = parseInt(o.start, 10);
+  return { offsetX: off(o.offsetX), offsetY: off(o.offsetY), start: Number.isInteger(st) ? Math.min(95, Math.max(1, st)) : 1 };
+}
 function defaultDB() {
   return {
     settings: {
@@ -197,6 +205,7 @@ function defaultDB() {
       },
       printJobSeq: 0,
       link: { peerUrl: '', secret: '', inventoryEnabled: false, memberEnabled: false, markupPercent: 130, buybackPointsEnabled: false, buybackPointEarnAmount: 100, buybackPointEarnPoints: 1, lastSyncAt: null, lastError: '', peerName: '' }, // 販売サイト連携（初期値は無効・未設定）
+      label72295: { offsetX: 0, offsetY: 0, start: 1 }, // エーワン72295ラベル調整（ずらしmm・開始位置）
     },
     rankTiers: JSON.parse(JSON.stringify(DEFAULT_RANK_TIERS)),
     cards: [], applications: [], members: [], sessions: [], mailCodes: [], inquiries: [], notices: [], printJobs: [],
@@ -230,6 +239,7 @@ function loadDB() {
     if (typeof db.settings.shopIcon !== 'string' || (db.settings.shopIcon && !db.settings.shopIcon.startsWith('/uploads/'))) db.settings.shopIcon = '';
     // 価格表示（消費税込み／別）は後から追加した項目。旧データ・不正値はデフォルトの税込みにする
     if (!['incl', 'excl'].includes(db.settings.taxMode)) db.settings.taxMode = 'incl';
+    db.settings.label72295 = normalizeLabel72295(db.settings.label72295);
     // 2段階認証は廃止したため、旧データで有効になっていても起動時に強制的に無効化し、
     // パスワードのみでログインできる状態に戻す（ロックアウト防止）。旧項目も除去する
     let migrated = false;
@@ -1657,6 +1667,7 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   resetCloudPrnt();
   resetLinkSettings(); // サイト連携の秘密・キューも必ず消去する
   db.labelHistory = []; // ラベル印刷記録の履歴も次の所有者に残さない
+  db.settings.label72295 = { offsetX: 0, offsetY: 0, start: 1 }; // ラベル調整も初期値に戻す
   // 会員の2段階認証設定も無効化する（データ保持モードでも、買い手・会員が一から設定し直せるように）
   for (const m of db.members) { m.mailAuthEnabled = false; }
   db.sessions = db.sessions.filter((s) => s.kind !== 'member-pending');
@@ -1757,7 +1768,7 @@ route('GET', '/api/admin/overview', async (req, res) => {
         paidCount: st.count, totalAmount: st.amount,
       };
     }),
-    settings: { shopName: db.settings.shopName, shopIcon: imageUrlOrEmpty(db.settings.shopIcon), taxMode: taxModeOf(db.settings.taxMode), address: db.settings.address, hours: db.settings.hours, permitNumber: db.settings.permitNumber, shippingAddress: db.settings.shippingAddress },
+    settings: { shopName: db.settings.shopName, shopIcon: imageUrlOrEmpty(db.settings.shopIcon), taxMode: taxModeOf(db.settings.taxMode), address: db.settings.address, hours: db.settings.hours, permitNumber: db.settings.permitNumber, shippingAddress: db.settings.shippingAddress, label72295: normalizeLabel72295(db.settings.label72295) },
     rankTiers: rankTiersView(), badges: BADGES, statuses: STATUSES,
   });
 });
@@ -2262,6 +2273,7 @@ route('PUT', '/api/admin/settings', async (req, res) => {
     if (!TAX_MODES.includes(b.taxMode)) return send(res, 400, { ok: false, error: '価格表示（消費税）の設定が不正です' });
     db.settings.taxMode = b.taxMode;
   }
+  if (b.label72295 !== undefined) db.settings.label72295 = normalizeLabel72295(b.label72295);
   saveDB();
   send(res, 200, { ok: true });
 });
