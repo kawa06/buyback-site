@@ -196,9 +196,11 @@ function defaultDB() {
         label: { enabled: false, token: '', lastPollAt: null, mac: '', model: '', statusCode: '' },
       },
       printJobSeq: 0,
+      link: { peerUrl: '', secret: '', inventoryEnabled: false, memberEnabled: false, markupPercent: 130, buybackPointsEnabled: false, buybackPointEarnAmount: 100, buybackPointEarnPoints: 1, lastSyncAt: null, lastError: '', peerName: '' }, // 販売サイト連携（初期値は無効・未設定）
     },
     rankTiers: JSON.parse(JSON.stringify(DEFAULT_RANK_TIERS)),
     cards: [], applications: [], members: [], sessions: [], mailCodes: [], inquiries: [], notices: [], printJobs: [],
+    pointLedger: [], linkOutbox: [], linkInboxIds: [], linkSentIds: [], linkActivity: [], linkStockMirror: [],
   };
 }
 let db;
@@ -222,6 +224,7 @@ function loadDB() {
   try {
     // 旧データに無い設定項目（2段階認証など）をデフォルトで補完する
     db.settings = Object.assign(defaultDB().settings, db.settings);
+    ensureLink();
     // 店舗アイコンは後から追加した項目。旧データには無いので空文字（未設定＝店名のみ表示）で補完する
     if (typeof db.settings.shopIcon !== 'string' || (db.settings.shopIcon && !db.settings.shopIcon.startsWith('/uploads/'))) db.settings.shopIcon = '';
     // 価格表示（消費税込み／別）は後から追加した項目。旧データ・不正値はデフォルトの税込みにする
@@ -546,6 +549,12 @@ function memberStats(memberId) {
     // 累計買取金額は実際に支払った額（返送分を除く）で数える
     if (a.memberId === memberId && a.status === '支払い完了') { count++; amount += a.paidAmount != null ? a.paidAmount : (a.totalAmount || 0); }
   }
+  // 連携時は販売サイトの実績（メール一致）も合算する
+  const member = db.members.find((m) => m.id === memberId);
+  if (member && linkSettings().memberEnabled) {
+    const peer = linkPeerActivity(member.email);
+    count += peer.count; amount += peer.amount;
+  }
   return { count, amount };
 }
 /* 現在ランクと次のランク：ランク数（2〜10）によらず、条件（支払い完了件数と
@@ -594,6 +603,7 @@ function memberPublic(m) {
     id: m.id, memberNumber: m.memberNumber || '', name: m.name, email: m.email, phone: m.phone, address: m.address || '', bank: m.bank || '',
     bankDetail: { ...(m.bankDetail || defaultBankDetail()) },
     idVerify: { status: iv.status || 'none', docType: iv.docType || '', submittedAt: iv.submittedAt || '', verifiedAt: iv.verifiedAt || '', rejectNote: iv.rejectNote || '' },
+    pointBalance: pointBalanceOf(m.id),
   };
 }
 function needMember(req, res) {
@@ -802,6 +812,458 @@ function route(method, pattern, handler) {
   routes.push({ method, re, keys, handler });
 }
 
+
+/* ---- サイト連携（買取⇔販売：在庫・会員ランク・ポイント） ----
+   相手サイトと共有秘密トークンで認証し、イベントを送り合う。
+   送信は永続アウトボックス経由で、相手が落ちていても業務（会計・査定・支払い）は止まらず、
+   復旧後に自動再送される。受信はイベントIDで冪等化し、二重在庫・二重ポイント・二重実績を防ぐ。
+   パスワード・本人確認書類・口座情報は絶対に同期しない。 */
+const LINK_SITE = 'buyback';
+function defaultLinkSettings() {
+  return {
+    peerUrl: '', secret: '', inventoryEnabled: false, memberEnabled: false,
+    markupPercent: 130, // EC: 買取原価に対する推奨販売価格の倍率（%）
+    buybackPointsEnabled: false, buybackPointEarnAmount: 100, buybackPointEarnPoints: 1, // 買取: 支払い完了時のポイント付与
+    lastSyncAt: null, lastError: '', peerName: '',
+  };
+}
+function ensureLink() {
+  if (!db.settings || typeof db.settings !== 'object') db.settings = {};
+  const cur = (db.settings.link && typeof db.settings.link === 'object') ? db.settings.link : {};
+  db.settings.link = Object.assign(defaultLinkSettings(), cur);
+  const L = db.settings.link;
+  if (typeof L.peerUrl !== 'string') L.peerUrl = '';
+  if (typeof L.secret !== 'string') L.secret = '';
+  L.inventoryEnabled = L.inventoryEnabled === true;
+  L.memberEnabled = L.memberEnabled === true;
+  if (!Number.isInteger(L.markupPercent) || L.markupPercent < 1 || L.markupPercent > 10000) L.markupPercent = 130;
+  L.buybackPointsEnabled = L.buybackPointsEnabled === true;
+  if (!Number.isInteger(L.buybackPointEarnAmount) || L.buybackPointEarnAmount < 1) L.buybackPointEarnAmount = 100;
+  if (!Number.isInteger(L.buybackPointEarnPoints) || L.buybackPointEarnPoints < 1) L.buybackPointEarnPoints = 1;
+  if (!Array.isArray(db.linkOutbox)) db.linkOutbox = [];
+  if (!Array.isArray(db.linkInboxIds)) db.linkInboxIds = [];
+  if (!Array.isArray(db.linkSentIds)) db.linkSentIds = [];
+  if (!Array.isArray(db.linkActivity)) db.linkActivity = [];
+  if (!Array.isArray(db.linkStockMirror)) db.linkStockMirror = [];
+  if (!Array.isArray(db.pointLedger)) db.pointLedger = [];
+  return L;
+}
+function linkSettings() { return ensureLink(); }
+function linkConfigured() { const L = linkSettings(); return !!(L.peerUrl && L.secret); }
+function linkPeerUrlValid(raw) {
+  try {
+    const u = new URL(String(raw || '').trim());
+    const local = ['localhost', '127.0.0.1', '::1'].includes(u.hostname);
+    if (u.protocol !== 'https:' && !(u.protocol === 'http:' && local)) return null;
+    if (u.username || u.password) return null;
+    return (u.origin + u.pathname).replace(/\/+$/, '');
+  } catch { return null; }
+}
+function linkAdminView() {
+  const L = linkSettings();
+  return {
+    site: LINK_SITE, peerUrl: L.peerUrl, secretSet: !!L.secret,
+    secretLast4: L.secret ? L.secret.slice(-4) : '',
+    inventoryEnabled: L.inventoryEnabled, memberEnabled: L.memberEnabled,
+    markupPercent: L.markupPercent,
+    buybackPointsEnabled: L.buybackPointsEnabled,
+    buybackPointEarnAmount: L.buybackPointEarnAmount, buybackPointEarnPoints: L.buybackPointEarnPoints,
+    lastSyncAt: L.lastSyncAt, lastError: L.lastError, peerName: L.peerName,
+    pending: db.linkOutbox.length,
+    pendingEvents: db.linkOutbox.slice(0, 50).map((e) => ({ eventId: e.eventId, type: e.type, attempts: e.attempts, lastError: e.lastError || '', createdAt: e.createdAt })),
+    stockMirror: LINK_SITE === 'buyback' ? db.linkStockMirror : undefined,
+  };
+}
+const LINK_MEMBER_TYPES = ['activity', 'points', 'profile', 'withdrawn'];
+const LINK_INVENTORY_TYPES = ['inventory-in', 'inventory-reversal', 'stock-update'];
+function linkTypeEnabled(type) {
+  const L = linkSettings();
+  if (LINK_MEMBER_TYPES.includes(type)) return L.memberEnabled;
+  if (LINK_INVENTORY_TYPES.includes(type)) return L.inventoryEnabled;
+  return false;
+}
+function enqueueLinkEvent(type, payload, eventId) {
+  try {
+    ensureLink();
+    if (!linkConfigured() || !linkTypeEnabled(type)) return null;
+    const id = String(eventId || (LINK_SITE + '-' + type + '-' + uid()));
+    if (db.linkSentIds.includes(id)) return null;
+    if (db.linkOutbox.some((e) => e.eventId === id)) return null;
+    const ev = { eventId: id, type, payload: payload || {}, attempts: 0, nextRetryAt: 0, lastError: '', createdAt: new Date().toISOString() };
+    db.linkOutbox.push(ev);
+    saveDB();
+    setImmediate(() => { processLinkOutbox().catch(() => {}); });
+    return ev;
+  } catch (e) { console.error('連携イベントのキュー投入に失敗しました:', e); return null; }
+}
+function linkHttpPost(urlStr, secret, bodyObj) {
+  return new Promise((resolve, reject) => {
+    let u;
+    try { u = new URL(urlStr); } catch (e) { return reject(e); }
+    const body = JSON.stringify(bodyObj);
+    const lib = u.protocol === 'https:' ? https : http;
+    const req = lib.request({
+      hostname: u.hostname, port: u.port ? Number(u.port) : (u.protocol === 'https:' ? 443 : 80),
+      path: u.pathname + u.search, method: 'POST', timeout: 8000,
+      headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body), 'x-link-secret': secret },
+    }, (res) => {
+      let data = '';
+      res.on('data', (c) => { data += c; if (data.length > 200000) req.destroy(); });
+      res.on('end', () => {
+        let parsed = null;
+        try { parsed = JSON.parse(data); } catch {}
+        if (res.statusCode >= 200 && res.statusCode < 300 && parsed && parsed.ok) resolve(parsed);
+        else reject(new Error((parsed && parsed.error) || ('相手サイトがエラー（' + res.statusCode + '）を返しました')));
+      });
+    });
+    req.on('timeout', () => req.destroy(new Error('相手サイトへの接続がタイムアウトしました')));
+    req.on('error', reject);
+    req.end(body);
+  });
+}
+let linkProcessing = false;
+async function processLinkOutbox(force) {
+  if (linkProcessing) return;
+  ensureLink();
+  if (!linkConfigured()) return;
+  linkProcessing = true;
+  try {
+    const L = linkSettings();
+    const base = linkPeerUrlValid(L.peerUrl);
+    if (!base) { L.lastError = '相手サイトURLが不正です（httpsのみ。localhostのみhttp可）'; saveDB(); return; }
+    for (const ev of [...db.linkOutbox]) {
+      if (!force && ev.nextRetryAt && ev.nextRetryAt > Date.now()) continue;
+      try {
+        await linkHttpPost(base + '/api/link/event', L.secret, { eventId: ev.eventId, type: ev.type, payload: ev.payload, source: LINK_SITE });
+        db.linkOutbox = db.linkOutbox.filter((e) => e.eventId !== ev.eventId);
+        db.linkSentIds.push(ev.eventId);
+        if (db.linkSentIds.length > 2000) db.linkSentIds = db.linkSentIds.slice(-2000);
+        L.lastSyncAt = new Date().toISOString(); L.lastError = '';
+      } catch (e) {
+        ev.attempts = (ev.attempts || 0) + 1;
+        ev.lastError = String(e && e.message || e).slice(0, 300);
+        ev.nextRetryAt = Date.now() + Math.min(300, 5 * Math.pow(2, Math.min(ev.attempts, 6))) * 1000;
+        L.lastError = ev.lastError;
+      }
+      saveDB();
+    }
+  } finally { linkProcessing = false; }
+}
+const linkTimer = setInterval(() => { processLinkOutbox().catch(() => {}); }, 15000);
+if (linkTimer.unref) linkTimer.unref();
+const linkRate = new Map();
+function linkAuth(req, res) {
+  ensureLink();
+  const ip = String(req.socket && req.socket.remoteAddress || 'unknown');
+  const now = Date.now();
+  const bucket = linkRate.get(ip) || { start: now, count: 0, fails: 0 };
+  if (now - bucket.start > 60000) { bucket.start = now; bucket.count = 0; bucket.fails = 0; }
+  bucket.count += 1;
+  linkRate.set(ip, bucket);
+  if (bucket.count > 600 || bucket.fails > 60) { send(res, 429, { ok: false, error: '連携リクエストが多すぎます' }); return false; }
+  const secret = linkSettings().secret;
+  const given = String(req.headers['x-link-secret'] || '');
+  const ok = !!secret && !!given && crypto.timingSafeEqual(
+    crypto.createHash('sha256').update(given).digest(),
+    crypto.createHash('sha256').update(secret).digest());
+  if (!ok) { bucket.fails += 1; send(res, 401, { ok: false, error: '連携トークンが正しくありません' }); return false; }
+  return true;
+}
+function linkEmailKey(email) { return String(email || '').trim().toLowerCase(); }
+function linkPeerActivity(email) {
+  ensureLink();
+  const key = linkEmailKey(email);
+  let count = 0, amount = 0;
+  if (!key) return { count, amount };
+  for (const a of db.linkActivity) {
+    if (linkEmailKey(a.email) === key) { count += Number(a.countDelta) || 0; amount += Number(a.amountDelta) || 0; }
+  }
+  return { count: Math.max(0, count), amount: Math.max(0, amount) };
+}
+function linkEnqueueActivity(member, countDelta, amountDelta, refId) {
+  if (!member || !member.email) return;
+  enqueueLinkEvent('activity', { email: member.email, countDelta, amountDelta, source: LINK_SITE, refId },
+    LINK_SITE + '-activity-' + refId + (countDelta < 0 ? '-reversal' : ''));
+}
+function linkEnqueueProfile(member) {
+  if (!member || !member.email || member.withdrawn) return;
+  enqueueLinkEvent('profile', {
+    email: member.email, name: member.name || '', phone: member.phone || '',
+    address: member.address || '', postal: member.postal || '', prefecture: member.prefecture || '',
+  }, LINK_SITE + '-profile-' + member.id + '-' + Date.now());
+}
+function linkEnqueueWithdrawn(email) {
+  if (!email) return;
+  enqueueLinkEvent('withdrawn', { email }, LINK_SITE + '-withdrawn-' + sha256(linkEmailKey(email)).slice(0, 24) + '-' + Date.now());
+}
+function linkApplyMemberEvent(type, payload) {
+  const email = linkEmailKey(payload && payload.email);
+  if (!email || email.length > 200) throw new Error('メールアドレスが不正です');
+  const member = db.members.find((m) => !m.withdrawn && linkEmailKey(m.email) === email);
+  if (type === 'activity') {
+    const countDelta = Number(payload.countDelta), amountDelta = Number(payload.amountDelta);
+    if (!Number.isInteger(countDelta) || Math.abs(countDelta) > 1000 || !Number.isInteger(amountDelta) || Math.abs(amountDelta) > 1000000000) throw new Error('実績データが不正です');
+    db.linkActivity.push({ email, countDelta, amountDelta, source: String(payload.source || '').slice(0, 20), refId: String(payload.refId || '').slice(0, 100), createdAt: new Date().toISOString() });
+    return { applied: true };
+  }
+  if (type === 'points') {
+    const points = Number(payload.points);
+    if (!Number.isInteger(points) || points === 0 || Math.abs(points) > 10000000) throw new Error('ポイントデータが不正です');
+    const entry = {
+      id: uid(), memberId: member ? member.id : null, email,
+      memberNumber: member ? (member.memberNumber || '') : '',
+      type: ['grant', 'use', 'adjust', 'void'].includes(payload.pointType) ? payload.pointType : 'adjust',
+      points, purchaseAmount: payload.purchaseAmount == null ? null : Number(payload.purchaseAmount),
+      earnAmount: null, earnPoints: null,
+      memo: String(payload.memo || '連携ポイント').slice(0, 200),
+      balanceAfter: 0, createdAt: new Date().toISOString(),
+      linkOrigin: String(payload.source || 'peer'), linkEventId: String(payload.refEventId || ''),
+    };
+    db.pointLedger.push(entry);
+    entry.balanceAfter = member ? pointBalanceOf(member.id) : db.pointLedger.filter((e) => linkEmailKey(e.email) === email).reduce((s, e) => s + (Number(e.points) || 0), 0);
+    return { applied: true, balance: entry.balanceAfter };
+  }
+  if (type === 'profile') {
+    if (!member) return { applied: false, reason: '相手サイトに同じメールの会員がいません' };
+    if (payload.name) member.name = String(payload.name).slice(0, 100);
+    if (payload.phone) member.phone = String(payload.phone).slice(0, 50);
+    if (payload.address !== undefined) member.address = String(payload.address || '').slice(0, 300);
+    if (payload.postal !== undefined && 'postal' in member) member.postal = String(payload.postal || '').slice(0, 20);
+    if (payload.prefecture !== undefined && 'prefecture' in member) member.prefecture = String(payload.prefecture || '').slice(0, 20);
+    return { applied: true };
+  }
+  if (type === 'withdrawn') {
+    if (member) { member.linkWithdrawnPeer = true; member.linkWithdrawnPeerAt = new Date().toISOString(); }
+    return { applied: !!member };
+  }
+  throw new Error('不明な連携イベントです');
+}
+route('POST', '/api/link/ping', async (req, res) => {
+  if (!linkAuth(req, res)) return;
+  send(res, 200, { ok: true, site: LINK_SITE, shopName: db.settings.shopName || '' });
+});
+route('POST', '/api/link/event', async (req, res) => {
+  if (!linkAuth(req, res)) return;
+  const b = await readBody(req);
+  const eventId = String(b.eventId || '').slice(0, 200);
+  const type = String(b.type || '');
+  if (!eventId || ![...LINK_MEMBER_TYPES, ...LINK_INVENTORY_TYPES].includes(type)) {
+    return send(res, 400, { ok: false, error: '連携イベントが不正です' });
+  }
+  ensureLink();
+  if (db.linkInboxIds.includes(eventId)) return send(res, 200, { ok: true, duplicate: true });
+  if (!linkTypeEnabled(type)) return send(res, 400, { ok: false, error: 'この連携は相手サイトで無効です（在庫連携／会員連携を有効にしてください）' });
+  try {
+    const result = LINK_MEMBER_TYPES.includes(type)
+      ? linkApplyMemberEvent(type, b.payload || {})
+      : handleLinkInventoryEvent(type, b.payload || {});
+    db.linkInboxIds.push(eventId);
+    if (db.linkInboxIds.length > 5000) db.linkInboxIds = db.linkInboxIds.slice(-5000);
+    const L = linkSettings();
+    L.lastSyncAt = new Date().toISOString(); L.lastError = '';
+    saveDB();
+    send(res, 200, { ok: true, ...result });
+  } catch (e) {
+    send(res, 400, { ok: false, error: String(e && e.message || e).slice(0, 300) });
+  }
+});
+route('GET', '/api/admin/link', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  send(res, 200, { ok: true, link: linkAdminView() });
+});
+route('PUT', '/api/admin/link', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const b = await readBody(req);
+  const L = linkSettings();
+  if (b.peerUrl !== undefined) {
+    const raw = String(b.peerUrl || '').trim();
+    if (raw && !linkPeerUrlValid(raw)) return send(res, 400, { ok: false, error: '相手サイトURLは https:// で始まるURLを入力してください（localhostのみ http 可）' });
+    L.peerUrl = raw ? linkPeerUrlValid(raw) : '';
+  }
+  if (b.secret !== undefined && String(b.secret).trim()) {
+    const secret = String(b.secret).trim();
+    if (secret.length < 16 || secret.length > 200) return send(res, 400, { ok: false, error: '連携トークンは16〜200文字で入力してください' });
+    L.secret = secret;
+  }
+  if (b.inventoryEnabled !== undefined) L.inventoryEnabled = b.inventoryEnabled === true;
+  if (b.memberEnabled !== undefined) L.memberEnabled = b.memberEnabled === true;
+  if (b.markupPercent !== undefined) {
+    const v = Number(b.markupPercent);
+    if (!Number.isInteger(v) || v < 1 || v > 10000) return send(res, 400, { ok: false, error: '推奨価格の倍率は1〜10000%の整数で入力してください' });
+    L.markupPercent = v;
+  }
+  if (b.buybackPointsEnabled !== undefined) L.buybackPointsEnabled = b.buybackPointsEnabled === true;
+  if (b.buybackPointEarnAmount !== undefined) {
+    const v = Number(b.buybackPointEarnAmount);
+    if (!Number.isInteger(v) || v < 1) return send(res, 400, { ok: false, error: 'ポイント付与の金額は1円以上の整数で入力してください' });
+    L.buybackPointEarnAmount = v;
+  }
+  if (b.buybackPointEarnPoints !== undefined) {
+    const v = Number(b.buybackPointEarnPoints);
+    if (!Number.isInteger(v) || v < 1) return send(res, 400, { ok: false, error: '付与ポイントは1以上の整数で入力してください' });
+    L.buybackPointEarnPoints = v;
+  }
+  saveDB();
+  setImmediate(() => { processLinkOutbox().catch(() => {}); });
+  send(res, 200, { ok: true, link: linkAdminView() });
+});
+route('POST', '/api/admin/link/generate-secret', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const L = linkSettings();
+  L.secret = crypto.randomBytes(24).toString('hex');
+  saveDB();
+  // 生成直後の1回だけ平文を返す（相手サイトへ貼り付けるため）。以降は末尾4文字のみ表示
+  send(res, 200, { ok: true, secret: L.secret, link: linkAdminView() });
+});
+route('POST', '/api/admin/link/test', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const L = linkSettings();
+  const base = linkPeerUrlValid(L.peerUrl);
+  if (!base || !L.secret) return send(res, 400, { ok: false, error: '相手サイトURLと連携トークンを設定してください' });
+  try {
+    const r = await linkHttpPost(base + '/api/link/ping', L.secret, { source: LINK_SITE });
+    L.peerName = String(r.shopName || ''); L.lastSyncAt = new Date().toISOString(); L.lastError = '';
+    saveDB();
+    send(res, 200, { ok: true, peerSite: r.site, peerName: L.peerName, link: linkAdminView() });
+  } catch (e) {
+    L.lastError = String(e && e.message || e).slice(0, 300); saveDB();
+    send(res, 502, { ok: false, error: '接続できませんでした：' + L.lastError, link: linkAdminView() });
+  }
+});
+route('POST', '/api/admin/link/retry', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  for (const ev of db.linkOutbox) ev.nextRetryAt = 0;
+  saveDB();
+  await processLinkOutbox(true);
+  send(res, 200, { ok: true, link: linkAdminView() });
+});
+function resetLinkSettings() {
+  ensureLink();
+  db.settings.link = defaultLinkSettings();
+  db.linkOutbox = []; db.linkInboxIds = []; db.linkSentIds = [];
+  db.linkActivity = []; db.linkStockMirror = [];
+}
+
+
+/* 買取側の在庫連携：支払い完了した申込の明細を販売サイトへ送り、
+   販売サイトからの在庫状況（ミラー）を受け取る。画像は送らない。 */
+function handleLinkInventoryEvent(type, payload) {
+  if (type !== 'stock-update') throw new Error('買取サイトは在庫入出庫の受信に対応していません');
+  const linkKey = String(payload.linkKey || '').slice(0, 200);
+  if (!linkKey) throw new Error('在庫連携データが不正です');
+  let row = db.linkStockMirror.find((r) => r.linkKey === linkKey);
+  if (!row) { row = { linkKey }; db.linkStockMirror.push(row); }
+  row.name = String(payload.name || '').slice(0, 200);
+  row.stock = Math.max(0, Math.floor(Number(payload.stock) || 0));
+  row.active = payload.active === true;
+  row.draft = payload.draft === true;
+  row.price = payload.price == null ? null : Math.max(0, Math.floor(Number(payload.price) || 0));
+  row.barcode = String(payload.barcode || '').slice(0, 50);
+  row.updatedAt = new Date().toISOString();
+  return { applied: true };
+}
+function linkKeyForLine(app, x) {
+  const item = (app.items || [])[x.itemIndex] || {};
+  const kind = item.kind || 'raw';
+  const grade = x.grade || '';
+  if (item.cardId) return 'card:' + item.cardId + ':' + kind + ':' + grade;
+  return 'free:' + sha256(String(x.name || item.name || '') + '|' + kind + '|' + grade).slice(0, 16) + ':' + kind + ':' + grade;
+}
+function linkInventoryPayload(app, x) {
+  const item = (app.items || [])[x.itemIndex] || {};
+  const card = item.cardId ? db.cards.find((c) => c.id === item.cardId) : null;
+  return {
+    linkKey: linkKeyForLine(app, x),
+    name: x.name || item.name || '',
+    kind: item.kind || 'raw', kindLabel: kindDef(item.kind || 'raw').label,
+    grade: x.grade || '', qty: 1,
+    assessedPrice: Math.max(0, Math.floor(Number(x.price) || 0)),
+    barcode: card ? (card.barcodeNumber || '') : '',
+    applicationNumber: app.number,
+    // 画像（カード画像・査定写真）は意図的に含めない。販売側で店舗が設定する
+  };
+}
+function linkApplicationPaid(app) {
+  try {
+    if (!app || app.status !== '支払い完了') return;
+    (app.assessmentItems || []).forEach((x, idx) => {
+      if (x.returnStatus) return;
+      enqueueLinkEvent('inventory-in', linkInventoryPayload(app, x), 'buyback-inv-' + app.id + '-' + idx);
+    });
+    const member = app.memberId ? db.members.find((m) => m.id === app.memberId) : null;
+    if (member && !member.withdrawn) {
+      linkEnqueueActivity(member, 1, yen(app.paidAmount != null ? app.paidAmount : payableAmount(app)), app.id);
+      const L = linkSettings();
+      if (L.memberEnabled && L.buybackPointsEnabled && !app.linkPointsGranted) {
+        const amount = yen(app.paidAmount != null ? app.paidAmount : payableAmount(app));
+        const pts = Math.floor(amount / L.buybackPointEarnAmount) * L.buybackPointEarnPoints;
+        if (pts >= 1) {
+          addPointEntry(member, 'grant', pts, amount, '買取成立 ' + app.number,
+            { earnAmount: L.buybackPointEarnAmount, earnPoints: L.buybackPointEarnPoints });
+          app.linkPointsGranted = pts;
+        }
+      }
+    }
+  } catch (e) { console.error('連携送信の準備に失敗しました:', e); }
+}
+function linkApplicationReversed(app) {
+  try {
+    if (!app || app.linkReversed) return;
+    app.linkReversed = true;
+    (app.assessmentItems || []).forEach((x, idx) => {
+      if (x.returnStatus) return;
+      enqueueLinkEvent('inventory-reversal', { linkKey: linkKeyForLine(app, x), qty: 1, applicationNumber: app.number },
+        'buyback-invrev-' + app.id + '-' + idx);
+    });
+    const member = app.memberId ? db.members.find((m) => m.id === app.memberId) : null;
+    if (member) {
+      linkEnqueueActivity(member, -1, -yen(app.paidAmount != null ? app.paidAmount : payableAmount(app)), app.id);
+      if (app.linkPointsGranted > 0 && !member.withdrawn) {
+        addPointEntry(member, 'adjust', -app.linkPointsGranted, null, '買取取消 ' + app.number, null);
+        app.linkPointsGranted = 0;
+      }
+    }
+  } catch (e) { console.error('連携取消の送信準備に失敗しました:', e); }
+}
+/* 買取側ポイント台帳（販売サイトと共有。残高は台帳合計、メール一致でも数える） */
+function pointBalanceOf(memberId) {
+  ensureLink();
+  const member = db.members.find((m) => m.id === memberId);
+  const email = member ? linkEmailKey(member.email) : '';
+  return db.pointLedger.reduce((sum, e) =>
+    sum + ((e.memberId === memberId || (!e.memberId && email && linkEmailKey(e.email) === email)) ? (Number(e.points) || 0) : 0), 0);
+}
+function pointHistoryOf(memberId) {
+  ensureLink();
+  const member = db.members.find((m) => m.id === memberId);
+  const email = member ? linkEmailKey(member.email) : '';
+  return db.pointLedger.map((e, i) => ({ e, i }))
+    .filter((x) => x.e.memberId === memberId || (!x.e.memberId && email && linkEmailKey(x.e.email) === email))
+    .sort((a, b) => String(b.e.createdAt).localeCompare(String(a.e.createdAt)) || b.i - a.i).map((x) => x.e)
+    .map((e) => ({
+      id: e.id, type: e.type, points: Number(e.points) || 0,
+      purchaseAmount: e.purchaseAmount == null ? null : Number(e.purchaseAmount),
+      memo: e.memo || '', balanceAfter: Number(e.balanceAfter) || 0, createdAt: e.createdAt,
+    }));
+}
+function addPointEntry(member, type, points, purchaseAmount, memo, rate) {
+  ensureLink();
+  const entry = {
+    id: uid(), memberId: member.id, email: member.email || '', memberNumber: member.memberNumber || '',
+    type, points, purchaseAmount: purchaseAmount == null ? null : purchaseAmount,
+    earnAmount: rate ? rate.earnAmount : null, earnPoints: rate ? rate.earnPoints : null,
+    memo: String(memo || '').slice(0, 200),
+    balanceAfter: pointBalanceOf(member.id) + points,
+    createdAt: new Date().toISOString(),
+  };
+  db.pointLedger.push(entry);
+  enqueueLinkEvent('points', {
+    email: member.email, points, pointType: type, purchaseAmount: entry.purchaseAmount,
+    memo: entry.memo, source: 'buyback', refEventId: entry.id,
+  }, 'buyback-points-' + entry.id);
+  return entry;
+}
+
 /* ---- 公開・会員 API ---- */
 route('GET', '/api/public', async (req, res) => {
   const s = db.settings;
@@ -823,6 +1285,7 @@ route('POST', '/api/member/register', async (req, res) => {
   // 住所・振込先は任意（登録後でもマイページから登録・変更できる）
   const m = { id: uid(), memberNumber: nextMemberNumber(), name: b.name, email: b.email, phone: b.phone, address: typeof b.address === 'string' ? b.address.trim() : '', bank: typeof b.bank === 'string' ? b.bank.trim() : '', bankDetail: defaultBankDetail(), idVerify: defaultIdVerify(), idImage: '', passHash: hashPassword(b.password), createdAt: new Date().toISOString(), agreedAt: new Date().toISOString() };
   db.members.push(m); saveDB();
+  linkEnqueueProfile(m);
   send(res, 200, { ok: true, token: createSession('member', m.id), member: memberPublic(m) });
 });
 /* 会員プロフィールの編集：ログイン中の会員本人だけが、自分の氏名・電話・住所・振込先を変更できる（メールは変更対象外） */
@@ -851,6 +1314,7 @@ route('PUT', '/api/member/profile', async (req, res) => {
     m.bank = String(b.bank).trim();
   }
   saveDB();
+  linkEnqueueProfile(m);
   send(res, 200, { ok: true, member: memberPublic(m) });
 });
 /* 本人確認書類の提出：会員本人が書類画像をアップロードする。
@@ -885,6 +1349,7 @@ const FINISHED_STATUSES = ['支払い完了', '辞退（返送）', 'キャン�
 route('POST', '/api/member/withdraw', async (req, res) => {
   const m = needMember(req, res);
   if (!m) return;
+  const withdrawEmail = m.email;
   const b = await readBody(req);
   if (!verifyPassword(b.password || '', m.passHash)) return send(res, 401, { ok: false, error: 'パスワードが違います' });
   // 進行中の申込が残っている間は退会できない（完了・辞退・キャンセル・返送済みのみの場合は可）
@@ -917,6 +1382,7 @@ route('POST', '/api/member/withdraw', async (req, res) => {
   // セッションは即時すべて無効化する
   db.sessions = db.sessions.filter((s) => !(s.kind === 'member' && s.ownerId === m.id));
   saveNow();
+  linkEnqueueWithdrawn(withdrawEmail);
   send(res, 200, { ok: true });
 });
 route('POST', '/api/member/login', async (req, res) => {
@@ -943,7 +1409,7 @@ route('GET', '/api/member/me', async (req, res) => {
   // 振込写真は管理側の記録用なのでお客様側には含めない（状態と完了日時のみ返す）
   const apps = db.applications.filter((a) => a.memberId === m.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     .map((a) => { const c = { ...a, payableAmount: payableAmount(a) }; delete c.paymentPhotos; return c; });
-  send(res, 200, { ok: true, member: memberPublic(m), rank: rankFor(m.id), applications: apps });
+  send(res, 200, { ok: true, member: memberPublic(m), rank: rankFor(m.id), applications: apps, points: { balance: pointBalanceOf(m.id), history: pointHistoryOf(m.id) } });
 });
 route('POST', '/api/applications', async (req, res) => {
   // 買取申込は会員ログイン必須
@@ -1161,6 +1627,7 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   // CloudPRNTのトークン・印刷ジョブも必ず消去する（データ保持／全消去のどちらのモードでも。
   // 譲渡先が旧URLでプリンター接続できたり、旧ジョブ（お客様情報入り明細）が印刷されたりしないように）
   resetCloudPrnt();
+  resetLinkSettings(); // サイト連携の秘密・キューも必ず消去する
   // 会員の2段階認証設定も無効化する（データ保持モードでも、買い手・会員が一から設定し直せるように）
   for (const m of db.members) { m.mailAuthEnabled = false; }
   db.sessions = db.sessions.filter((s) => s.kind !== 'member-pending');
@@ -1170,7 +1637,7 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   for (const t of normalizeRankTiers(db.rankTiers)) deleteUploadFile(t.icon);
   db.rankTiers = normalizeRankTiers(db.rankTiers).map((t) => ({ ...t, icon: '' }));
   if (wipe) {
-    db.cards = []; db.applications = []; db.members = []; db.inquiries = []; db.notices = [];
+    db.cards = []; db.applications = []; db.members = []; db.inquiries = []; db.notices = []; db.pointLedger = []; db.linkActivity = []; db.linkStockMirror = [];
     db.rankTiers = JSON.parse(JSON.stringify(DEFAULT_RANK_TIERS));
     // 会員・カードも全消去されるため、会員番号・商品バーコードの連番も最初に戻す
     // （データ保持モードでは番号・連番とも保持する）
@@ -1255,7 +1722,7 @@ route('GET', '/api/admin/overview', async (req, res) => {
         id: m.id, memberNumber: m.memberNumber || '', name: m.name, email: m.email, phone: m.phone, address: m.address || '', bank: m.bank || '', createdAt: m.createdAt || '',
         idVerifyStatus: (m.idVerify && m.idVerify.status) || 'none',
         withdrawn: !!m.withdrawn, withdrawnAt: m.withdrawnAt || '',
-        rank: rankFor(m.id),
+        rank: rankFor(m.id), pointBalance: pointBalanceOf(m.id),
         appCount: db.applications.filter((a) => a.memberId === m.id).length,
         paidCount: st.count, totalAmount: st.amount,
       };
@@ -1630,7 +2097,10 @@ route('POST', '/api/admin/applications/:id/status', async (req, res, p) => {
   // 支払い完了へは通常のステータス変更からは進めない（振込写真なしの完了を防ぐため、専用操作からのみ）
   if (b.status === '支払い完了') return send(res, 400, { ok: false, error: '支払い完了は「振込待ち一覧」から振込写真を添付して完了してください' });
   if (b.status === '査定額提示済み' && app.totalAmount == null) return send(res, 400, { ok: false, error: '先に査定を入力してください' });
-  app.status = b.status; saveDB();
+  const wasPaid = app.status === '支払い完了';
+  app.status = b.status;
+  if (wasPaid && INACTIVE.includes(b.status)) linkApplicationReversed(app);
+  saveDB();
   send(res, 200, { ok: true, application: app });
 });
 /* 振込完了：振込証跡写真（必須・最大6枚）と振込完了日時・振込金額メモを保存して「支払い完了」にする専用操作 */
@@ -1652,6 +2122,7 @@ route('POST', '/api/admin/applications/:id/complete-payment', async (req, res, p
   // 実際に支払った額を記録する（金額メモがあればそれ、無ければ返送分を除いたお支払い額＝税別申込では税込額）
   app.paidAmount = app.paymentAmountMemo != null ? app.paymentAmountMemo : payableAmount(app);
   app.status = '支払い完了';
+  linkApplicationPaid(app);
   saveDB();
   send(res, 200, { ok: true, application: { ...app, payableAmount: payableAmount(app) } });
 });
@@ -1667,7 +2138,20 @@ route('POST', '/api/admin/applications/:id/return-item', async (req, res, p) => 
   if (!Number.isInteger(idx) || !app.assessmentItems[idx]) return send(res, 400, { ok: false, error: '明細が見つかりません' });
   const st = b.returnStatus;
   if (st !== null && st !== '返送待ち' && st !== '返送済み') return send(res, 400, { ok: false, error: '不正な返送ステータスです' });
+  const prevReturn = app.assessmentItems[idx].returnStatus;
   app.assessmentItems[idx].returnStatus = st;
+  // 支払い完了後の返送切替は販売在庫へ反映する（返送→減算／買取に戻す→再加算）
+  if (app.status === '支払い完了' && prevReturn !== st) {
+    const x = app.assessmentItems[idx];
+    x.linkSeq = (x.linkSeq || 0) + 1;
+    if (!prevReturn && st) {
+      enqueueLinkEvent('inventory-reversal', { linkKey: linkKeyForLine(app, x), qty: 1, applicationNumber: app.number },
+        'buyback-invrev-' + app.id + '-' + idx + '-' + x.linkSeq);
+    } else if (prevReturn && !st) {
+      enqueueLinkEvent('inventory-in', linkInventoryPayload(app, x),
+        'buyback-inv-' + app.id + '-' + idx + '-re' + x.linkSeq);
+    }
+  }
   // 辞退（全返送）の申込は、全明細が返送済みになったら申込ステータスも「返送済み」に進める（戻した場合は辞退へ戻す）
   if (app.status === '辞退（返送）' && app.assessmentItems.length && app.assessmentItems.every((x) => x.returnStatus === '返送済み')) app.status = '返送済み';
   else if (app.status === '返送済み' && app.assessmentItems.some((x) => x.returnStatus !== '返送済み')) app.status = '辞退（返送）';
