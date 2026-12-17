@@ -340,7 +340,12 @@ function loadDB() {
       if (typeof t.email !== 'string') t.email = '';
       if (typeof t.createdAt !== 'string') t.createdAt = '';
       if (typeof t.updatedAt !== 'string') t.updatedAt = t.createdAt;
+      if (!Array.isArray(t.mergedNumbers)) { t.mergedNumbers = []; migrated = true; }
     }
+    // 申込番号ごとのメッセージ統合：同じ申込に紐づくスレッド（お問い合わせ・店舗発信）が
+    // 複数あれば1つにまとめ、会員宛ての一般メッセージ（申込紐付けなし・店舗発信）も
+    // 会員ごとに1つにまとめる。起動のたびに実行しても結果が変わらない（冪等）
+    if (mergeDuplicateThreads() > 0) migrated = true;
     // ラベル印刷記録の履歴（「一つ戻る」用）は後から追加した項目。旧データ・不正値は空にする
     if (!Array.isArray(db.labelHistory)) { db.labelHistory = []; migrated = true; }
     db.labelHistory = db.labelHistory.filter((h) => h && ['print', 'reset'].includes(h.type) && Array.isArray(h.items)).slice(-20);
@@ -1904,6 +1909,83 @@ function messageSubjectError(subject) {
   if (subject.length > MESSAGE_SUBJECT_MAX) return `件名は${MESSAGE_SUBJECT_MAX}文字以内で入力してください`;
   return null;
 }
+/* ---- 申込番号ごとのメッセージ統合 ----
+   ルール：申込に紐づくやり取り（お問い合わせ・申込詳細／会員詳細からの店舗メッセージ）は
+   申込番号ごとに1つのスレッドにまとめる。申込紐付けのない会員宛て一般メッセージ
+   （店舗発信）も会員ごとに1つ。申込紐付けのないお客様発のお問い合わせは1件ごとに分ける */
+function findApplicationThread(applicationId) {
+  if (!applicationId) return null;
+  return db.inquiries.find((t) => t.applicationId === applicationId) || null;
+}
+function findMemberGeneralThread(memberId) {
+  if (!memberId) return null;
+  return db.inquiries.find((t) => t.memberId === memberId && !t.applicationId && t.origin === 'admin') || null;
+}
+/* 店舗メッセージを既存スレッドへ追記する（保存は呼び出し側） */
+function appendAdminMessage(t, body) {
+  const now = new Date().toISOString();
+  t.messages.push({ from: 'admin', body, at: now });
+  t.updatedAt = now;
+  t.customerUnread = true;
+  t.adminUnread = false;
+  t.status = '対応中';
+  return t;
+}
+/* 同じ申込（または同じ会員の一般メッセージ）に紐づく重複スレッドを1つに統合する。
+   メッセージは時系列に並べ替え、未読はどちらか未読なら残し、ステータスは未読の
+   お客様メッセージがあれば未対応、無ければ最新スレッドのものを採る。
+   統合で消える受付番号は mergedNumbers に残し、照会でも開けるようにする */
+function mergeDuplicateThreads() {
+  if (!Array.isArray(db.inquiries)) return 0;
+  const groups = new Map();
+  for (const t of db.inquiries) {
+    const key = t.applicationId ? 'application:' + t.applicationId
+      : (t.memberId && t.origin === 'admin' ? 'member-general:' + t.memberId : null);
+    if (!key) continue;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(t);
+  }
+  let merged = 0;
+  const removed = new Set();
+  for (const [key, list] of groups) {
+    if (list.length < 2) continue;
+    const byCreated = [...list].sort((a, b) =>
+      String(a.createdAt).localeCompare(String(b.createdAt)) || String(a.id).localeCompare(String(b.id)));
+    const base = byCreated[0];
+    const byUpdated = [...list].sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+    const latest = byUpdated[0];
+    const all = [];
+    for (const t of byCreated) for (const mm of (t.messages || [])) all.push(mm);
+    base.messages = all.map((mm, i) => ({ mm, i }))
+      .sort((a, b) => String(a.mm.at).localeCompare(String(b.mm.at)) || a.i - b.i)
+      .map((x) => x.mm);
+    const numbers = [];
+    for (const t of byCreated) {
+      if (t.number && !numbers.includes(t.number)) numbers.push(t.number);
+      for (const n of (t.mergedNumbers || [])) if (!numbers.includes(n)) numbers.push(n);
+    }
+    base.number = numbers.length ? numbers[0] : base.number;
+    base.mergedNumbers = numbers.slice(1);
+    if (list.some((t) => t.origin === 'customer')) base.origin = 'customer';
+    if (!base.memberId) base.memberId = (list.find((t) => t.memberId) || {}).memberId || null;
+    if (!base.applicationNumber) base.applicationNumber = (list.find((t) => t.applicationNumber) || {}).applicationNumber || '';
+    for (const f of ['name', 'email', 'phone']) {
+      const v = byUpdated.map((t) => t[f]).find((x) => x);
+      if (v) base[f] = v;
+    }
+    base.subject = key.startsWith('application:') && base.applicationNumber
+      ? `申込 ${base.applicationNumber} について`
+      : (byCreated.map((t) => t.subject).find((x) => x) || base.subject || '');
+    base.adminUnread = list.some((t) => t.adminUnread);
+    base.customerUnread = list.some((t) => t.customerUnread);
+    base.status = base.adminUnread ? '未対応' : latest.status;
+    base.updatedAt = latest.updatedAt;
+    for (const t of list) if (t !== base) { removed.add(t.id); merged += 1; }
+  }
+  if (!removed.size) return 0;
+  db.inquiries = db.inquiries.filter((t) => !removed.has(t.id));
+  return merged;
+}
 /* 申込に紐付いたスレッド（新しい順）。申込詳細への埋め込み表示で使う */
 function threadsForApplication(app) {
   if (!app) return [];
@@ -1914,6 +1996,21 @@ function threadsForApplication(app) {
    スナップショットを残し（お客様発スレッドと同じ形）、お客様側を未読にする。
    ステータスは店舗が対応を始めた状態として「対応中」から始める（未対応＝お客様発の未着手と区別） */
 function createAdminMessage({ memberId, name, phone, email, subject, body, application }) {
+  // 申込番号ごとにスレッドは1つ：既存スレッドがあれば新規作成せず追記する
+  // （会員宛ての一般メッセージも会員ごとに1つ）。メール通知は1通だけ送る
+  const existing = application ? findApplicationThread(application.id)
+    : (memberId ? findMemberGeneralThread(memberId) : null);
+  if (existing) {
+    appendAdminMessage(existing, body);
+    if (!existing.memberId && memberId) existing.memberId = memberId;
+    if (!existing.name && name) existing.name = name;
+    if (!existing.phone && phone) existing.phone = phone;
+    if (!existing.email && email) existing.email = email;
+    if (application && !existing.applicationNumber) existing.applicationNumber = application.number;
+    saveDB();
+    emailShopMessage(existing, body); // メール通知（店舗からのメッセージ）
+    return existing;
+  }
   db.settings.inquirySeq = (db.settings.inquirySeq || 0) + 1;
   const now = new Date().toISOString();
   const t = {
@@ -1925,7 +2022,7 @@ function createAdminMessage({ memberId, name, phone, email, subject, body, appli
     subject: subject || (application ? `申込 ${application.number} について` : '店舗からのお知らせ'),
     status: '対応中',
     messages: [{ from: 'admin', body, at: now }],
-    adminUnread: false, customerUnread: true,
+    adminUnread: false, customerUnread: true, mergedNumbers: [],
     createdAt: now, updatedAt: now,
   };
    db.inquiries.push(t); saveDB();
@@ -1941,7 +2038,10 @@ function inquirySummary(t) {
 function findInquiryByNumberPhone(number, phone) {
   // 受付番号・電話番号のどちらかが空の照会は受け付けない（退会で匿名化されたスレッドが番号だけで引けるのを防ぐ）
   if (!String(number || '').trim() || !String(phone || '').trim()) return undefined;
-  return db.inquiries.find((t) => t.number === String(number || '').trim() && t.phone === String(phone || '').trim());
+  const num = String(number || '').trim();
+  const digits = (v) => String(v || '').replace(/\D/g, '');
+  return db.inquiries.find((t) => (t.number === num || (t.mergedNumbers || []).includes(num))
+    && digits(t.phone) && digits(t.phone) === digits(phone));
 }
 /* お客様がメッセージを追加したときの共通処理：未読化し、完了済みなら再オープンする */
 function customerPosted(t, body) {
@@ -1966,16 +2066,44 @@ route('POST', '/api/inquiries', async (req, res) => {
   const bodyErr = messageBodyError(body); if (bodyErr) return send(res, 400, { ok: false, error: bodyErr });
   const subject = String(b.subject || '').trim();
   const subjectErr = messageSubjectError(subject); if (subjectErr) return send(res, 400, { ok: false, error: subjectErr });
+  /* 申込番号（または申込ID）が指定されたお問い合わせは、その申込のスレッドにまとめる。
+     本人確認は会員本人（ログイン）か、申込の電話番号との一致。他人の申込には紐付けない */
+  let application = null;
+  const appRef = String(b.applicationNumber || b.applicationId || '').trim();
+  if (appRef) {
+    application = db.applications.find((a) => a.number === appRef || a.id === appRef) || null;
+    const phoneDigits = (v) => String(v || '').replace(/\D/g, '');
+    const mine = application && ((m && application.memberId === m.id)
+      || (phoneDigits(application.customer && application.customer.phone) && phoneDigits(application.customer.phone) === phoneDigits(phone)));
+    if (!application || !mine) {
+      return send(res, 404, { ok: false, error: '指定された申込が見つかりません。申込番号と電話番号をご確認ください' });
+    }
+    const existing = findApplicationThread(application.id);
+    if (existing) {
+      if (!existing.memberId && m) existing.memberId = m.id;
+      if (!existing.name) existing.name = name;
+      if (!existing.phone) existing.phone = phone;
+      if (!existing.email && email) existing.email = email;
+      if (!existing.applicationNumber) existing.applicationNumber = application.number;
+      existing.origin = 'customer';
+      customerPosted(existing, body);
+      existing.customerUnread = false;
+      saveDB();
+      return send(res, 200, { ok: true, number: existing.number, inquiry: inquiryView(existing) });
+    }
+  }
   db.settings.inquirySeq = (db.settings.inquirySeq || 0) + 1;
   const now = new Date().toISOString();
   const t = {
     id: uid(), number: 'TO-' + String(db.settings.inquirySeq).padStart(6, '0'),
-    origin: 'customer', applicationId: null, applicationNumber: '',
+    origin: 'customer',
+    applicationId: application ? application.id : null,
+    applicationNumber: application ? application.number : '',
     memberId: m ? m.id : null, name, email, phone,
-    subject,
+    subject: subject || (application ? `申込 ${application.number} について` : ''),
     status: '未対応',
     messages: [{ from: 'customer', body, at: now }],
-    adminUnread: true, customerUnread: false,
+    adminUnread: true, customerUnread: false, mergedNumbers: [],
     createdAt: now, updatedAt: now,
   };
   db.inquiries.push(t); saveDB();
