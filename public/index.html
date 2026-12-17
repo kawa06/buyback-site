@@ -291,6 +291,10 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--ink);box
 .bnCircle svg{width:28px;height:28px;stroke:#fff}
 .bnCount{position:absolute;top:-4px;right:-6px;min-width:21px;height:21px;padding:0 5px;border-radius:999px;background:#333;color:#fff;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;border:2px solid #fff}
 .bnCount.hidden{display:none}
+.bnMsgCount{position:absolute;top:2px;right:calc(50% - 26px);min-width:21px;height:21px;padding:0 5px;border-radius:999px;background:#c0392b;color:#fff;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;border:2px solid #fff}
+.bnMsgCount.hidden{display:none}
+.appMsgThread{margin-top:10px;border:1px solid var(--line);border-radius:8px;padding:10px;background:#fbfcfe}
+.appMsgThread summary{cursor:pointer;font-weight:700}
 footer{padding-bottom:8px}
 /* 会員証（マイページ）：店頭でバーコードを読み取ってもらうためのカード。
    バーコードは白地に黒で大きく表示し、番号を下に印字する（読み取れないときの手入力用） */
@@ -324,9 +328,9 @@ tr.memberHit td{background:var(--acc-soft)}
     <button data-view="list">買取リスト</button>
     <button data-view="cart">カート <span id="cartCount"></span></button>
     <button data-view="lookup">申込状況の確認</button>
-    <button data-view="contact">お問い合わせ</button>
+    <button data-view="contact">お問い合わせ <span id="drawerInqBadge"></span></button>
     <button id="drawerNotices">お知らせ</button>
-    <button data-view="mypage" id="mypageBtn">マイページ</button>
+    <button data-view="mypage" id="mypageBtn">マイページ <span id="drawerMyBadge"></span></button>
     <button data-view="auth" id="authBtn">会員登録／ログイン</button>
     <button data-view="terms">利用規約</button>
     <button data-view="privacy">プライバシーポリシー</button>
@@ -423,17 +427,17 @@ tr.memberHit td{background:var(--acc-soft)}
   <section id="view-contact" class="hidden">
     <div class="listHead"><h2>お問い合わせ</h2><button type="button" class="refreshBtn" onclick="location.reload()" aria-label="ページを更新" title="更新"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button></div>
     <p class="backHome"><a href="#" onclick="show('list');return false;">← 買取リストに戻る</a></p>
-    <p class="mut">店舗へのご質問はこちらからお送りください。回答はメールではなく、このサイト内で行います。送信後に表示される<b>受付番号</b>と電話番号で、返信の確認と追加の返信ができます（会員の方はマイページからも確認できます）。</p>
+    <p class="mut">店舗へのご質問はこちらからお送りください。回答はメールではなく、このサイト内で行います。送信後に表示される<b>受付番号</b>と電話番号で、返信の確認と追加の返信ができます（会員の方はマイページからも確認できます）。店舗からお客様へ送ったメッセージも、会員の方はマイページの「メッセージ・お問い合わせ履歴」から確認・返信できます。</p>
     <div class="card">
       <label>お名前 *</label><input id="qName">
       <label>メールアドレス</label><input id="qEmail">
       <label>電話番号 *</label><input id="qPhone">
-      <label>件名（任意）</label><input id="qSubject">
-      <label>お問い合わせ内容 *</label><textarea id="qBody" rows="5"></textarea>
+      <label>件名（任意・100文字まで）</label><input id="qSubject" maxlength="100">
+      <label>お問い合わせ内容 *（2000文字まで）</label><textarea id="qBody" rows="5" maxlength="2000"></textarea>
       <button class="btn primary" id="qSend" style="width:100%">送信する</button>
       <div id="qResult"></div>
     </div>
-    <h3>返信の確認・追加の返信</h3>
+    <h3>店舗からのメッセージ・返信の確認</h3>
     <div id="myInqList"></div>
     <div class="card">
       <label>受付番号（例：TO-000001）</label><input id="qNumber">
@@ -470,7 +474,7 @@ tr.memberHit td{background:var(--acc-soft)}
     <h3>本人確認</h3>
     <div class="card" id="myIdVerify"></div>
     <div id="myApps"></div>
-    <h3>お問い合わせ履歴</h3>
+    <h3>メッセージ・お問い合わせ履歴 <span id="myInqBadge"></span></h3>
     <div id="myInq"></div>
     <p><button class="btn" id="logoutBtn">ログアウト</button></p>
     <div class="card" style="margin-top:32px">
@@ -775,8 +779,8 @@ tr.memberHit td{background:var(--acc-soft)}
       <div id="aIdvVerified"></div>
       </div>
       <div id="aSecInquiries">
-      <h3>お問い合わせ</h3>
-      <p class="mut">お客様からのお問い合わせがここに届きます。回答もこの画面から行い、お客様はサイト内（受付番号＋電話番号、またはマイページ）で確認できます。メールは使いません。</p>
+      <h3>お問い合わせ・店舗発信メッセージ</h3>
+      <p class="mut">お客様からのお問い合わせがここに届きます。回答もこの画面から行い、お客様はサイト内（受付番号＋電話番号、またはマイページ）で確認できます。メールは使いません。店舗からお客様へメッセージを送る場合は、会員詳細（お客様一覧・店頭査定）または申込詳細の「店舗からメッセージを送る」から送信してください。送信したメッセージとお客様の返信もここに表示されます。お客様がサイトを見た時に表示されます（メールは送信されません）。</p>
       <div id="aInquiries"></div>
       <div id="aInqThread"></div>
       </div>
@@ -856,7 +860,7 @@ tr.memberHit td{background:var(--acc-soft)}
       <h3>サイト譲渡用リセット</h3>
       <div class="card dangerbox">
         <p>このサイトを別の方へ譲渡（売却）する前に実行してください。実行すると<b>管理パスワードと店舗情報が初期化</b>され、次に管理画面（#shop-admin）を開いた方が自分のパスワードを新規設定できる状態になります。実行後は自動的にログアウトします。</p>
-        <label><input type="radio" name="wipeData" value="wipe" checked style="width:auto"> データを全て消去する（推奨）：買取カード・申込・会員・アップロード画像を全て削除します。お客様の個人情報を譲渡先に渡さないため、通常はこちらを選んでください。</label>
+        <label><input type="radio" name="wipeData" value="wipe" checked style="width:auto"> データを全て消去する（推奨）：買取カード・申込・会員・お問い合わせ／店舗発信メッセージ・アップロード画像を全て削除します。お客様の個人情報を譲渡先に渡さないため、通常はこちらを選んでください。</label>
         <label><input type="radio" name="wipeData" value="keep" style="width:auto"> データを残す：買取カード・申込・会員データはそのまま残ります。会員の個人情報（氏名・電話・メール等）が譲渡先に見える状態になります。</label>
         <label>現在のパスワード（確認のため再入力）</label><input id="trPass" type="password">
         <label><input type="checkbox" id="trAgree" style="width:auto"> 上記の内容を理解し、リセットを実行することに同意します</label>
@@ -873,7 +877,7 @@ tr.memberHit td{background:var(--acc-soft)}
     <button data-bn="list" onclick="show('list')"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7"/><rect x="13" y="4" width="7" height="7"/><rect x="4" y="13" width="7" height="7"/><rect x="13" y="13" width="7" height="7"/></svg><span>リスト</span></button>
     <button data-bn="contact" onclick="show('contact')"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.3a2.6 2.6 0 1 1 3.6 2.4c-.8.35-1.1.8-1.1 1.8"/><circle cx="12" cy="17" r=".6" fill="currentColor"/></svg><span>お問い合わせ</span></button>
     <button data-bn="cart" onclick="show('cart')"><span class="bnCircle">買<span class="bnCount hidden" id="bnCartCount"></span></span><span>カート</span></button>
-    <button data-bn="mypage" onclick="show('mypage')"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.6"/><path d="M4.5 20c1.4-3.4 4.2-5 7.5-5s6.1 1.6 7.5 5"/></svg><span>マイページ</span></button>
+    <button data-bn="mypage" onclick="show('mypage')"><span class="bnMsgCount hidden" id="bnMyCount"></span><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.6"/><path d="M4.5 20c1.4-3.4 4.2-5 7.5-5s6.1 1.6 7.5 5"/></svg><span>マイページ</span></button>
     <button data-bn="menu" onclick="openDrawer()"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span>メニュー</span></button>
   </div>
 </nav>
@@ -1221,6 +1225,7 @@ function appHtml(a,respond){
   ${a.items.map(i=>`${i.image?`<img class="thumb-s" src="${i.image}" alt=""> `:''}${i.name}${kindLabel(i)} × ${i.qty}${itemTaxExcl(a,i)?'<span class="mut" style="font-size:11px">（税別）</span>':''}`).join('、')}${assessmentHtml(a)}
   ${a.signature?`<div class="row" style="margin-top:8px"><span class="mut">承諾サイン：</span><img class="photo" src="${a.signature}"><span class="mut">承諾日時：${fmtDate(a.acceptedAt)}</span></div>`:''}
   ${a.status==='支払い完了'&&a.paidAt?`<div class="ok" style="margin-top:8px">お支払いが完了しました（振込完了日時：${fmtDate(a.paidAt)}${a.paidAmount!=null?` ｜ お支払い金額：${yen(a.paidAmount)}`:''}）</div>`:''}
+  ${appMessagesHtml(a,respond)}
   ${respond&&a.status==='査定額提示済み'?`<div style="margin-top:10px">
     <p class="mut">査定内容をご確認のうえ、下の欄に指またはマウスでサインを描き、「サインして承諾する」を押してください。サインをもって承諾が成立し、振込手続きが開始されます。</p>
     <canvas class="sigpad" id="sig-${a.id}" data-sigid="${a.id}" width="600" height="200" style="width:100%;max-width:600px;height:200px;border:1px solid var(--line);border-radius:8px;background:#fff;touch-action:none"></canvas>
@@ -1252,7 +1257,8 @@ window.acceptWithSign=async id=>{
     msg('サインして承諾しました。店舗で振込手続きを開始します',1); loadMypage();
   }catch(e){msg(e.message);}
 };
-$('#lkBtn').onclick=async()=>{try{const r=await api('/api/lookup',{method:'POST',body:JSON.stringify({number:$('#lkNumber').value.trim(),phone:$('#lkPhone').value.trim()})});$('#lkResult').innerHTML=appHtml(r.application,false);}catch(e){$('#lkResult').innerHTML=`<div class="err">${e.message}</div>`;}};
+let guestAppCtx=null; /* 状況確認で開いている申込 {number,phone}（申込紐付けメッセージへの返信で使う） */
+$('#lkBtn').onclick=async()=>{const number=$('#lkNumber').value.trim(),phone=$('#lkPhone').value.trim();try{const r=await api('/api/lookup',{method:'POST',body:JSON.stringify({number,phone})});guestAppCtx={number,phone};$('#lkResult').innerHTML=appHtml(r.application,false);}catch(e){guestAppCtx=null;$('#lkResult').innerHTML=`<div class="err">${e.message}</div>`;}};
 
 /* お問い合わせ（メールは使わず、回答もサイト内で完結する） */
 function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
@@ -1262,20 +1268,95 @@ function rankIconHtml(tierOrUrl,cls){
   return u&&u.startsWith('/uploads/')?`<img class="rankIcon${cls?' '+cls:''}" src="${esc(u)}" alt="">`:'';
 }
 let qCtx=null; /* 開いているスレッドの文脈：{mode:'guest',number,phone} または {mode:'member',id} */
+function inqOriginBadge(t){return t&&t.origin==='admin'?'<span class="badge">店舗からのメッセージ</span>':'';}
+function inqAppBadge(t){return t&&t.applicationNumber?`<span class="badge">申込 ${esc(t.applicationNumber)}</span>`:'';}
 function inqThreadHtml(t,admin){
-  return `<div class="card"><b>${esc(t.number)}</b>${t.subject?` ｜ 件名：${esc(t.subject)}`:''} ｜ 状態：${esc(t.status)}${admin?`<br><span class="mut">${esc(t.name)} ｜ 電話：${esc(t.phone)}${t.email?` ｜ メール：${esc(t.email)}`:''}${t.memberId?' ｜ 会員のお問い合わせ':''} ｜ 受付：${fmtDate(t.createdAt)}</span>`:''}
+  return `<div class="card"><b>${esc(t.number)}</b> ${inqOriginBadge(t)}${inqAppBadge(t)}${t.subject?` ｜ 件名：${esc(t.subject)}`:''} ｜ 状態：${esc(t.status)}${admin?`<br><span class="mut">${esc(t.name)} ｜ 電話：${esc(t.phone)}${t.email?` ｜ メール：${esc(t.email)}`:''}${t.memberId?' ｜ 会員':''} ｜ 受付：${fmtDate(t.createdAt)}</span>`:''}
   <div style="margin-top:10px">${t.messages.map(m=>`<div style="margin:8px 0;padding:10px;border-radius:10px;${m.from==='admin'?'background:#eef4ff;border:1px solid #c9d8f2':'background:#f4f1ea;border:1px solid var(--line)'}">
     <div class="mut">${m.from==='admin'?(admin?'店舗（あなた）':'店舗からの返信'):(admin?'お客様':'あなた')} ｜ ${fmtDate(m.at)}</div><div style="white-space:pre-wrap">${esc(m.body)}</div></div>`).join('')}</div>
-  ${admin?`<label>返信を書く</label><textarea id="aInqReplyBody" rows="3"></textarea>
+  ${admin?`<label>返信を書く（2000文字まで）</label><textarea id="aInqReplyBody" rows="3" maxlength="2000"></textarea>
+  <p class="mut">お客様がサイトを見た時に表示されます（メールは送信されません）。</p>
   <div class="row"><button class="btn primary" onclick="sendAdminInqReply('${t.id}')">返信を送信</button>
   <select id="aInqStatus" style="width:auto">${['未対応','対応中','完了'].map(s=>`<option ${s===t.status?'selected':''}>${s}</option>`).join('')}</select>
   <button class="btn" onclick="setAdminInqStatus('${t.id}')">ステータス変更</button></div>
   <div id="aInqMsg"></div>`
-  :`<label>返信を書く</label><textarea id="qReplyBody" rows="3"></textarea>
+  :`<label>返信を書く（2000文字まで）</label><textarea id="qReplyBody" rows="3" maxlength="2000"></textarea>
   <button class="btn primary" onclick="sendInqReply()">返信を送信</button>
   <div id="qReplyMsg"></div>`}</div>`;
 }
 function renderInqThread(t){$('#qThread').innerHTML=inqThreadHtml(t,false);}
+/* 申込詳細（マイページ／状況確認）に申込紐付けメッセージを表示する。
+   会員は開いたときに既読化し、その場で返信できる。状況確認（非ログイン）は
+   受付番号＋電話番号で開いた時点でサーバー側で既読になっており、返信もその認証で行う */
+function appMessagesHtml(a,respond){
+  const threads=(a&&a.messages)||[];
+  if(!threads.length)return '';
+  return '<h4 style="margin:12px 0 4px">店舗からのメッセージ・お問い合わせ</h4>'+threads.map(t=>`<details class="appMsgThread" ${respond&&t.customerUnread?`ontoggle="if(this.open)markAppThreadRead('${t.id}')"`:''}>
+    <summary>${inqOriginBadge(t)}${esc(t.subject||t.number)}${t.customerUnread?` <span class="badge stop" id="appMsgUnread-${t.id}">新着</span>`:''} <span class="mut">${esc(t.number)} ｜ ${esc(t.status)} ｜ 更新：${fmtDate(t.updatedAt)}</span></summary>
+    <div style="margin-top:8px">${(t.messages||[]).map(m=>`<div style="margin:8px 0;padding:10px;border-radius:10px;${m.from==='admin'?'background:#eef4ff;border:1px solid #c9d8f2':'background:#f4f1ea;border:1px solid var(--line)'}">
+      <div class="mut">${m.from==='admin'?'店舗からのメッセージ':'あなた'} ｜ ${fmtDate(m.at)}</div><div style="white-space:pre-wrap">${esc(m.body)}</div></div>`).join('')}</div>
+    <label>返信を書く（2000文字まで）</label><textarea id="appMsgReply-${t.id}" rows="3" maxlength="2000"></textarea>
+    <button type="button" class="btn primary" onclick="sendAppThreadReply('${t.id}',${respond?'true':'false'})">返信を送信</button>
+    <div id="appMsgReplyMsg-${t.id}"></div>
+  </details>`).join('');
+}
+window.markAppThreadRead=async id=>{
+  try{
+    await api(`/api/member/inquiries/${id}/read`,{method:'POST',headers:mHead(),body:JSON.stringify({})});
+    const badge=$('#appMsgUnread-'+id); if(badge)badge.remove();
+    loadMyInqList();
+  }catch(e){/* 既読化に失敗しても表示自体は妨げない */}
+};
+window.sendAppThreadReply=async(id,isMember)=>{
+  const el=$('#appMsgReply-'+id), box=$('#appMsgReplyMsg-'+id);
+  const body=el?el.value.trim():'';
+  if(!body){if(box)box.innerHTML='<div class="err">返信内容を入力してください</div>';return;}
+  try{
+    if(isMember){
+      await api(`/api/member/inquiries/${id}/reply`,{method:'POST',headers:mHead(),body:JSON.stringify({body})});
+      msg('返信を送信しました',1); loadMypage();
+    }else{
+      if(!guestAppCtx)throw new Error('申込状況をもう一度確認してから返信してください');
+      await api(`/api/lookup/messages/${id}/reply`,{method:'POST',body:JSON.stringify({number:guestAppCtx.number,phone:guestAppCtx.phone,body})});
+      msg('返信を送信しました',1); $('#lkBtn').click();
+    }
+  }catch(e){if(box)box.innerHTML=`<div class="err">${esc(e.message)}</div>`;}
+};
+/* ADMIN-MSG-TEMPLATE-START */
+/* 店舗発信メッセージの定型文。申込の文脈（受付番号・査定合計・お客様名）があれば差し込む。
+   挿入先の本文が空ならそのまま入れ、入力済みなら末尾に空行を挟んで追加する（上書きしない）。
+   件名は空のときだけ定型文の件名を入れる。挿入後は自由に編集してから送信する */
+function adminMessageTemplate(kind,ctx){
+  const c=ctx||{};
+  const name=c.customerName?String(c.customerName)+' 様\n\n':'';
+  if(kind==='idverify'){
+    return {subject:'本人確認書類のお願い',
+      body:name+'お取引にあたり、本人確認書類のご提出をお願いいたします。\nマイページの「本人確認」から、運転免許証などの書類画像をご提出ください。\nマイナンバーカードの場合は表面のみで、裏面は送らないでください。\nご不明な点があれば、このメッセージへご返信ください。'};
+  }
+  const number=c.applicationNumber?String(c.applicationNumber):'';
+  const total=(c.totalAmount!=null&&c.totalAmount!=='')?Number(c.totalAmount):null;
+  const payable=(c.payableAmount!=null&&c.payableAmount!=='')?Number(c.payableAmount):null;
+  const lines=[name+'査定結果をご案内いたします。'];
+  if(number)lines.push('申込受付番号：'+number);
+  if(total!=null&&Number.isFinite(total))lines.push('査定合計：'+yen(total)+(payable!=null&&Number.isFinite(payable)&&payable!==total?'（お支払い額：'+yen(payable)+'）':''));
+  lines.push('明細はマイページ（または申込状況の確認）でご確認ください。内容にご承諾いただける場合は、サインして承諾をお願いいたします。');
+  lines.push('ご不明な点があれば、このメッセージへご返信ください。');
+  return {subject:number?'査定結果のご案内（'+number+'）':'査定結果のご案内',body:lines.join('\n')};
+}
+function insertAdminMessageTemplate(subjectEl,bodyEl,kind,ctx){
+  if(!bodyEl)return null;
+  const tpl=adminMessageTemplate(kind,ctx);
+  if(subjectEl&&!String(subjectEl.value||'').trim())subjectEl.value=tpl.subject;
+  const cur=String(bodyEl.value||'');
+  bodyEl.value=cur.trim()?cur.replace(/\s+$/,'')+'\n\n'+tpl.body:tpl.body;
+  if(typeof bodyEl.focus==='function')bodyEl.focus();
+  return tpl;
+}
+/* ADMIN-MSG-TEMPLATE-END */
+function adminMsgTemplateButtonsHtml(onclickPrefix){
+  const call=kind=>onclickPrefix.endsWith(',')?`${onclickPrefix}'${kind}')`:`${onclickPrefix}('${kind}')`;
+  return `<div class="row" style="align-items:center;margin:6px 0"><span class="mut">定型文：</span><button type="button" class="btn" onclick="${call('assessment')}">査定結果のご案内</button><button type="button" class="btn" onclick="${call('idverify')}">本人確認書類のお願い</button><span class="mut">本文の末尾に追加されます。送信前に自由に編集できます。</span></div>`;
+}
 window.sendInqReply=async()=>{
   const body=$('#qReplyBody').value.trim();
   if(!body){$('#qReplyMsg').innerHTML='<div class="err">返信内容を入力してください</div>';return;}
@@ -1303,12 +1384,20 @@ async function initContact(){
   loadMyInqList();
 }
 /* 会員用：自分のお問い合わせ一覧（お問い合わせページとマイページの両方に同じものを出す） */
+function setMyUnreadBadges(n){
+  const label=n?`(${n})`:'';
+  const b1=$('#myInqBadge'); if(b1)b1.textContent=label;
+  const b2=$('#drawerMyBadge'); if(b2)b2.textContent=label;
+  const b3=$('#drawerInqBadge'); if(b3)b3.textContent=label;
+  const bn=$('#bnMyCount'); if(bn){bn.textContent=n||'';bn.classList.toggle('hidden',!n);}
+}
 async function loadMyInqList(){
   const targets=[$('#myInqList'),$('#myInq')].filter(el=>el);
-  if(!memberToken){targets.forEach(el=>el.innerHTML='');return;}
+  if(!memberToken){targets.forEach(el=>el.innerHTML='');setMyUnreadBadges(0);return;}
   try{
     const r=await api('/api/member/inquiries',{headers:mHead()});
-    const html=r.inquiries.length? r.inquiries.map(t=>`<div class="card" style="cursor:pointer" onclick="openMyInquiry('${t.id}')"><b>${esc(t.number)}</b>${t.subject?` ｜ ${esc(t.subject)}`:''} ｜ ${esc(t.status)}${t.hasNewReply?' <span class="badge stop">新着返信あり</span>':''}<br><span class="mut">${esc(t.lastMessage||'')} ｜ 更新：${fmtDate(t.updatedAt)}</span></div>`).join('') : '<p class="mut">お問い合わせはまだありません。</p>';
+    setMyUnreadBadges(r.unreadCount!=null?r.unreadCount:r.inquiries.filter(t=>t.hasNewReply).length);
+    const html=r.inquiries.length? r.inquiries.map(t=>`<div class="card" style="cursor:pointer" onclick="openMyInquiry('${t.id}')"><b>${esc(t.number)}</b> ${inqOriginBadge(t)}${inqAppBadge(t)}${t.subject?` ｜ ${esc(t.subject)}`:''} ｜ ${esc(t.status)}${t.hasNewReply?` <span class="badge stop">${t.origin==='admin'?'新着メッセージあり':'新着返信あり'}</span>`:''}<br><span class="mut">${esc(t.lastMessage||'')} ｜ 更新：${fmtDate(t.updatedAt)}</span></div>`).join('') : '<p class="mut">メッセージ・お問い合わせはまだありません。</p>';
     targets.forEach(el=>el.innerHTML=html);
   }catch{targets.forEach(el=>el.innerHTML='');}
 }
@@ -1348,7 +1437,7 @@ async function loadAdminInquiries(){
   try{
     const r=await api('/api/admin/inquiries',{headers:aHead()});
     $('#aInqBadge').textContent=r.unreadCount?`(${r.unreadCount})`:'';
-    $('#aInquiries').innerHTML=r.inquiries.length? r.inquiries.map(t=>`<div class="card" style="cursor:pointer" onclick="openAdminInquiry('${t.id}')"><b>${esc(t.number)}</b> ｜ ${esc(t.name)}${t.subject?` ｜ 件名：${esc(t.subject)}`:''} ｜ ${t.status==='未対応'?'<span class="badge stop">未対応</span>':esc(t.status)}${t.hasNewMessage?' <span class="badge stop">新着あり</span>':''}<br><span class="mut">${esc(t.lastMessage||'')} ｜ 更新：${fmtDate(t.updatedAt)} ｜ 電話：${esc(t.phone)}${t.memberId?' ｜ 会員':''}</span></div>`).join('') : '<p class="mut">お問い合わせはまだありません。</p>';
+    $('#aInquiries').innerHTML=r.inquiries.length? r.inquiries.map(t=>`<div class="card" style="cursor:pointer" onclick="openAdminInquiry('${t.id}')"><b>${esc(t.number)}</b> ${t.origin==='admin'?'<span class="badge">店舗発信</span>':''}${inqAppBadge(t)} ｜ ${esc(t.name)}${t.subject?` ｜ 件名：${esc(t.subject)}`:''} ｜ ${t.status==='未対応'?'<span class="badge stop">未対応</span>':esc(t.status)}${t.hasNewMessage?' <span class="badge stop">新着あり</span>':''}${t.customerUnread?' <span class="mut">（お客様未読）</span>':''}<br><span class="mut">${esc(t.lastMessage||'')} ｜ 更新：${fmtDate(t.updatedAt)} ｜ 電話：${esc(t.phone)}${t.memberId?' ｜ 会員':''}</span></div>`).join('') : '<p class="mut">お問い合わせ・メッセージはまだありません。</p>';
   }catch{ /* 管理ログイン切れ時は loadAdmin 側の処理に任せる */ }
 }
 window.openAdminInquiry=async id=>{
@@ -1382,7 +1471,7 @@ window.setAdminInqStatus=async id=>{
 $('#regBtn').onclick=async()=>{if(!$('#rAgree').checked){msg('利用規約とプライバシーポリシーへの同意が必要です');return;} try{const r=await api('/api/member/register',{method:'POST',body:JSON.stringify({name:$('#rName').value,email:$('#rEmail').value,phone:$('#rPhone').value,address:$('#rAddress').value,bank:$('#rBank').value,password:$('#rPass').value,agreed:true})});memberToken=r.token;localStorage.setItem('memberToken',memberToken);myMember=r.member;msg('会員登録しました',1);show('mypage');}catch(e){msg(e.message);}};
 $('#loginBtn').onclick=async()=>{try{const r=await api('/api/member/login',{method:'POST',body:JSON.stringify({email:$('#lEmail').value,password:$('#lPass').value})});
   memberToken=r.token;localStorage.setItem('memberToken',memberToken);myMember=r.member;msg('ログインしました',1);show('mypage');}catch(e){msg(e.message);}};
-$('#logoutBtn').onclick=()=>{memberToken='';myMember=null;localStorage.removeItem('memberToken');const mc=$('#myMemberCard');if(mc)mc.innerHTML='';show('list');};
+$('#logoutBtn').onclick=()=>{memberToken='';myMember=null;localStorage.removeItem('memberToken');setMyUnreadBadges(0);const mc=$('#myMemberCard');if(mc)mc.innerHTML='';show('list');};
 /* 退会（アカウント削除）：確認エリアでパスワードを再入力し、サーバー側で本人確認できたら退会する。
    進行中の申込がある場合はサーバーがエラーを返すので、その文言をそのまま表示する */
 $('#withdrawOpenBtn').onclick=()=>{$('#withdrawForm').classList.remove('hidden');$('#withdrawOpenBtn').classList.add('hidden');$('#withdrawMsg').innerHTML='';};
@@ -1817,11 +1906,48 @@ function adminAppCardHtml(a,interactive){
     <br>${a.items.map(i=>`${i.name}${kindLabel(i)} × ${i.qty}（掲載 ${yen(i.unitListPrice)}${itemTaxExcl(a,i)?'・税別':''}）`).join('、')}${returnBadgeHtml(a)}
     ${a.signature?`<div class="row" style="margin-top:6px"><span class="mut">承諾サイン：</span><img class="photo" src="${a.signature}"><span class="mut">承諾日時：${fmtDate(a.acceptedAt)}</span></div>`:''}
     ${a.status==='支払い完了'?`<div style="margin-top:6px"><span class="mut">振込完了日時：${fmtDate(a.paidAt)}${a.paidAmount!=null?` ｜ お支払い額：${yen(a.paidAmount)}`:''}${a.paymentAmountMemo!=null?` ｜ 振込金額メモ：${yen(a.paymentAmountMemo)}`:''}</span><br>${(a.paymentPhotos||[]).map(p=>`<img class="photo" src="${p}">`).join('')}</div>`:''}
+    ${adminAppMessageHtml(a)}
     ${interactive?`<div class="row"><select id="st-${a.id}" style="width:auto">${adminData.statuses.filter(s=>s!=='支払い完了'||s===a.status).map(s=>`<option ${s===a.status?'selected':''}>${s}</option>`).join('')}</select>
     <button class="btn" onclick="setStatus('${a.id}')">ステータス変更</button>
     <button class="btn" onclick="toggleAssess('${a.id}')">査定入力</button>${a.totalAmount!=null?`<button class="btn" onclick="printReceipt('${a.id}')">査定明細レシート印刷</button><button class="btn" onclick="sendAssessmentToPrinter('${a.id}')">プリンターへ送信</button>`:''}</div>
     <div id="as-${a.id}" class="hidden">${assessForm(a)}</div>`:adminAssessReadonlyHtml(a)+(a.totalAmount!=null?`<div class="row" style="margin-top:8px"><button class="btn" onclick="printReceipt('${a.id}')">査定明細レシート印刷</button><button class="btn" onclick="sendAssessmentToPrinter('${a.id}')">プリンターへ送信</button></div>`:'')}</div>`;
 }
+/* 申込詳細（申込一覧・履歴）内のメッセージ表示と店舗発信フォーム。
+   既存スレッドは要約＋未読バッジで出し、タップでお問い合わせ画面のスレッドを開く */
+function adminThreadSummaryHtml(t){
+  return `<div class="card" style="cursor:pointer;margin:6px 0" onclick="openAdminInquirySection('${t.id}')"><b>${esc(t.number)}</b> ${t.origin==='admin'?'<span class="badge">店舗発信</span>':''}${inqAppBadge(t)}${t.subject?` ｜ ${esc(t.subject)}`:''} ｜ ${esc(t.status)}${t.hasNewMessage?' <span class="badge stop">新着返信あり</span>':''}${t.customerUnread?' <span class="mut">（お客様未読）</span>':''}<br><span class="mut">${esc(t.lastMessage||'')} ｜ 更新：${fmtDate(t.updatedAt)}</span></div>`;
+}
+window.openAdminInquirySection=id=>{showAdminSec('aSecInquiries');openAdminInquiry(id);};
+function adminAppMessageHtml(a){
+  const threads=a.messageThreads||[];
+  return `<div style="margin-top:10px"><b>この申込のメッセージ</b>${threads.length?threads.map(adminThreadSummaryHtml).join(''):'<p class="mut">まだありません。</p>'}
+  <button type="button" class="btn" onclick="document.getElementById('appMsgForm-${a.id}').classList.toggle('hidden')">店舗からメッセージを送る</button>
+  <div id="appMsgForm-${a.id}" class="hidden" style="margin-top:8px">
+    <label>件名（100文字まで）</label><input id="appMsgSubject-${a.id}" maxlength="100" value="申込 ${escAttr(a.number)} について">
+    ${adminMsgTemplateButtonsHtml("insertAppMsgTemplate('"+a.id+"',")}
+    <label>本文 *（2000文字まで）</label><textarea id="appMsgBody-${a.id}" rows="4" maxlength="2000"></textarea>
+    <p class="mut">お客様がサイトを見た時に表示されます（メールは送信されません）。マイページと、申込状況の確認（受付番号＋電話番号）にも表示されます。</p>
+    <button type="button" class="btn primary" onclick="sendAdminAppMessage('${a.id}')">この申込のお客様へ送信</button>
+    <div id="appMsgResult-${a.id}"></div>
+  </div></div>`;
+}
+window.insertAppMsgTemplate=(aid,kind)=>{
+  const a=adminData&&(adminData.applications||[]).find(x=>x.id===aid);
+  insertAdminMessageTemplate($('#appMsgSubject-'+aid),$('#appMsgBody-'+aid),kind,{
+    customerName:a&&a.customer?a.customer.name:'',applicationNumber:a?a.number:'',
+    totalAmount:a?a.totalAmount:null,payableAmount:a?a.payableAmount:null});
+};
+window.sendAdminAppMessage=async aid=>{
+  const box=$('#appMsgResult-'+aid);
+  const body=($('#appMsgBody-'+aid)||{}).value?$('#appMsgBody-'+aid).value.trim():'';
+  if(!body){if(box)box.innerHTML='<div class="err">本文を入力してください</div>';return;}
+  try{
+    const r=await api(`/api/admin/applications/${aid}/messages`,{method:'POST',headers:aHead(),
+      body:JSON.stringify({subject:$('#appMsgSubject-'+aid).value,body})});
+    msg(`メッセージを送信しました（受付番号：${r.number}）。お客様がサイトを見た時に表示されます`,1);
+    await loadAdmin();
+  }catch(e){if(box)box.innerHTML=`<div class="err">${esc(e.message)}</div>`;}
+};
 /* 申込一覧：支払い完了以外の申込を表示（ステータス絞り込み対応）。支払い完了は「履歴」へ移る */
 function renderAdminApps(){
   if(!adminData)return;
@@ -2013,6 +2139,27 @@ async function refreshScanDetail(focusAppId){
   if(!scanMember||!scanMember.memberNumber)return;
   await lookupMemberByNumber(scanMember.memberNumber,focusAppId,{switchSection:adminSec==='aSecMembers'});
 }
+window.insertMemberMsgTemplate=kind=>{
+  const appId=($('#admMsgApp')||{}).value||'';
+  const app=scanMember&&(scanMember.applications||[]).find(a=>a.id===appId);
+  insertAdminMessageTemplate($('#admMsgSubject'),$('#admMsgBody'),kind,{
+    customerName:scanMember?scanMember.name:'',
+    applicationNumber:app?app.number:'',
+    totalAmount:app?app.totalAmount:null,payableAmount:app?app.payableAmount:null});
+};
+window.sendAdminMemberMessage=async()=>{
+  if(!scanMember||scanMember.withdrawn)return;
+  const box=$('#admMsgResult');
+  const body=($('#admMsgBody')||{}).value?$('#admMsgBody').value.trim():'';
+  if(!body){if(box)box.innerHTML='<div class="err">本文を入力してください</div>';return;}
+  try{
+    const r=await api(`/api/admin/members/${scanMember.id}/messages`,{method:'POST',headers:aHead(),
+      body:JSON.stringify({subject:$('#admMsgSubject').value,body,applicationId:$('#admMsgApp').value||null})});
+    msg(`メッセージを送信しました（受付番号：${r.number}）。お客様がサイトを見た時に表示されます`,1);
+    loadAdminInquiries();
+    await refreshScanDetail();
+  }catch(e){if(box)box.innerHTML=`<div class="err">${esc(e.message)}</div>`;}
+};
 function scanBankText(m){
   const bd=m.bankDetail||{};
   const parts=[bd.name,bd.branch,bd.type,bd.number,bd.holder].filter(Boolean);
@@ -2043,6 +2190,16 @@ function renderScanMemberDetail(m,focusAppId){
       <tr><th>ランク</th><td colspan="3">${rk.tier?`${rankIconHtml(rk.tier)}<b>${esc(rk.tier.name)}</b>（買取 +${rk.tier.bonusPercent}%）`:'-'} ｜ 支払い完了 ${rk.count||0} 件 ／ 累計 ${yen(rk.amount||0)}${rk.nextTier?` ｜ 次のランク「${rankIconHtml(rk.nextTier,'rankIconSm')}${esc(rk.nextTier.name)}」まであと ${Math.max(0,rk.nextTier.minCount-(rk.count||0))} 件・${yen(Math.max(0,rk.nextTier.minAmount-(rk.amount||0)))}`:''}</td></tr>
       <tr><th>登録日</th><td colspan="3">${m.createdAt?fmtDate(m.createdAt):'-'} ｜ 申込履歴 ${m.appCount} 件（直近${Math.min(20,m.appCount)}件を下に表示）</td></tr>
     </table>
+    <h4>店舗からメッセージを送る</h4>
+    <p class="mut">この会員宛てにサイト内メッセージを送ります。お客様がサイトを見た時に表示されます（メールは送信されません）。マイページの「メッセージ・お問い合わせ履歴」に表示され、申込に紐付けた場合はその申込詳細にも表示されます。お客様の返信は「お問い合わせ」画面に届きます。</p>
+    <label>紐付ける申込（任意）</label>
+    <select id="admMsgApp"><option value="">紐付けない</option>${(m.applications||[]).map(a=>`<option value="${a.id}">${esc(a.number)} ｜ ${esc(a.status)} ｜ ${fmtDate(a.createdAt)}</option>`).join('')}</select>
+    <label>件名（任意・100文字まで）</label><input id="admMsgSubject" maxlength="100" placeholder="空欄なら自動で件名が入ります">
+    ${adminMsgTemplateButtonsHtml('insertMemberMsgTemplate')}
+    <label>本文 *（2000文字まで）</label><textarea id="admMsgBody" rows="4" maxlength="2000"></textarea>
+    <div class="row"><button type="button" class="btn primary" onclick="sendAdminMemberMessage()">この会員へ送信</button></div>
+    <div id="admMsgResult"></div>
+    ${(m.messages&&m.messages.length)?'<h4>この会員とのメッセージ・お問い合わせ（直近）</h4>'+m.messages.map(adminThreadSummaryHtml).join(''):''}
     <h4>店頭査定を開始する</h4>
     <p class="mut">持ち込まれたカードを選んで追加し、「店頭査定を開始する」を押すと、この会員の申込として作成され、その場で1枚ごとの査定（状態A〜D・査定額・満額・写真・備考・一部返送）ができます。お客様のマイページ履歴にも通常の申込として表示されます。</p>
     ${activeCards.length?`<div class="row">
@@ -3352,6 +3509,7 @@ function showAdminSec(id){
 document.querySelectorAll('#adminNav button[data-t]').forEach(b=>b.onclick=()=>{showAdminSec(b.dataset.t);closeAdminDrawer();window.scrollTo(0,0);});
 
 updateCartCount();
+if(memberToken)loadMyInqList();
 loadPublic().then(()=>{ if(location.hash==='#shop-admin') show('admin'); else show('list'); });
 window.addEventListener('hashchange',()=>{ if(location.hash==='#shop-admin') show('admin'); });
 </script>
