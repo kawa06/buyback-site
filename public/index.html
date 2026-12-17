@@ -642,7 +642,7 @@ tr.memberHit td{background:var(--acc-soft)}
           <button type="button" class="btn" id="printFilterLabelsBtn">表示中のラベルを印刷</button>
           <button type="button" class="btn" id="cpLabelFilterBtn">表示中のラベルをプリンターへ送信</button>
         </div>
-        <p class="mut">各カードには商品バーコード番号（C始まり）が自動発行されています。ラベルにはカード名・店頭買取価格・バーコード・番号が印字されます。バーコードはベクター（SVG）で印字されるため、拡大してもにじみません。Brother QLで印刷する場合は、印刷ダイアログで用紙を62mm幅ラベルに合わせ、倍率は100%（実際のサイズ）にしてください。読み取るとこの管理画面でそのカードが開きます。お客様画面には表示されません。「プリンターへ送信」は、ランク・店舗情報の「Star CloudPRNT プリンター連携」でラベルプリンターを有効化してURLを設定すると、Star mC-Label3 へ直接送れます（1カード=1枚・最大200枚）。同じカードのラベルは在庫・申込数にかかわらず1枚だけ印刷され、件数はカード数で表示されます。ラベルを印刷（プリンターへ送信した場合は送信成功）すると印刷済みとして記録され、印刷時の店頭買取価格も残ります。あとで店頭買取価格を変えると「価格変更あり」に入ります。この記録が始まる前からあるカードは、印刷したかどうか分からないため「未印刷」として表示されます。</p>
+        <p class="mut">各カードには商品バーコード番号（C始まり）が自動発行されています。ラベルにはカード名・店頭買取価格・バーコード・番号が印字されます。バーコードはベクター（SVG）で印字されるため、拡大してもにじみません。Brother QLで印刷する場合は、印刷ダイアログで用紙を62mm幅ラベルに合わせ、倍率は100%（実際のサイズ）にしてください。読み取るとこの管理画面でそのカードが開きます。お客様画面には表示されません。「プリンターへ送信」は、ランク・店舗情報の「Star CloudPRNT プリンター連携」でラベルプリンターを有効化してURLを設定すると、Star mC-Label3 へ直接送れます（1カード=1枚・最大200枚）。同じカードのラベルは在庫・申込数にかかわらず1枚だけ印刷され、件数はカード数で表示されます。ブラウザ印刷では、印刷画面から戻った後に「ラベルを印刷しましたか？」と確認し、OKを押したときだけ印刷済みとして記録されます（印刷画面を開いただけ・キャンセルした場合は記録されません）。プリンターへ送信した場合は送信成功時点で記録されます。印刷時の店頭買取価格も残ります。受付終了・停止中のカードは未印刷・価格変更の件数と一括印刷の対象外です（「すべて」には表示されます）。あとで店頭買取価格を変えると「価格変更あり」に入ります。この記録が始まる前からあるカードは、印刷したかどうか分からないため「未印刷」として表示されます。</p>
       </div>
       <div id="aCards"></div>
       <div id="aCardEdit" class="hidden">
@@ -1542,24 +1542,32 @@ function labelStatusOf(c){
   if(Number(c.storePrice||0)!==c.labelPrintedPrice)return 'changed';
   return 'printed';
 }
+/* 受付終了（上限到達）・停止中のカードはラベルの件数・絞り込み・一括印刷の対象外
+   （「すべて」にだけバッジ付きで表示。手動チェック／単品印刷は可能。受付が戻れば前の印刷状態のまま件数に戻る） */
+function labelCountable(c){return !!c.active&&!c.soldOut;}
 function labelBadgeHtml(c){
   const st=labelStatusOf(c);
-  if(st==='unprinted')return '<span class="badge">ラベル未印刷</span>';
-  if(st==='changed')return `<span class="badge">ラベル価格変更 ${yen(c.labelPrintedPrice)}→${yen(c.storePrice)}</span>`;
-  return `<span class="mut">ラベル印刷済み ${esc(fmtDate(c.labelPrintedAt))}</span>`;
+  let b='';
+  if(!c.active)b+='<span class="badge stop">停止中（ラベル件数対象外）</span> ';
+  else if(c.soldOut)b+='<span class="badge stop">受付終了（ラベル件数対象外）</span> ';
+  if(st==='unprinted')return b+'<span class="badge">ラベル未印刷</span>';
+  if(st==='changed')return b+`<span class="badge">ラベル価格変更 ${yen(c.labelPrintedPrice)}→${yen(c.storePrice)}</span>`;
+  return b+`<span class="mut">ラベル印刷済み ${esc(fmtDate(c.labelPrintedAt))}</span>`;
 }
 function labelFilterList(){
   const list=adminData?adminData.cards||[]:[];
-  if(labelFilter==='unprinted')return list.filter(c=>labelStatusOf(c)==='unprinted');
-  if(labelFilter==='changed')return list.filter(c=>labelStatusOf(c)==='changed');
-  if(labelFilter==='todo')return list.filter(c=>labelStatusOf(c)!=='printed');
+  const countable=list.filter(labelCountable);
+  if(labelFilter==='unprinted')return countable.filter(c=>labelStatusOf(c)==='unprinted');
+  if(labelFilter==='changed')return countable.filter(c=>labelStatusOf(c)==='changed');
+  if(labelFilter==='todo')return countable.filter(c=>labelStatusOf(c)!=='printed');
   return list;
 }
 function renderLabelFilter(){
   const box=$('#aLabelFilter'); if(!box)return;
   const list=adminData?adminData.cards||[]:[];
-  const un=list.filter(c=>labelStatusOf(c)==='unprinted').length;
-  const ch=list.filter(c=>labelStatusOf(c)==='changed').length;
+  const countable=list.filter(labelCountable);
+  const un=countable.filter(c=>labelStatusOf(c)==='unprinted').length;
+  const ch=countable.filter(c=>labelStatusOf(c)==='changed').length;
   const tabs=[['all',`すべて（${list.length}）`],['unprinted',`未印刷（${un}）`],['changed',`価格変更あり（${ch}）`],['todo',`未印刷＋価格変更（${un+ch}）`]];
   box.innerHTML='<span>ラベル印刷の絞り込み：</span>'+tabs.map(([k,t])=>`<button type="button" class="btn${labelFilter===k?' primary':''}" data-label-filter="${k}">${t}</button>`).join('');
   box.querySelectorAll('[data-label-filter]').forEach(b=>b.onclick=()=>{labelFilter=b.dataset.labelFilter;renderAdminCards();});
@@ -2126,11 +2134,28 @@ function printLabels(cards,size){
   /* 用紙サイズ（@page）を選択に合わせる：A4面付け／Brother QL 62×29／62×100 */
   area.className=s==='ql62x29'?'labels-ql62x29':s==='ql62x100'?'labels-ql62x100':'labels';
   area.innerHTML=labelSheetHtml(list,s);
+  /* ここでは記録しない。印刷後に確認（askLabelPrinted）でOKのときだけ記録する */
+  pendingLabelPrint={cardIds:list.map(c=>c.id),startedAt:Date.now()};
   window.print();
-  api('/api/admin/labels/mark-printed',{method:'POST',headers:aHead(),body:JSON.stringify({cardIds:list.map(c=>c.id)})})
-    .then(r=>{if(adminData&&r.cards)for(const u of r.cards){const t=(adminData.cards||[]).find(x=>x.id===u.id);if(t){t.labelPrintedAt=u.labelPrintedAt;t.labelPrintedPrice=u.labelPrintedPrice;}}renderAdminCards();})
-    .catch(()=>{});
 }
+/* ブラウザ印刷の記録は「印刷画面を開いた／ボタンを押した」だけでは行わない。
+   印刷ダイアログから戻った後（afterprint）に「印刷しましたか？」と確認し、
+   OKのときだけ印刷済みとして記録する（キャンセルした場合は記録しない）。
+   afterprint が来ない環境では、画面へ戻った（focus）タイミングで同じ確認を出す */
+let pendingLabelPrint=null;
+function askLabelPrinted(){
+  if(!pendingLabelPrint)return;
+  const cardIds=pendingLabelPrint.cardIds; pendingLabelPrint=null;
+  if(!cardIds.length)return;
+  if(!confirm('ラベルを印刷しましたか？（'+cardIds.length+'件）\n印刷できた場合は「OK」、キャンセルした・印刷していない場合は「キャンセル」を押してください。OKのときだけ印刷済みとして記録します。')){
+    msg('印刷済みには記録しませんでした'); return;
+  }
+  api('/api/admin/labels/mark-printed',{method:'POST',headers:aHead(),body:JSON.stringify({cardIds})})
+    .then(r=>{if(adminData&&r.cards)for(const u of r.cards){const t=(adminData.cards||[]).find(x=>x.id===u.id);if(t){t.labelPrintedAt=u.labelPrintedAt;t.labelPrintedPrice=u.labelPrintedPrice;}}renderAdminCards();msg('印刷済みとして記録しました',1);})
+    .catch(e=>msg('印刷済みの記録に失敗しました：'+e.message));
+}
+window.addEventListener('afterprint',()=>askLabelPrinted());
+window.addEventListener('focus',()=>{if(pendingLabelPrint&&Date.now()-pendingLabelPrint.startedAt>800)askLabelPrinted();});
 window.printCardLabel=cid=>{
   const c=adminData&&(adminData.cards||[]).find(x=>x.id===cid);
   if(!c){msg('カードが見つかりません');return;}
@@ -2148,13 +2173,13 @@ window.printReceipt=aid=>{
 };
 (function bindLabelPrint(){
   const all=$('#printAllLabelsBtn');
-  if(all)all.onclick=()=>printLabels(adminData?adminData.cards||[]:[]);
+  if(all)all.onclick=()=>printLabels(adminData?(adminData.cards||[]).filter(labelCountable):[]);
   const sel=$('#printSelectedLabelsBtn');
   if(sel)sel.onclick=()=>{
     printLabels((adminData?adminData.cards||[]:[]).filter(c=>labelSelectedIds.has(c.id)));
   };
   const selF=$('#selectFilterLabelsBtn');
-  if(selF)selF.onclick=()=>{labelFilterList().forEach(c=>labelSelectedIds.add(c.id));renderAdminCards();};
+  if(selF)selF.onclick=()=>{labelFilterList().filter(labelCountable).forEach(c=>labelSelectedIds.add(c.id));renderAdminCards();};
   const clr=$('#clearLabelSelBtn');
   if(clr)clr.onclick=()=>{labelSelectedIds.clear();renderAdminCards();};
   const pf=$('#printFilterLabelsBtn');
