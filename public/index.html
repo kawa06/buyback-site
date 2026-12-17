@@ -635,7 +635,14 @@ tr.memberHit td{background:var(--acc-soft)}
           <button type="button" class="btn" id="cpLabelSelectedBtn">選択したカードのラベルをプリンターへ送信</button>
           <button type="button" class="btn" id="cpLabelAllBtn">全カードのラベルをプリンターへ送信</button>
         </div>
-        <p class="mut">各カードには商品バーコード番号（C始まり）が自動発行されています。ラベルにはカード名・店頭買取価格・バーコード・番号が印字されます。バーコードはベクター（SVG）で印字されるため、拡大してもにじみません。Brother QLで印刷する場合は、印刷ダイアログで用紙を62mm幅ラベルに合わせ、倍率は100%（実際のサイズ）にしてください。読み取るとこの管理画面でそのカードが開きます。お客様画面には表示されません。「プリンターへ送信」は、ランク・店舗情報の「Star CloudPRNT プリンター連携」でラベルプリンターを有効化してURLを設定すると、Star mC-Label3 へ直接送れます（1カード=1枚・最大200枚）。</p>
+        <div class="row" id="aLabelFilter" style="margin-top:8px"></div>
+        <div class="row" style="margin-top:8px">
+          <button type="button" class="btn" id="selectFilterLabelsBtn">表示中をすべて選択</button>
+          <button type="button" class="btn" id="clearLabelSelBtn">選択を解除</button>
+          <button type="button" class="btn" id="printFilterLabelsBtn">表示中のラベルを印刷</button>
+          <button type="button" class="btn" id="cpLabelFilterBtn">表示中のラベルをプリンターへ送信</button>
+        </div>
+        <p class="mut">各カードには商品バーコード番号（C始まり）が自動発行されています。ラベルにはカード名・店頭買取価格・バーコード・番号が印字されます。バーコードはベクター（SVG）で印字されるため、拡大してもにじみません。Brother QLで印刷する場合は、印刷ダイアログで用紙を62mm幅ラベルに合わせ、倍率は100%（実際のサイズ）にしてください。読み取るとこの管理画面でそのカードが開きます。お客様画面には表示されません。「プリンターへ送信」は、ランク・店舗情報の「Star CloudPRNT プリンター連携」でラベルプリンターを有効化してURLを設定すると、Star mC-Label3 へ直接送れます（1カード=1枚・最大200枚）。同じカードのラベルは在庫・申込数にかかわらず1枚だけ印刷され、件数はカード数で表示されます。ラベルを印刷（プリンターへ送信した場合は送信成功）すると印刷済みとして記録され、印刷時の店頭買取価格も残ります。あとで店頭買取価格を変えると「価格変更あり」に入ります。この記録が始まる前からあるカードは、印刷したかどうか分からないため「未印刷」として表示されます。</p>
       </div>
       <div id="aCards"></div>
       <div id="aCardEdit" class="hidden">
@@ -1527,13 +1534,50 @@ async function initAdmin(){
   if($('#apSetup'))$('#apSetup').onclick=()=>go('/api/admin/setup');
 }
 let adminData=null, appFilter='';
+/* ラベル印刷状態：未印刷／価格変更あり（印刷時の店頭買取価格と現在が違う）／印刷済み */
+let labelFilter='all';
+const labelSelectedIds=new Set();
+function labelStatusOf(c){
+  if(!c.labelPrintedAt)return 'unprinted';
+  if(Number(c.storePrice||0)!==c.labelPrintedPrice)return 'changed';
+  return 'printed';
+}
+function labelBadgeHtml(c){
+  const st=labelStatusOf(c);
+  if(st==='unprinted')return '<span class="badge">ラベル未印刷</span>';
+  if(st==='changed')return `<span class="badge">ラベル価格変更 ${yen(c.labelPrintedPrice)}→${yen(c.storePrice)}</span>`;
+  return `<span class="mut">ラベル印刷済み ${esc(fmtDate(c.labelPrintedAt))}</span>`;
+}
+function labelFilterList(){
+  const list=adminData?adminData.cards||[]:[];
+  if(labelFilter==='unprinted')return list.filter(c=>labelStatusOf(c)==='unprinted');
+  if(labelFilter==='changed')return list.filter(c=>labelStatusOf(c)==='changed');
+  if(labelFilter==='todo')return list.filter(c=>labelStatusOf(c)!=='printed');
+  return list;
+}
+function renderLabelFilter(){
+  const box=$('#aLabelFilter'); if(!box)return;
+  const list=adminData?adminData.cards||[]:[];
+  const un=list.filter(c=>labelStatusOf(c)==='unprinted').length;
+  const ch=list.filter(c=>labelStatusOf(c)==='changed').length;
+  const tabs=[['all',`すべて（${list.length}）`],['unprinted',`未印刷（${un}）`],['changed',`価格変更あり（${ch}）`],['todo',`未印刷＋価格変更（${un+ch}）`]];
+  box.innerHTML='<span>ラベル印刷の絞り込み：</span>'+tabs.map(([k,t])=>`<button type="button" class="btn${labelFilter===k?' primary':''}" data-label-filter="${k}">${t}</button>`).join('');
+  box.querySelectorAll('[data-label-filter]').forEach(b=>b.onclick=()=>{labelFilter=b.dataset.labelFilter;renderAdminCards();});
+}
+function renderAdminCards(){
+  renderLabelFilter();
+  const shown=labelFilterList();
+  $('#aCards').innerHTML=shown.length?('<table><tr><th>ラベル</th><th>カード</th><th>商品バーコード</th><th>画像</th><th>店頭（素体）</th><th>郵送（素体）</th><th>種類別価格（店頭／郵送）</th><th>消費税</th><th>アップ率</th><th>バッジ</th><th>上限</th><th>申込済</th><th>状態</th><th>操作</th></tr>'+
+    shown.map(c=>`<tr><td><input type="checkbox" class="labelSel" value="${c.id}" style="width:auto" aria-label="ラベル印刷に選択" ${labelSelectedIds.has(c.id)?'checked':''}></td><td>${esc(c.name)}<br><span class="mut">${esc(c.category||'')}</span><br>${labelBadgeHtml(c)}</td><td class="memberNumberCell">${esc(c.barcodeNumber||'-')}</td><td>${c.image?`<img class="thumb-s" src="${c.image}" alt="">`:'<span class="mut">なし</span>'}<br><input type="file" accept="image/jpeg,image/png" id="ci-${c.id}" style="width:180px"><div class="row"><button class="btn" onclick="setCardImage('${c.id}')">${c.image?'差し替え':'設定'}</button>${c.image?`<button class="btn" onclick="delCardImage('${c.id}')">画像を削除</button>`:''}</div></td><td>${yen(c.storePrice)}</td><td>${yen(c.mailPrice)}</td><td>${KIND_DEFS.filter(k=>k.key!=='raw'&&kindConfigured(c,k.key)).map(k=>`${k.label} ${c[k.storeField]!=null?yen(c[k.storeField]):'-'}／${c[k.mailField]!=null?yen(c[k.mailField]):'-'}`).join('<br>')||'<span class="mut">設定なし</span>'}</td><td>${c.taxMode==='excl'?'税別':c.taxMode==='incl'?'税込み':`全体設定に従う（現在：${adminData.settings&&adminData.settings.taxMode==='excl'?'税別':'税込み'}）`}</td><td>+${c.bonusPercent}%</td><td>${c.badge||''}</td><td>${c.limitQuantity||'無制限'}</td><td>${c.appliedCount}枚${c.soldOut?'（受付終了）':''}</td><td>${c.active?'公開中':'停止'}</td><td><button class="btn" onclick="editCard('${c.id}')">編集</button> <button class="btn" onclick="printCardLabel('${c.id}')">ラベル印刷</button> <button class="btn" onclick="cpPrintCardLabel('${c.id}')">ラベルをプリンターへ送信</button> <button class="btn danger" onclick="delCard('${c.id}')">カードを削除</button></td></tr>`).join('')+'</table>')
+    :'<p class="mut">この絞り込みに当てはまるカードはありません。</p>';
+  document.querySelectorAll('.labelSel').forEach(cb=>cb.onchange=()=>{if(cb.checked)labelSelectedIds.add(cb.value);else labelSelectedIds.delete(cb.value);});
+}
 async function loadAdmin(){
   adminData=await api('/api/admin/overview',{headers:aHead()});
   $('#adminAuth').innerHTML=''; $('#adminBody').classList.remove('hidden');
   $('#adminMenuBtn').classList.remove('hidden'); /* ログイン後にだけ管理メニューの3本線ボタンを出す */
   showAdminSec(adminSec); /* タブ切り替え：選択中のセクションだけを表示（再描画でも維持） */
-  $('#aCards').innerHTML='<table><tr><th>ラベル</th><th>カード</th><th>商品バーコード</th><th>画像</th><th>店頭（素体）</th><th>郵送（素体）</th><th>種類別価格（店頭／郵送）</th><th>消費税</th><th>アップ率</th><th>バッジ</th><th>上限</th><th>申込済</th><th>状態</th><th>操作</th></tr>'+
-    adminData.cards.map(c=>`<tr><td><input type="checkbox" class="labelSel" value="${c.id}" style="width:auto" aria-label="ラベル印刷に選択"></td><td>${esc(c.name)}<br><span class="mut">${esc(c.category||'')}</span></td><td class="memberNumberCell">${esc(c.barcodeNumber||'-')}</td><td>${c.image?`<img class="thumb-s" src="${c.image}" alt="">`:'<span class="mut">なし</span>'}<br><input type="file" accept="image/jpeg,image/png" id="ci-${c.id}" style="width:180px"><div class="row"><button class="btn" onclick="setCardImage('${c.id}')">${c.image?'差し替え':'設定'}</button>${c.image?`<button class="btn" onclick="delCardImage('${c.id}')">画像を削除</button>`:''}</div></td><td>${yen(c.storePrice)}</td><td>${yen(c.mailPrice)}</td><td>${KIND_DEFS.filter(k=>k.key!=='raw'&&kindConfigured(c,k.key)).map(k=>`${k.label} ${c[k.storeField]!=null?yen(c[k.storeField]):'-'}／${c[k.mailField]!=null?yen(c[k.mailField]):'-'}`).join('<br>')||'<span class="mut">設定なし</span>'}</td><td>${c.taxMode==='excl'?'税別':c.taxMode==='incl'?'税込み':`全体設定に従う（現在：${adminData.settings&&adminData.settings.taxMode==='excl'?'税別':'税込み'}）`}</td><td>+${c.bonusPercent}%</td><td>${c.badge||''}</td><td>${c.limitQuantity||'無制限'}</td><td>${c.appliedCount}枚${c.soldOut?'（受付終了）':''}</td><td>${c.active?'公開中':'停止'}</td><td><button class="btn" onclick="editCard('${c.id}')">編集</button> <button class="btn" onclick="printCardLabel('${c.id}')">ラベル印刷</button> <button class="btn" onclick="cpPrintCardLabel('${c.id}')">ラベルをプリンターへ送信</button> <button class="btn danger" onclick="delCard('${c.id}')">カードを削除</button></td></tr>`).join('')+'</table>';
+  renderAdminCards();
   const fsel=$('#aAppFilter');
   if(appFilter==='支払い完了')appFilter=''; /* 支払い完了は申込一覧に出ない（履歴へ移動）ため絞り込み対象から外す */
   fsel.innerHTML='<option value="">すべて</option>'+adminData.statuses.filter(s=>s!=='支払い完了').map(s=>`<option value="${s}" ${s===appFilter?'selected':''}>${s}</option>`).join('');
@@ -2072,7 +2116,10 @@ function receiptHtml(app,member,shopName,nowText){
 }
 /* PRINT-END */
 function printLabels(cards,size){
-  const list=(cards||[]).filter(c=>c&&c.barcodeNumber);
+  /* 同じカードは1枚だけ（在庫・申込数分は印刷しない）。一度に最大200枚 */
+  const seen=new Set();
+  const list=(cards||[]).filter(c=>c&&c.barcodeNumber&&!seen.has(c.id)&&seen.add(c.id)).slice(0,200);
+  if((cards||[]).length>200)msg('一度に印刷できるラベルは200枚までのため、最初の200枚だけ印刷します');
   if(!list.length){msg('印刷するカードが選択されていません');return;}
   const s=size||($('#labelSize')||{}).value||'medium';
   const area=$('#printArea');
@@ -2080,6 +2127,9 @@ function printLabels(cards,size){
   area.className=s==='ql62x29'?'labels-ql62x29':s==='ql62x100'?'labels-ql62x100':'labels';
   area.innerHTML=labelSheetHtml(list,s);
   window.print();
+  api('/api/admin/labels/mark-printed',{method:'POST',headers:aHead(),body:JSON.stringify({cardIds:list.map(c=>c.id)})})
+    .then(r=>{if(adminData&&r.cards)for(const u of r.cards){const t=(adminData.cards||[]).find(x=>x.id===u.id);if(t){t.labelPrintedAt=u.labelPrintedAt;t.labelPrintedPrice=u.labelPrintedPrice;}}renderAdminCards();})
+    .catch(()=>{});
 }
 window.printCardLabel=cid=>{
   const c=adminData&&(adminData.cards||[]).find(x=>x.id===cid);
@@ -2101,8 +2151,19 @@ window.printReceipt=aid=>{
   if(all)all.onclick=()=>printLabels(adminData?adminData.cards||[]:[]);
   const sel=$('#printSelectedLabelsBtn');
   if(sel)sel.onclick=()=>{
-    const ids=[...document.querySelectorAll('.labelSel:checked')].map(el=>el.value);
-    printLabels((adminData?adminData.cards||[]:[]).filter(c=>ids.includes(c.id)));
+    printLabels((adminData?adminData.cards||[]:[]).filter(c=>labelSelectedIds.has(c.id)));
+  };
+  const selF=$('#selectFilterLabelsBtn');
+  if(selF)selF.onclick=()=>{labelFilterList().forEach(c=>labelSelectedIds.add(c.id));renderAdminCards();};
+  const clr=$('#clearLabelSelBtn');
+  if(clr)clr.onclick=()=>{labelSelectedIds.clear();renderAdminCards();};
+  const pf=$('#printFilterLabelsBtn');
+  if(pf)pf.onclick=()=>printLabels(labelFilterList());
+  const cpf=$('#cpLabelFilterBtn');
+  if(cpf)cpf.onclick=()=>{
+    const ids=labelFilterList().slice(0,200).map(c=>c.id);
+    if(!ids.length){msg('表示中のカードがありません');return;}
+    sendLabelsToPrinter(ids);
   };
   const one=$('#eLabelPrint');
   if(one)one.onclick=()=>{if(editingCardId)printCardLabel(editingCardId);};
@@ -2110,7 +2171,7 @@ window.printReceipt=aid=>{
   if(cpAll)cpAll.onclick=()=>sendLabelsToPrinter(null);
   const cpSel=$('#cpLabelSelectedBtn');
   if(cpSel)cpSel.onclick=()=>{
-    const ids=[...document.querySelectorAll('.labelSel:checked')].map(el=>el.value);
+    const ids=[...labelSelectedIds];
     if(!ids.length){msg('プリンターへ送るカードが選択されていません');return;}
     sendLabelsToPrinter(ids);
   };
@@ -2329,8 +2390,8 @@ window.sendLabelsToPrinter=async ids=>{
   try{
     const body=ids?{cardIds:ids}:{all:true};
     const r=await api('/api/admin/cloudprnt/print-labels',{method:'POST',headers:aHead(),body:JSON.stringify(body)});
-    msg(`ラベル${r.queued}枚をプリンターへ送信しました${r.capped?'（最大200枚までのため、残りは分けて送ってください）':''}（プリンターが次に問い合わせたときに印刷されます）`,1);
-    loadCloudPrnt();
+    msg(`ラベル${r.queued}枚をプリンターへ送信しました${r.capped?'（最大200枚までのため、残りは分けて送ってください）':''}（プリンターが次に問い合わせたときに印刷されます。送信成功時点で印刷済みとして記録されます）`,1);
+    loadCloudPrnt(); loadAdmin();
   }catch(e){msg(e.message);}
 };
 window.cpPrintCardLabel=cid=>sendLabelsToPrinter([cid]);
