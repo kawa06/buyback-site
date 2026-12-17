@@ -726,8 +726,9 @@ tr.memberHit td{background:var(--acc-soft)}
       </div>
       <div id="aSecSettings">
       <h3>会員ランク条件</h3>
-      <p class="mut">ランク名・条件・買取アップ率・アイコンをランクごとに変更できます。アイコンは画像を選んで「アイコンを設定」を押すと正方形の切り取り調整が開き、マイページ・会員証・管理画面のランク名の横に表示されます（未設定ならランク名のみ）。</p>
-      <div id="aRanks"></div><button class="btn" id="aSaveRanks">ランク条件を保存</button>
+      <p class="mut">ランクは2〜10段階まで増減できます。ランク名・条件（支払い完了件数と累計金額）・買取アップ率・特典・アイコンをランクごとに変更できます。一番下の基本ランクは条件0件／¥0・アップ率0%固定で削除できません。上のランクほど条件（件数・累計金額とも）を下のランク以上にしてください。買取アップ率は査定を保存した時点の会員のランクで、返送分を除く査定合計へ自動加算されます（査定額の入力はアップ前の金額で入力してください）。アイコンは画像を選んで「アイコンを設定」を押すと正方形の切り取り調整が開き、マイページ・会員証・管理画面のランク名の横に表示されます（未設定ならランク名のみ）。新しく追加したランクのアイコンは、ランク条件を保存した後に設定できます。</p>
+      <div id="aRanks"></div>
+      <div class="row"><button type="button" class="btn" id="aAddRank">ランクを追加</button><button class="btn primary" id="aSaveRanks">ランク条件を保存</button></div>
       <h3>店舗情報</h3>
       <label>店名</label><input id="sName">
       <label>店舗アイコン（店名の横に表示。未設定なら店名のみ表示）</label>
@@ -840,20 +841,35 @@ const taxFor=(base,mode)=>mode==='excl'?Math.floor(Math.max(0,Number(base)||0)/1
 /* 申込明細1件分の税別判定：明細スナップショットが正。無い旧申込は申込全体の taxMode で判定する */
 const itemTaxExcl=(a,i)=>i&&(i.taxMode==='excl'||i.taxMode==='incl')?i.taxMode==='excl':!!(a&&a.taxMode==='excl');
 const appHasTax=a=>!!a&&(a.taxMode==='excl'||a.taxMode==='mixed');
-/* 課税対象額（税別カード分・返送分を除く査定合計）。サーバーの taxableBase スナップショットを優先し、無ければ明細から求める */
-function taxableBaseOf(a){
-  if(typeof a.taxableBase==='number')return a.taxableBase;
-  return (a.assessmentItems||[]).reduce((sum,x)=>sum+(!x.returnStatus&&itemTaxExcl(a,(a.items||[])[x.itemIndex])?(x.price||0):0),0);
+/* 会員ランクの買取アップ率：査定保存時点のスナップショット（rankBonusPercent）。
+   返送分を除く査定合計へ税区分ごとに切り捨てて加算され、税別分は課税対象にも含まれる（サーバーと同じ計算） */
+const rankPctOf=a=>{const p=Number(a&&a.rankBonusPercent);return Number.isFinite(p)?Math.min(100,Math.max(0,p)):0;};
+function rankUpliftOf(a){
+  const pct=rankPctOf(a); let incl=0,excl=0;
+  if(a.assessmentItems&&a.assessmentItems.length){
+    for(const x of a.assessmentItems){ if(x.returnStatus)continue; if(itemTaxExcl(a,(a.items||[])[x.itemIndex]))excl+=x.price||0; else incl+=x.price||0; }
+  }else if(a.taxMode==='excl'){excl=a.totalAmount||0;}else{incl=a.totalAmount||0;}
+  const upIncl=Math.floor(Math.max(0,incl)*pct/100), upExcl=Math.floor(Math.max(0,excl)*pct/100);
+  return {base:incl+excl,uplift:upIncl+upExcl,taxable:excl+upExcl,pct};
 }
-/* 査定合計・消費税・お支払い額の表示（お客様向け申込詳細と管理の履歴で共通）。
+const rankUpliftText=a=>{const u=rankUpliftOf(a);return u.uplift>0?`ランクアップ（${esc(a.rankTierName||'')} +${u.pct}%）：${yen(u.uplift)}`:'';};
+/* 課税対象額（税別カード分＋その分のランクアップ・返送分を除く）。サーバーの taxableBase スナップショットを優先し、無ければ明細から求める */
+function taxableBaseOf(a){
+  if(typeof a.taxableBase==='number'&&a.taxableBase>0)return a.taxableBase;
+  return rankUpliftOf(a).taxable;
+}
+/* 査定合計・ランクアップ・消費税・お支払い額の表示（お客様向け申込詳細と管理の履歴で共通）。
    全て税別（excl）は従来どおり、混在（mixed）は税別カード分（課税対象）の内訳を出す */
 function appTotalsHtml(a){
   if(a.totalAmount==null)return '';
   const hasRet=(a.assessmentItems||[]).some(x=>x.returnStatus);
-  if(!appHasTax(a))return `<p><b>査定合計：${yen(a.totalAmount)}</b>${hasRet&&a.payableAmount!=null?` ｜ <b>お支払い額（返送分を除く）：${yen(a.payableAmount)}</b>`:''}</p>`;
-  const base=(a.payableAmount||0)-(a.taxAmount||0);
-  if(a.taxMode==='excl')return `<p><b>査定合計：${yen(a.totalAmount)}（税別）</b>${hasRet?` ｜ 返送分を除く小計：${yen(base)}（税別）`:''}<br>消費税（10%）：${yen(a.taxAmount||0)} ｜ <b>お支払い額（税込）：${yen(a.payableAmount)}</b></p>`;
-  return `<p><b>査定合計：${yen(a.totalAmount)}</b>${hasRet?` ｜ 返送分を除く小計：${yen(base)}`:''}<br>うち税別カード分（課税対象）：${yen(taxableBaseOf(a))}（税別）<br>消費税（10%）：${yen(a.taxAmount||0)} ｜ <b>お支払い額（税込）：${yen(a.payableAmount)}</b></p>`;
+  const u=rankUpliftOf(a), upTxt=rankUpliftText(a);
+  if(!appHasTax(a)){
+    if(!hasRet&&!u.uplift)return `<p><b>査定合計：${yen(a.totalAmount)}</b></p>`;
+    return `<p><b>査定合計：${yen(a.totalAmount)}</b>${hasRet?` ｜ 返送分を除く小計：${yen(u.base)}`:''}${upTxt?` ｜ ${upTxt}`:''}${a.payableAmount!=null?` ｜ <b>お支払い額：${yen(a.payableAmount)}</b>`:''}</p>`;
+  }
+  if(a.taxMode==='excl')return `<p><b>査定合計：${yen(a.totalAmount)}（税別）</b>${hasRet?` ｜ 返送分を除く小計：${yen(u.base)}（税別）`:''}${upTxt?`<br>${upTxt}（税別）`:''}<br>消費税（10%）：${yen(a.taxAmount||0)} ｜ <b>お支払い額（税込）：${yen(a.payableAmount)}</b></p>`;
+  return `<p><b>査定合計：${yen(a.totalAmount)}</b>${hasRet?` ｜ 返送分を除く小計：${yen(u.base)}`:''}${upTxt?` ｜ ${upTxt}`:''}<br>うち税別カード分（課税対象）：${yen(taxableBaseOf(a))}（税別）<br>消費税（10%）：${yen(a.taxAmount||0)} ｜ <b>お支払い額（税込）：${yen(a.payableAmount)}</b></p>`;
 }
 function msg(t,ok){$('#msg').innerHTML=t?`<div class="${ok?'ok':'err'}">${t}</div>`:'';}
 async function api(path,opts={}){const r=await fetch(path,{headers:{'Content-Type':'application/json',...(opts.headers||{})},...opts});const j=await r.json().catch(()=>({}));if(!r.ok){const e=new Error(j.error||('HTTP '+r.status));e.status=r.status;throw e;}return j;}
@@ -1518,7 +1534,7 @@ function adminAssessReadonlyHtml(a){
    履歴（支払い完了）では読み取り専用で査定結果を表示する */
 function adminAppCardHtml(a,interactive){
   return `
-    <div class="card"><b>${a.number}</b> ｜ ${a.method==='store'?'店頭':'郵送'}${a.channel==='admin-store'?'（店頭受付）':''} ｜ ${a.customer.name}（${a.customer.phone}）${a.memberNumber?` ｜ 会員番号：${esc(a.memberNumber)}`:''}${a.memberRank?` ｜ 会員ランク：${rankIconHtml(a.memberRankIcon||'')}${esc(a.memberRank)}`:''}${a.memberIdVerifyStatus?` ｜ 本人確認：${a.memberIdVerifyStatus==='verified'?'済み':a.memberIdVerifyStatus==='pending'?'確認中':'未確認'}`:''} ｜ 状態：${a.status}
+    <div class="card"><b>${a.number}</b> ｜ ${a.method==='store'?'店頭':'郵送'}${a.channel==='admin-store'?'（店頭受付）':''} ｜ ${a.customer.name}（${a.customer.phone}）${a.memberNumber?` ｜ 会員番号：${esc(a.memberNumber)}`:''}${a.memberRank?` ｜ 会員ランク：${rankIconHtml(a.memberRankIcon||'')}${esc(a.memberRank)}（買取 +${a.memberRankBonusPercent||0}%）`:''}${a.memberIdVerifyStatus?` ｜ 本人確認：${a.memberIdVerifyStatus==='verified'?'済み':a.memberIdVerifyStatus==='pending'?'確認中':'未確認'}`:''} ｜ 状態：${a.status}
     <br><span class="mut">メール：${a.customer.email||'-'} ｜ 住所：${a.customer.address||'-'} ｜ 振込先：${a.customer.bank||'-'} ｜ 備考：${a.customer.note||'-'} ｜ 申込日時：${fmtDate(a.createdAt)}</span>
     <br>${a.items.map(i=>`${i.name}${kindLabel(i)} × ${i.qty}（掲載 ${yen(i.unitListPrice)}${itemTaxExcl(a,i)?'・税別':''}）`).join('、')}${returnBadgeHtml(a)}
     ${a.signature?`<div class="row" style="margin-top:6px"><span class="mut">承諾サイン：</span><img class="photo" src="${a.signature}"><span class="mut">承諾日時：${fmtDate(a.acceptedAt)}</span></div>`:''}
@@ -1560,12 +1576,12 @@ function renderAdminPayments(){
   if(!adminData)return;
   const list=adminData.applications.filter(a=>['成立・振込待ち','振込手続き中','承諾済み'].includes(a.status));
   $('#aPayments').innerHTML=list.length? list.map(a=>{
-    const pay=a.payableAmount??a.totalAmount??0, retN=returnItemsOf(a).length, payBase=pay-(a.taxAmount||0);
+    const pay=a.payableAmount??a.totalAmount??0, retN=returnItemsOf(a).length, up=rankUpliftOf(a), payBase=up.base+up.uplift;
     return `
     <div class="card"><b>${a.number}</b> ｜ ${a.method==='store'?'店頭':'郵送'} ｜ ${a.customer.name}（${a.customer.phone}） ｜ 状態：${a.status}
     <br><span class="mut">振込先：${a.customer.bank||'-'} ｜ メール：${a.customer.email||'-'} ｜ 住所：${a.customer.address||'-'}</span>
     <br>${a.items.map(i=>`${i.name}${kindLabel(i)} × ${i.qty}`).join('、')}
-    <br>振込金額（お支払い額${appHasTax(a)?'・税込':''}）：<b>${yen(pay)}</b>${a.taxMode==='excl'?`<br><span class="mut">小計 ${yen(payBase)}（税別）＋消費税（10%）${yen(a.taxAmount||0)}</span>`:a.taxMode==='mixed'?`<br><span class="mut">小計 ${yen(payBase)}（返送分を除く査定合計）＋消費税（10%）${yen(a.taxAmount||0)}（課税対象＝税別カード分 ${yen(taxableBaseOf(a))}）</span>`:''}${retN?`<br><span class="mut">査定合計 ${yen(a.totalAmount)}${a.taxMode==='excl'?'（税別）':''} − 返送分 ${yen((a.totalAmount||0)-payBase)}（返送対象 ${retN} 枚：${returnGroupText(a)}）</span>`:''}
+    <br>振込金額（お支払い額${appHasTax(a)?'・税込':''}）：<b>${yen(pay)}</b>${up.uplift?`<br><span class="mut">${rankUpliftText(a)}</span>`:''}${a.taxMode==='excl'?`<br><span class="mut">小計 ${yen(payBase)}（税別）＋消費税（10%）${yen(a.taxAmount||0)}</span>`:a.taxMode==='mixed'?`<br><span class="mut">小計 ${yen(payBase)}（返送分を除く査定合計${up.uplift?'＋ランクアップ':''}）＋消費税（10%）${yen(a.taxAmount||0)}（課税対象＝税別カード分 ${yen(taxableBaseOf(a))}）</span>`:''}${retN?`<br><span class="mut">査定合計 ${yen(a.totalAmount)}${a.taxMode==='excl'?'（税別）':''} − 返送分 ${yen((a.totalAmount||0)-up.base)}（返送対象 ${retN} 枚：${returnGroupText(a)}）</span>`:''}
     ${a.signature?`<div class="row" style="margin-top:6px"><span class="mut">承諾サイン：</span><img class="photo" src="${a.signature}"><span class="mut">承諾日時：${fmtDate(a.acceptedAt)}</span></div>`:''}
     <div class="row" style="margin-top:8px"><input type="file" accept="image/jpeg,image/png" multiple id="pay-${a.id}" style="width:auto"><span class="mut">振込明細などの写真（必須・最大6枚）</span></div>
     <div class="row"><input type="number" placeholder="振込金額メモ（任意）" id="payamt-${a.id}" style="width:200px" value="${pay}">
@@ -1781,7 +1797,7 @@ function scanAppHtml(a){
   const canAssess=a.status!=='支払い完了'&&a.status!=='キャンセル';
   return `<div class="card"><b>${esc(a.number)}</b> ｜ ${a.method==='store'?'店頭':'郵送'}${a.channel==='admin-store'?'（店頭受付）':''} ｜ 状態：${esc(a.status)} ｜ ${fmtDate(a.createdAt)}
     <br>${(a.items||[]).map(i=>`${esc(i.name)}${kindLabel(i)} × ${i.qty}`).join('、')}${a.returnCount?` <span class="badge stop">返送対象 ${a.returnCount} 枚</span>`:''}
-    ${a.totalAmount!=null?`<br>査定合計：<b>${yen(a.totalAmount)}</b>${a.taxMode!=='incl'?` ｜ 消費税：${yen(a.taxAmount||0)}`:''} ｜ お支払い額：<b>${yen(a.payableAmount)}</b>`:''}
+    ${a.totalAmount!=null?`<br>査定合計：<b>${yen(a.totalAmount)}</b>${a.rankBonusPercent?` ｜ ランクアップ（${esc(a.rankTierName||'')} +${a.rankBonusPercent}%）適用`:''}${a.taxMode!=='incl'?` ｜ 消費税：${yen(a.taxAmount||0)}`:''} ｜ お支払い額：<b>${yen(a.payableAmount)}</b>`:''}
     ${a.hasSignature?`<br><span class="mut">承諾サイン済み（${fmtDate(a.acceptedAt)}）</span>`:''}
     ${a.status==='支払い完了'?`<br><span class="mut">振込完了：${fmtDate(a.paidAt)}${a.paidAmount!=null?` ｜ ${yen(a.paidAmount)}`:''}</span>`:''}
     <div class="row" style="margin-top:8px">
@@ -2007,14 +2023,15 @@ function receiptHtml(app,member,shopName,nowText){
     : (app.items||[]).map(i=>`<tr><td>${esc(i.name)}${kindLabel(i)} × ${i.qty}</td><td class="rcAmt">${yen((i.unitListPrice||0)*i.qty)}</td></tr>`).join('');
   const hasRet=(app.assessmentItems||[]).some(x=>x.returnStatus);
   const payable=app.payableAmount!=null?app.payableAmount:(app.totalAmount||0);
-  const base=payable-(app.taxAmount||0);
+  const up=rankUpliftOf(app);
   return `<div class="receiptBox"><div class="rcShop">${esc(shopName||'カードショップ')}</div><h1>査定明細</h1>`+
     `<div class="rcMeta">受付番号：${esc(app.number)} ｜ ${app.method==='store'?'店頭買取':'郵送買取'}${app.channel==='admin-store'?'（店頭受付）':''}<br>`+
     `日時：${esc(nowText||'')} ｜ 状態：${esc(app.status)}<br>`+
     `${member&&member.memberNumber?`会員番号：${esc(member.memberNumber)} ｜ `:''}お名前：${esc((member&&member.name)||(app.customer&&app.customer.name)||'')}</div>`+
     `<table><tr><th>カード（状態）</th><th class="rcAmt">査定額</th></tr>${lines}</table>`+
     `${app.totalAmount!=null?`<div class="rcTotal" style="font-size:11pt">査定合計：${yen(app.totalAmount)}${app.taxMode==='excl'?'（税別）':''}</div>`:''}`+
-    `${hasRet?`<div style="text-align:right">返送分を除く小計：${yen(base)}${app.taxMode==='excl'?'（税別）':''}</div>`:''}`+
+    `${hasRet?`<div style="text-align:right">返送分を除く小計：${yen(up.base)}${app.taxMode==='excl'?'（税別）':''}</div>`:''}`+
+    `${up.uplift?`<div style="text-align:right">${rankUpliftText(app)}${app.taxMode==='excl'?'（税別）':''}</div>`:''}`+
     `${appHasTax(app)?`<div style="text-align:right">${app.taxMode==='mixed'?`うち税別カード分（課税対象）：${yen(taxableBaseOf(app))}（税別）<br>`:''}消費税（10%）：${yen(app.taxAmount||0)}</div>`:''}`+
     `<div class="rcTotal">お支払い額：${yen(payable)}${appHasTax(app)?'（税込）':''}</div>`+
     `${app.acceptedAt?`<div class="rcNote">承諾日時：${esc(fmtDate(app.acceptedAt))}（サイン承諾済み）</div>`:''}`+
@@ -2287,7 +2304,8 @@ window.printIdDoc=async mid=>{
    prefix は入力欄IDの重複回避用。申込一覧では ''、会員詳細（店頭査定）では 'scan-' を使う */
 function assessForm(a,prefix){
   const p=prefix||'';
-  return a.assessmentItems.map((x,i)=>`<div class="card"><b>${esc(x.name)}${kindLabel(a.items[x.itemIndex])}（${x.unitIndex+1}枚目）</b>
+  const rankNote=a.memberRankBonusPercent?`<p class="mut">会員ランク「${esc(a.memberRank||'')}」の買取アップ率 +${a.memberRankBonusPercent}% は、査定保存時に返送分を除く査定合計へ自動加算されます。査定額はアップ前の金額で入力してください。</p>`:'';
+  return rankNote+a.assessmentItems.map((x,i)=>`<div class="card"><b>${esc(x.name)}${kindLabel(a.items[x.itemIndex])}（${x.unitIndex+1}枚目）</b>
     <div class="row">状態：${['A','B','C','D'].map(g=>`<button type="button" class="btn" id="gr-${p}${a.id}-${i}-${g}" onclick="setGrade('${a.id}',${i},'${g}','${p}')">${g}</button>`).join('')}<span id="grv-${p}${a.id}-${i}">${x.grade||'未選択'}</span></div>
     <div class="row"><input type="number" placeholder="査定額（円${itemTaxExcl(a,a.items[x.itemIndex])?'・税別':''}）" id="pr-${p}${a.id}-${i}" value="${x.price??''}" style="width:150px">
     <button type="button" class="btn" onclick="fullPrice('${a.id}',${i},'${p}')">満額</button>
@@ -2640,22 +2658,73 @@ $('#aBulkFile').onchange=async()=>{
   }catch(e){msg('ファイルの読み込みに失敗しました');}
   $('#aBulkFile').value='';
 };
+/* 会員ランク条件の編集（2〜10段階）：追加・削除はまず画面上だけで行い、
+   「ランク条件を保存」でサーバーへ送る。削除したランクのアイコン画像は保存時に消える。
+   一番下の基本ランクは条件0件／¥0・アップ率0%固定で削除できない */
+const RANK_TIER_MIN=2,RANK_TIER_MAX=10;
 function renderRankRows(){
   const box=$('#aRanks'); if(!box||!adminData)return;
-  box.innerHTML=adminData.rankTiers.map((t,i)=>`<div class="card" style="margin-bottom:8px"><div class="row"><input value="${escAttr(t.name)}" id="rk-n-${i}" style="width:110px" aria-label="ランク名"><span>件数</span><input type="number" value="${Number(t.minCount||0)}" id="rk-c-${i}" style="width:80px"><span>累計¥</span><input type="number" value="${Number(t.minAmount||0)}" id="rk-a-${i}" style="width:110px"><span>+％</span><input type="number" value="${Number(t.bonusPercent||0)}" id="rk-b-${i}" style="width:70px"><input value="${escAttr(t.perks||'')}" id="rk-p-${i}" placeholder="特典" style="flex:1"></div><div class="row" style="align-items:center;margin-top:6px"><span>${t.icon?`<img class="rankIconPreview" src="${escAttr(t.icon)}" alt="">`:'<span class="mut">アイコン未設定</span>'}</span><input id="rk-icon-${i}" type="file" accept="image/jpeg,image/png" style="flex:1;margin:0" aria-label="ランクアイコン画像"><button type="button" class="btn" onclick="setRankIcon(${i})">アイコンを設定（切り取り）</button>${t.icon?`<button type="button" class="btn" onclick="delRankIcon(${i})">アイコンを削除</button>`:''}</div></div>`).join('');
+  const tiers=adminData.rankTiers||[];
+  box.innerHTML=tiers.map((t,i)=>{
+    const base=i===0;
+    return `<div class="card" style="margin-bottom:8px"><div class="row"><span class="mut">${i+1}段目${base?'（基本ランク）':''}</span><input value="${escAttr(t.name)}" id="rk-n-${i}" maxlength="20" style="width:110px" aria-label="ランク名"><span>件数</span><input type="number" min="0" max="100000" step="1" value="${base?0:Number(t.minCount||0)}" id="rk-c-${i}" style="width:80px" ${base?'disabled':''}><span>累計¥</span><input type="number" min="0" max="1000000000" step="1" value="${base?0:Number(t.minAmount||0)}" id="rk-a-${i}" style="width:110px" ${base?'disabled':''}><span>+％</span><input type="number" min="0" max="100" step="any" value="${base?0:Number(t.bonusPercent||0)}" id="rk-b-${i}" style="width:70px" ${base?'disabled':''}><input value="${escAttr(t.perks||'')}" id="rk-p-${i}" placeholder="特典" maxlength="200" style="flex:1">${base?'<span class="mut">削除不可・条件固定</span>':`<button type="button" class="btn danger" onclick="delRankTier(${i})" ${tiers.length<=RANK_TIER_MIN?'disabled':''}>このランクを削除</button>`}</div><div class="row" style="align-items:center;margin-top:6px"><span>${t.icon?`<img class="rankIconPreview" src="${escAttr(t.icon)}" alt="">`:'<span class="mut">アイコン未設定</span>'}</span>${t._unsaved?'<span class="mut">アイコンはランク条件を保存した後に設定できます</span>':`<input id="rk-icon-${i}" type="file" accept="image/jpeg,image/png" style="flex:1;margin:0" aria-label="ランクアイコン画像"><button type="button" class="btn" onclick="setRankIcon(${i})">アイコンを設定（切り取り）</button>${t.icon?`<button type="button" class="btn" onclick="delRankIcon(${i})">アイコンを削除</button>`:''}`}</div></div>`;
+  }).join('')+`<p class="mut">現在 ${tiers.length} 段階（${RANK_TIER_MIN}〜${RANK_TIER_MAX}段階）</p>`;
+  const add=$('#aAddRank'); if(add)add.disabled=tiers.length>=RANK_TIER_MAX;
 }
-/* アイコン操作後に名前・条件の未保存編集を消さないよう、入力値を保持して再描画する */
-function refreshRankRowsPreservingEdits(){
-  const keep=[];
-  if(adminData&&adminData.rankTiers)adminData.rankTiers.forEach((t,i)=>{
+/* 入力中の値を adminData.rankTiers へ取り込む（追加・削除・アイコン操作で未保存編集を消さないため） */
+function collectRankEdits(){
+  if(!adminData||!adminData.rankTiers)return;
+  adminData.rankTiers.forEach((t,i)=>{
     const n=$('#rk-n-'+i); if(!n)return;
-    keep[i]={name:n.value,count:$('#rk-c-'+i).value,amount:$('#rk-a-'+i).value,bonus:$('#rk-b-'+i).value,perks:$('#rk-p-'+i).value};
+    t.name=n.value; t.perks=$('#rk-p-'+i).value;
+    if(i===0){t.minCount=0;t.minAmount=0;t.bonusPercent=0;}
+    else{t.minCount=$('#rk-c-'+i).value;t.minAmount=$('#rk-a-'+i).value;t.bonusPercent=$('#rk-b-'+i).value;}
+  });
+}
+/* アイコン操作後に名前・条件の未保存編集を消さないよう、IDで対応付けて再描画する */
+function refreshRankRowsPreservingEdits(){
+  collectRankEdits();
+  renderRankRows();
+}
+window.addRankTier=()=>{
+  if(!adminData||!adminData.rankTiers)return;
+  collectRankEdits();
+  const tiers=adminData.rankTiers;
+  if(tiers.length>=RANK_TIER_MAX){msg(`ランクは最大${RANK_TIER_MAX}段階までです`);return;}
+  const topCount=Math.max(...tiers.map(t=>Number(t.minCount)||0));
+  const topAmount=Math.max(...tiers.map(t=>Number(t.minAmount)||0));
+  const topBonus=Math.max(...tiers.map(t=>Number(t.bonusPercent)||0));
+  const bonus=Math.min(100,topBonus+5);
+  let name='新ランク',n=2;
+  while(tiers.some(t=>t.name===name)){name='新ランク'+n;n++;}
+  tiers.push({
+    id:'tier-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8),
+    name,
+    minCount:topCount+Math.max(5,Math.ceil(topCount/2)),
+    minAmount:topAmount+Math.max(50000,Math.ceil(topAmount/2)),
+    bonusPercent:bonus,
+    perks:'買取金額 +'+bonus+'%',
+    icon:'',_unsaved:true,
   });
   renderRankRows();
-  keep.forEach((k,i)=>{ if(!k)return; $('#rk-n-'+i).value=k.name; $('#rk-c-'+i).value=k.count; $('#rk-a-'+i).value=k.amount; $('#rk-b-'+i).value=k.bonus; $('#rk-p-'+i).value=k.perks; });
-}
+  msg('ランクを追加しました。名前・条件を整えて「ランク条件を保存」を押してください',1);
+};
+window.delRankTier=i=>{
+  if(!adminData||!adminData.rankTiers)return;
+  collectRankEdits();
+  const tiers=adminData.rankTiers;
+  if(i===0){msg('基本ランクは削除できません');return;}
+  if(tiers.length<=RANK_TIER_MIN){msg(`ランクは最低${RANK_TIER_MIN}段階必要です`);return;}
+  const t=tiers[i]; if(!t)return;
+  if(!confirm(`ランク「${t.name}」を削除しますか？\n「ランク条件を保存」を押すと確定し、このランクのアイコン画像も削除されます。`))return;
+  tiers.splice(i,1);
+  renderRankRows();
+  msg('ランクを削除しました。「ランク条件を保存」を押すと確定します',1);
+};
 async function setRankIcon(i){
+  collectRankEdits();
   const tier=adminData&&adminData.rankTiers[i]; if(!tier)return;
+  if(tier._unsaved){msg('先に「ランク条件を保存」を押してからアイコンを設定してください');return;}
   const inp=$('#rk-icon-'+i); const f=inp&&inp.files[0];
   if(!f){msg('アイコン画像ファイルを選んでください');return;}
   const data=await openCropEditor(f,{ratio:1,outW:256,outH:256,
@@ -2664,20 +2733,37 @@ async function setRankIcon(i){
   if(!data){msg('アイコンの設定をキャンセルしました');return;}
   try{
     const r=await api('/api/admin/rank-tiers/'+encodeURIComponent(tier.id)+'/icon',{method:'POST',headers:aHead(),body:JSON.stringify({data})});
-    if(r.rankTiers)adminData.rankTiers=r.rankTiers;
-    msg('ランクアイコンを設定しました',1); refreshRankRowsPreservingEdits(); loadPublic();
+    if(r.rankTiers){
+      /* サーバー側の最新アイコンだけを取り込み、未保存の名前・条件編集は残す */
+      const icons={}; r.rankTiers.forEach(t=>{icons[t.id]=t.icon;});
+      adminData.rankTiers.forEach(t=>{if(t.id in icons)t.icon=icons[t.id];});
+    }
+    msg('ランクアイコンを設定しました',1); renderRankRows(); loadPublic();
   }catch(e){msg(e.message);}
 }
 async function delRankIcon(i){
+  collectRankEdits();
   const tier=adminData&&adminData.rankTiers[i]; if(!tier)return;
   if(!confirm('このランクのアイコンを削除しますか？\nランク名のみの表示に戻ります。'))return;
   try{
     const r=await api('/api/admin/rank-tiers/'+encodeURIComponent(tier.id)+'/icon',{method:'DELETE',headers:aHead()});
-    if(r.rankTiers)adminData.rankTiers=r.rankTiers;
-    msg('ランクアイコンを削除しました',1); refreshRankRowsPreservingEdits(); loadPublic();
+    if(r.rankTiers){
+      const icons={}; r.rankTiers.forEach(t=>{icons[t.id]=t.icon;});
+      adminData.rankTiers.forEach(t=>{if(t.id in icons)t.icon=icons[t.id];});
+    }
+    msg('ランクアイコンを削除しました',1); renderRankRows(); loadPublic();
   }catch(e){msg(e.message);}
 }
-$('#aSaveRanks').onclick=async()=>{const tiers=adminData.rankTiers.map((t,i)=>({id:t.id,name:$('#rk-n-'+i).value,minCount:$('#rk-c-'+i).value,minAmount:$('#rk-a-'+i).value,bonusPercent:$('#rk-b-'+i).value,perks:$('#rk-p-'+i).value}));try{await api('/api/admin/rank-tiers',{method:'PUT',headers:aHead(),body:JSON.stringify({tiers})});msg('保存しました',1);loadAdmin();loadPublic();}catch(e){msg(e.message);}};
+$('#aAddRank').onclick=()=>addRankTier();
+$('#aSaveRanks').onclick=async()=>{
+  collectRankEdits();
+  const tiers=adminData.rankTiers.map(t=>({id:t.id,name:t.name,minCount:t.minCount,minAmount:t.minAmount,bonusPercent:t.bonusPercent,perks:t.perks}));
+  try{
+    const r=await api('/api/admin/rank-tiers',{method:'PUT',headers:aHead(),body:JSON.stringify({tiers})});
+    if(r.rankTiers)adminData.rankTiers=r.rankTiers;
+    msg('保存しました',1); renderRankRows(); loadAdmin(); loadPublic();
+  }catch(e){msg(e.message);}
+};
 /* 店舗アイコン：管理画面でのプレビュー表示と設定・削除。
    未設定のときはお客様画面に何も出さず、店名のみの従来表示になる */
 /* 価格入力欄の税表示メモ：フォームごとの消費税区分（カード設定があればそれ、無ければ全体設定）に合わせて入力ミスを防ぐ */
