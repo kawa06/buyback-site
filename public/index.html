@@ -564,7 +564,7 @@ tr.memberHit td{background:var(--acc-soft)}
     <div id="adminBody" class="hidden">
       <!-- 会員／商品バーコードの共通読み取り欄：M始まり=会員（詳細・店頭査定へ）、C始まり=商品（カード編集へ）。
            USB／Bluetoothバーコードリーダーはキーボード入力＋Enterとして届く -->
-      <div class="card" id="aScanPanel">
+      <div class="card hidden" id="aScanPanel">
         <label>会員／商品バーコード読み取り</label>
         <div class="row">
           <input id="aScanInput" placeholder="例：M000001（会員証）／ C0000019（商品ラベル）" autocomplete="off" style="flex:1;min-width:220px;margin:0">
@@ -2703,6 +2703,9 @@ function showAdminSec(id){
   if(!document.getElementById(id))id='aSecCards';
   adminSec=id;
   document.querySelectorAll('#adminBody>div[id^="aSec"]').forEach(el=>el.classList.toggle('hidden',el.id!==id));
+  /* 読み取り欄は使う画面（カード管理・お客様一覧・店頭査定）だけに表示する */
+  const scanPanel=document.getElementById('aScanPanel');
+  if(scanPanel)scanPanel.classList.toggle('hidden',!(id==='aSecCards'||id==='aSecMembers'));
   document.querySelectorAll('#adminNav button[data-t]').forEach(b=>b.classList.toggle('on',b.dataset.t===id));
 }
 document.querySelectorAll('#adminNav button[data-t]').forEach(b=>b.onclick=()=>{showAdminSec(b.dataset.t);closeAdminDrawer();window.scrollTo(0,0);});
