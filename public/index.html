@@ -432,6 +432,7 @@ tr.memberHit td{background:var(--acc-soft)}
       <label>お名前 *</label><input id="qName">
       <label>メールアドレス</label><input id="qEmail">
       <label>電話番号 *</label><input id="qPhone">
+      <label>申込番号（任意・申込についての連絡はここに入れると申込のやり取りにまとまります）</label><input id="qAppNumber" placeholder="例：KB-000001">
       <label>件名（任意・100文字まで）</label><input id="qSubject" maxlength="100">
       <label>お問い合わせ内容 *（2000文字まで）</label><textarea id="qBody" rows="5" maxlength="2000"></textarea>
       <button class="btn primary" id="qSend" style="width:100%">送信する</button>
@@ -1439,11 +1440,11 @@ window.openMyInquiry=async id=>{
 };
 $('#qSend').onclick=async()=>{
   try{
-    const opts={method:'POST',body:JSON.stringify({name:$('#qName').value,email:$('#qEmail').value,phone:$('#qPhone').value,subject:$('#qSubject').value,body:$('#qBody').value})};
+    const opts={method:'POST',body:JSON.stringify({name:$('#qName').value,email:$('#qEmail').value,phone:$('#qPhone').value,applicationNumber:$('#qAppNumber').value.trim(),subject:$('#qSubject').value,body:$('#qBody').value})};
     if(memberToken)opts.headers=mHead();
     const r=await api('/api/inquiries',opts);
     $('#qResult').innerHTML=`<div class="ok">お問い合わせを受け付けました。受付番号：<b>${r.number}</b><br>店舗からの返信は、このページで受付番号と電話番号を入力してご確認ください${memberToken?'（マイページのお問い合わせ履歴からも確認できます）':''}。</div>`;
-    $('#qBody').value=''; $('#qSubject').value='';
+    $('#qBody').value=''; $('#qSubject').value=''; $('#qAppNumber').value='';
     // 送信したスレッドをそのまま開いておく
     qCtx=(memberToken&&r.inquiry.memberId)?{mode:'member',id:r.inquiry.id}:{mode:'guest',number:r.number,phone:$('#qPhone').value.trim()};
     renderInqThread(r.inquiry); loadMyInqList();
