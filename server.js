@@ -211,12 +211,14 @@ function defaultDB() {
       link: { peerUrl: '', secret: '', inventoryEnabled: false, memberEnabled: false, markupPercent: 130, buybackPointsEnabled: false, buybackPointEarnAmount: 100, buybackPointEarnPoints: 1, lastSyncAt: null, lastError: '', peerName: '' }, // 販売サイト連携（初期値は無効・未設定）
        label72295: { offsetX: 0, offsetY: 0, start: 1}, // エーワン72295ラベル調整（ずらしmm・開始位置）
  email: null, // メール通知（Resend）設定。normalizeEmailSettings で補完する（APIキーはサーバー側のみ）
+ emailVerifyOnRegister: true, // 会員登録時のメール認証（初期値ON。Resend未設定・無効の間は自動バイパス）
     },
     rankTiers: JSON.parse(JSON.stringify(DEFAULT_RANK_TIERS)),
     cards: [], applications: [], members: [], sessions: [], mailCodes: [], inquiries: [], notices: [], printJobs: [],
     pointLedger: [], linkOutbox: [], linkInboxIds: [], linkSentIds: [], linkActivity: [], linkStockMirror: [],
     labelHistory: [], // ラベル印刷記録の変更履歴（「一つ戻る」用・直近20件。店舗管理のみ）
  emailLog: [], // メール通知の送信ログ（直近20件。店舗管理のみ）
+ pendingRegistrations: [], // 会員登録の仮登録（認証コード待ち。パスワードはハッシュのみ・30分で失効）
   };
 }
 let db;
@@ -256,6 +258,10 @@ function loadDB() {
     // 発行済みの認証コードと、2段階認証用の仮セッションはすべて破棄する
     if (Array.isArray(db.mailCodes) && db.mailCodes.length) migrated = true;
     db.mailCodes = [];
+    // 会員登録時のメール認証は後から追加した項目。旧データ・不正値は初期値（有効）にする。
+    // Resend未設定・無効の間は自動バイパスされるため、既存サイトの登録は止まらない
+    if (typeof db.settings.emailVerifyOnRegister !== 'boolean') db.settings.emailVerifyOnRegister = true;
+    ensurePendingRegistrations(); // 仮登録（認証コード待ち）の正規化・期限切れ破棄
     if (!Array.isArray(db.sessions)) db.sessions = [];
     const sessionsBefore = db.sessions.length;
     db.sessions = db.sessions.filter((s) => s.kind !== 'admin-pending' && s.kind !== 'member-pending');
@@ -285,6 +291,8 @@ function loadDB() {
         if (!['none', 'pending', 'verified', 'rejected'].includes(m.idVerify.status)) m.idVerify.status = 'none';
       }
       if (typeof m.idImage !== 'string') m.idImage = '';
+      // メール認証日時は後から追加した項目。既存会員は未認証表示（遡って認証は求めない）
+      if (typeof m.emailVerifiedAt !== 'string') m.emailVerifiedAt = null;
     }
     // 会員番号は後から追加した項目。旧会員には起動時に連番で補完する。
     // 正規形式で重複していない既存番号はそのまま保持し（再起動しても変わらない）、
@@ -664,6 +672,7 @@ function memberPublic(m) {
     bankDetail: { ...(m.bankDetail || defaultBankDetail()) },
     idVerify: { status: iv.status || 'none', docType: iv.docType || '', submittedAt: iv.submittedAt || '', verifiedAt: iv.verifiedAt || '', rejectNote: iv.rejectNote || '' },
     pointBalance: pointBalanceOf(m.id),
+    emailVerified: !!m.emailVerifiedAt, emailVerifiedAt: m.emailVerifiedAt || null,
   };
 }
 function needMember(req, res) {
@@ -925,12 +934,18 @@ adminEmail: s.adminEmail, siteUrl: s.siteUrl,
 events: {...s.events},
 eventDefs: EMAIL_EVENTS,
 log: (db.emailLog || []).slice(0, 20),
+registerVerifyEnabled: regVerifySettingEnabled(), // 会員登録時のメール認証の設定
+registerVerifyActive: regVerifyActive(), // 実際に認証コードを送る状態か
+registerVerifyBypassed: regVerifyBypassed(), // ONだがメール未設定で認証なし登録になっている状態
 };
 }
 function resetEmailSettings() {
 db.settings.email = defaultEmailSettings();
 db.emailLog = [];
 emailQueue.length = 0;
+// 会員登録の仮登録と認証設定も所有者に紐付くため、譲渡用リセットで消去・初期値に戻す
+db.pendingRegistrations = [];
+db.settings.emailVerifyOnRegister = true;
 }
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const emailAddrOk = (v) => typeof v === 'string' && v.length <= 254 && EMAIL_RE.test(v.trim());
@@ -1063,6 +1078,224 @@ const s = normalizeEmailSettings();
 if (!s.adminEmail) return false;
 return queueEmail({ event, to: s.adminEmail, subject: '\u3010\u5e97\u8217\u901a\u77e5\u3011' + subject, text});
 }
+
+/* ---- 会員登録時のメール認証コード ----
+登録フォーム送信時に6桁コードをメールで送り、正しいコード入力で初めて会員を作成する。
+設定「会員登録時のメール認証」（settings.emailVerifyOnRegister、初期値ON）がONでも、
+Resendが未設定／無効／送信元未設定の間は自動でバイパスし、従来どおり認証なしで
+登録できる（複製先でメール設定が無いまま登録が止まらないため）。その状態は管理画面の
+メール通知カードに注意表示する。ログイン時のコード（2段階認証）は従来どおり無し。
+コードはハッシュのみ保存し、メール本文・送信ログ・公開API・管理画面には出さない。
+仮登録（pendingRegistrations）はパスワードをハッシュ化した状態で30分だけ保持する */
+function regVerifySettingEnabled() {
+return!(db && db.settings) || db.settings.emailVerifyOnRegister!== false;
+}
+function regVerifyActive() {
+if (!regVerifySettingEnabled()) return false;
+const s = normalizeEmailSettings();
+return!!(s.enabled && s.apiKey && s.fromAddress);
+}
+function regVerifyBypassed() {
+return regVerifySettingEnabled() &&!regVerifyActive();
+}
+function regVerifyCodeTtlMs() {
+const v = Number(process.env.REG_VERIFY_CODE_TTL_MS);
+return Number.isFinite(v) && v > 0? v: 10 * 60 * 1000; // コード有効期限10分（環境変数はテスト用）
+}
+function regVerifyPendingTtlMs() {
+const v = Number(process.env.REG_VERIFY_PENDING_TTL_MS);
+return Number.isFinite(v) && v > 0? v: 30 * 60 * 1000; // 仮登録の保持30分（環境変数はテスト用）
+}
+function regVerifyResendCooldownMs() {
+const v = Number(process.env.REG_VERIFY_RESEND_COOLDOWN_MS);
+return Number.isFinite(v) && v >= 0 && process.env.REG_VERIFY_RESEND_COOLDOWN_MS!== undefined? v: 60 * 1000; // 再送は60秒間隔（環境変数はテスト用）
+}
+const REG_VERIFY_MAX_ATTEMPTS = 5; // コード入力は5回まで
+const REG_VERIFY_MAX_SENDS = 5; // 1つの仮登録への送信は5通まで
+function ensurePendingRegistrations() {
+if (!Array.isArray(db.pendingRegistrations)) db.pendingRegistrations = [];
+const now = Date.now();
+db.pendingRegistrations = db.pendingRegistrations.filter((p) =>
+p && typeof p === 'object' && typeof p.id === 'string' && typeof p.email === 'string'
+&& p.profile && typeof p.profile === 'object' && typeof p.profile.passHash === 'string'
+&& typeof p.codeHash === 'string' && Number(p.expiresAt) > now);
+return db.pendingRegistrations;
+}
+function regVerifyCodeHash(pendingId, code) {
+return crypto.createHash('sha256').update(String(pendingId) + ':' + String(code)).digest('hex');
+}
+/* コード送信のレート制限（メールアドレスごと1時間5通／IPごと1時間20通）。
+記録はメモリ上のみで、コード自体は記録しない */
+const regVerifySendLog = new Map();
+function regVerifyRateLimited(req, email) {
+const now = Date.now();
+const fwd = String((req && req.headers && req.headers['x-forwarded-for']) || '').split(',')[0].trim();
+const ip = fwd || String((req && req.socket && req.socket.remoteAddress) || 'unknown');
+const keys = [['mail:' + String(email).toLowerCase(), 5], ['ip:' + ip, 20]];
+for (const [key, limit] of keys) {
+const arr = (regVerifySendLog.get(key) || []).filter((t) => now - t < 60 * 60 * 1000);
+regVerifySendLog.set(key, arr);
+if (arr.length >= limit) return true;
+}
+for (const [key] of keys) regVerifySendLog.get(key).push(now);
+return false;
+}
+/* 認証コードを1通送る。結果をその場で返し、失敗したら登録を進めない。
+送信ログには宛先・件名・成否だけを残し、コードは絶対に入れない */
+async function sendRegisterVerifyCode(email, code) {
+const s = normalizeEmailSettings();
+const shop = (db.settings && db.settings.shopName) || 'カードショップ';
+const fromName = (s.fromName || shop).replace(/[<>"\r\n]/g, '').trim() || shop;
+const minutes = Math.max(1, Math.round(regVerifyCodeTtlMs() / 60000));
+const subject = '会員登録の認証コード';
+const text = shop + ' の会員登録ありがとうございます。\n\n'
++ '認証コード：' + code + '\n\n'
++ 'サイトの登録画面にこの6桁のコードを入力してください。\n'
++ 'コードの有効期限は' + minutes + '分です。期限を過ぎた場合は、登録画面の「コードを再送する」から新しいコードを受け取ってください。\n\n'
++ '※このメールに心当たりがない場合は、無視してください。登録は完了しません。\n'
++ '※認証コードを他の人に教えないでください。\n\n――\n' + shop + '\n※このメールは送信専用です。\n';
+const html = '<div style="font-family:sans-serif;line-height:1.7;color:#222">'
++ emailEsc(text).replace(/\n/g, '<br>') + '</div>';
+try {
+const r = await resendSendOnce({
+from: fromName + ' <' + s.fromAddress.trim() + '>', to: [email], subject, text, html,
+});
+emailLogPush({ at: new Date().toISOString(), event: 'registerVerify', to: email, subject, ok: true, id: r.id || '', error: ''});
+return { ok: true};
+} catch (e) {
+const error = String((e && e.message) || e);
+emailLogPush({ at: new Date().toISOString(), event: 'registerVerify', to: email, subject, ok: false, id: '', error});
+return { ok: false, error};
+}
+}
+/* 仮登録へ新しいコードを発行して送る。送信できたときだけコード・送信回数を確定する */
+async function issueRegisterVerifyCode(req, pending) {
+if (regVerifyRateLimited(req, pending.email)) {
+return { ok: false, status: 429, error: '認証コードの送信回数が上限に達しました。時間をおいて再度お試しください'};
+}
+const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+const sent = await sendRegisterVerifyCode(pending.email, code);
+if (!sent.ok) {
+return { ok: false, status: 502, error: '認証コードの送信に失敗しました。メールアドレスをご確認のうえ、再度お試しください'};
+}
+pending.codeHash = regVerifyCodeHash(pending.id, code);
+pending.codeExpiresAt = Date.now() + regVerifyCodeTtlMs();
+pending.lastSentAt = Date.now();
+pending.sendCount = (Number(pending.sendCount) || 0) + 1;
+pending.attempts = 0;
+return { ok: true};
+}
+function regVerifyWaitSeconds(pending) {
+const wait = Math.ceil((Number(pending.lastSentAt || 0) + regVerifyResendCooldownMs() - Date.now()) / 1000);
+return wait > 0? wait: 0;
+}
+/* 登録の開始：認証が有効なら仮登録を作ってコードを送り、無効・バイパス時はその場で登録する */
+async function startRegistration(req, res, profile) {
+if (!regVerifyActive()) {
+const m = completeRegistration(profile, null);
+return send(res, 200, { ok: true, token: createSession('member', m.id), member: memberPublic(m)});
+}
+if (!emailAddrOk(profile.email)) {
+return send(res, 400, { ok: false, error: 'メールアドレスの形式が正しくありません'});
+}
+const pendings = ensurePendingRegistrations();
+let pending = pendings.find((p) => p.email === profile.email) || null;
+if (pending) {
+const wait = regVerifyWaitSeconds(pending);
+if (wait > 0) {
+return send(res, 429, { ok: false, error: '認証コードを送信済みです。' + wait + '秒ほど待ってから再送してください', verificationRequired: true, email: profile.email, retryAfterSeconds: wait});
+}
+if ((Number(pending.sendCount) || 0) >= REG_VERIFY_MAX_SENDS) {
+return send(res, 429, { ok: false, error: '認証コードの送信回数が上限に達しました。時間をおいて最初から登録し直してください'});
+}
+pending.profile = profile; // 入力し直した内容で仮登録を更新する
+pending.expiresAt = Date.now() + regVerifyPendingTtlMs();
+} else {
+pending = {
+id: uid(), email: profile.email, profile, codeHash: '', codeExpiresAt: 0,
+attempts: 0, sendCount: 0, lastSentAt: 0,
+createdAt: new Date().toISOString(), expiresAt: Date.now() + regVerifyPendingTtlMs(),
+};
+pendings.push(pending);
+}
+const issued = await issueRegisterVerifyCode(req, pending);
+if (!issued.ok) {
+// 送れなかった仮登録は残さない（再送で使える既存の仮登録は、旧コードのまま残す）
+if (!pending.sendCount) db.pendingRegistrations = pendings.filter((p) => p!== pending);
+saveDB();
+return send(res, issued.status, { ok: false, error: issued.error});
+}
+saveDB();
+return send(res, 200, {
+ok: true, verificationRequired: true, email: profile.email,
+codeExpiresInMinutes: Math.max(1, Math.round(regVerifyCodeTtlMs() / 60000)),
+resendAfterSeconds: Math.round(regVerifyResendCooldownMs() / 1000),
+});
+}
+route('POST', '/api/member/register/verify', async (req, res) => {
+const b = await readBody(req);
+const email = String(b.email || '').trim();
+const code = String(b.code || '').trim();
+const pendings = ensurePendingRegistrations();
+const pending = pendings.find((p) => p.email === email) || null;
+if (!pending) {
+saveDB();
+return send(res, 400, { ok: false, error: '登録手続きが見つかりません（有効期限切れの可能性があります）。最初から登録し直してください'});
+}
+if (!/^\d{6}$/.test(code)) return send(res, 400, { ok: false, error: '6桁の認証コードを入力してください'});
+if (Date.now() > Number(pending.codeExpiresAt || 0)) {
+return send(res, 400, { ok: false, error: '認証コードの有効期限が切れています。「コードを再送する」から新しいコードを受け取ってください'});
+}
+const expected = Buffer.from(pending.codeHash, 'hex');
+const actual = Buffer.from(regVerifyCodeHash(pending.id, code), 'hex');
+const match = expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
+if (!match) {
+pending.attempts = (Number(pending.attempts) || 0) + 1;
+if (pending.attempts >= REG_VERIFY_MAX_ATTEMPTS) {
+db.pendingRegistrations = pendings.filter((p) => p!== pending);
+saveDB();
+return send(res, 400, { ok: false, error: '認証コードの入力回数が上限に達しました。最初から登録し直してください'});
+}
+saveDB();
+return send(res, 400, { ok: false, error: '認証コードが違います。あと' + (REG_VERIFY_MAX_ATTEMPTS - pending.attempts) + '回入力できます'});
+}
+if (memberEmailTaken(pending.email)) {
+db.pendingRegistrations = pendings.filter((p) => p!== pending);
+saveDB();
+return send(res, 400, { ok: false, error: 'そのメールアドレスは登録済みです'});
+}
+const profile = pending.profile;
+db.pendingRegistrations = pendings.filter((p) => p!== pending); // コードは1回だけ使える
+const m = completeRegistration(profile, new Date().toISOString());
+send(res, 200, { ok: true, token: createSession('member', m.id), member: memberPublic(m)});
+});
+route('POST', '/api/member/register/resend', async (req, res) => {
+const b = await readBody(req);
+const email = String(b.email || '').trim();
+const pendings = ensurePendingRegistrations();
+const pending = pendings.find((p) => p.email === email) || null;
+if (!pending) {
+saveDB();
+return send(res, 400, { ok: false, error: '登録手続きが見つかりません（有効期限切れの可能性があります）。最初から登録し直してください'});
+}
+const wait = regVerifyWaitSeconds(pending);
+if (wait > 0) {
+return send(res, 429, { ok: false, error: '再送は' + wait + '秒後にできます', retryAfterSeconds: wait});
+}
+if ((Number(pending.sendCount) || 0) >= REG_VERIFY_MAX_SENDS) {
+return send(res, 429, { ok: false, error: '認証コードの送信回数が上限に達しました。時間をおいて最初から登録し直してください'});
+}
+pending.expiresAt = Date.now() + regVerifyPendingTtlMs();
+const issued = await issueRegisterVerifyCode(req, pending);
+if (!issued.ok) { saveDB(); return send(res, issued.status, { ok: false, error: issued.error});}
+saveDB();
+send(res, 200, {
+ok: true, verificationRequired: true, email,
+codeExpiresInMinutes: Math.max(1, Math.round(regVerifyCodeTtlMs() / 60000)),
+resendAfterSeconds: Math.round(regVerifyResendCooldownMs() / 1000),
+});
+});
+
 const emailYen = (n) => '¥' + yen(n).toLocaleString('ja-JP');
 
 /* メール通知設定 API（店舗管理のみ）。キーは再表示しない */
@@ -1081,6 +1314,7 @@ if (!/^re_[A-Za-z0-9_-]+$/.test(key)) return send(res, 400, { ok: false, error: 
 s.apiKey = key;
 }
 if (b.enabled!== undefined) s.enabled =!!b.enabled;
+if (b.registerVerifyEnabled!== undefined) db.settings.emailVerifyOnRegister =!!b.registerVerifyEnabled; // 会員登録時のメール認証
 if (b.fromName!== undefined) s.fromName = String(b.fromName).replace(/[<>"\r\n]/g, '').trim().slice(0, 60);
 if (b.fromAddress!== undefined) {
 const v = String(b.fromAddress).trim();
@@ -1648,19 +1882,36 @@ route('GET', '/api/public', async (req, res) => {
     notices: sortNotices(db.notices.filter((n) => n.published)).map(publicNotice),
     categories: [...new Set(db.cards.map((c) => c.category).filter(Boolean))],
     rankTiers: rankTiersView(), badges: BADGES,
+    memberRegisterEmailVerify: regVerifyActive(), // 会員登録時に認証コードを送るか（登録画面の案内表示用）
   });
 });
+function memberEmailTaken(email) {
+  return db.members.some((m) => m.email === email);
+}
+/* 会員レコードを作成する（認証コード確認後、または認証バイパス時の登録確定）。
+   emailVerifiedAt は認証コードを確認できた場合のみ入り、それ以外は null（未認証） */
+function completeRegistration(profile, emailVerifiedAt) {
+  const m = { id: uid(), memberNumber: nextMemberNumber(), name: profile.name, email: profile.email, phone: profile.phone, address: profile.address || '', bank: profile.bank || '', bankDetail: defaultBankDetail(), idVerify: defaultIdVerify(), idImage: '', passHash: profile.passHash, createdAt: new Date().toISOString(), agreedAt: profile.agreedAt || new Date().toISOString(), emailVerifiedAt: emailVerifiedAt || null };
+  db.members.push(m); saveDB();
+  linkEnqueueProfile(m);
+  return m;
+}
 route('POST', '/api/member/register', async (req, res) => {
   const b = await readBody(req);
   if (!b.name || !b.email || !b.phone || !b.password || String(b.password).length < 4) return send(res, 400, { ok: false, error: '名前・メール・電話・4文字以上のパスワードが必要です' });
   // 利用規約・プライバシーポリシーへの同意は必須（クライアント側のチェックだけに頼らずサーバーでも検証する）
   if (b.agreed !== true) return send(res, 400, { ok: false, error: '利用規約とプライバシーポリシーへの同意が必要です' });
-  if (db.members.some((m) => m.email === b.email)) return send(res, 400, { ok: false, error: 'そのメールアドレスは登録済みです' });
-  // 住所・振込先は任意（登録後でもマイページから登録・変更できる）
-  const m = { id: uid(), memberNumber: nextMemberNumber(), name: b.name, email: b.email, phone: b.phone, address: typeof b.address === 'string' ? b.address.trim() : '', bank: typeof b.bank === 'string' ? b.bank.trim() : '', bankDetail: defaultBankDetail(), idVerify: defaultIdVerify(), idImage: '', passHash: hashPassword(b.password), createdAt: new Date().toISOString(), agreedAt: new Date().toISOString() };
-  db.members.push(m); saveDB();
-  linkEnqueueProfile(m);
-  send(res, 200, { ok: true, token: createSession('member', m.id), member: memberPublic(m) });
+  const email = String(b.email).trim();
+  if (memberEmailTaken(email)) return send(res, 400, { ok: false, error: 'そのメールアドレスは登録済みです' });
+  // 住所・振込先は任意（登録後でもマイページから登録・変更できる）。
+  // パスワードは仮登録の時点ですぐハッシュ化し、平文は保持・送信・記録しない
+  const profile = {
+    name: b.name, email, phone: b.phone,
+    address: typeof b.address === 'string' ? b.address.trim() : '',
+    bank: typeof b.bank === 'string' ? b.bank.trim() : '',
+    passHash: hashPassword(b.password), agreedAt: new Date().toISOString(),
+  };
+  await startRegistration(req, res, profile);
 });
 /* 会員プロフィールの編集：ログイン中の会員本人だけが、自分の氏名・電話・住所・振込先を変更できる（メールは変更対象外） */
 route('PUT', '/api/member/profile', async (req, res) => {
@@ -1746,6 +1997,7 @@ route('POST', '/api/member/withdraw', async (req, res) => {
   m.name = WITHDRAWN_NAME;
   m.email = `withdrawn-${m.id}@withdrawn.invalid`; // 元のメールを消すことで、同じメールで再登録できる
   m.phone = ''; m.address = ''; m.bank = '';
+  m.emailVerifiedAt = null;
   m.bankDetail = defaultBankDetail();
   // 本人確認書類の画像は退会時に必ず削除し、確認ステータスも初期化する
   deleteIdImage(m);
@@ -2367,6 +2619,7 @@ route('GET', '/api/admin/overview', async (req, res) => {
         // 会員番号は退会済みでも廃番として表示する（店頭で古い会員証を読み取ったときの照合用）
         id: m.id, memberNumber: m.memberNumber || '', name: m.name, email: m.email, phone: m.phone, address: m.address || '', bank: m.bank || '', createdAt: m.createdAt || '',
         idVerifyStatus: (m.idVerify && m.idVerify.status) || 'none',
+        emailVerified: !!m.emailVerifiedAt, emailVerifiedAt: m.emailVerifiedAt || null,
         withdrawn: !!m.withdrawn, withdrawnAt: m.withdrawnAt || '',
         rank: rankFor(m.id), pointBalance: pointBalanceOf(m.id),
         appCount: db.applications.filter((a) => a.memberId === m.id).length,
@@ -2408,6 +2661,7 @@ function adminMemberDetail(m) {
     bankRegistered: !!(bd.name || bd.branch || bd.type || bd.number || bd.holder || m.bank),
     idVerify: { status: iv.status || 'none', docType: iv.docType || '', submittedAt: iv.submittedAt || '', verifiedAt: iv.verifiedAt || '', method: iv.method || '', rejectNote: iv.rejectNote || '' },
     hasIdImage: !!m.idImage,
+    emailVerified: !!m.emailVerifiedAt, emailVerifiedAt: m.emailVerifiedAt || null,
     rank: rankFor(m.id), createdAt: m.createdAt || '',
     appCount: apps.length, paidCount: st.count, totalAmount: st.amount, applications: summary,
     // この会員とのメッセージ・お問い合わせの要約（直近20件・店舗管理のみ）
