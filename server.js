@@ -322,6 +322,9 @@ function loadDB() {
       // カードごとの消費税区分（''=全体設定に従う／'incl'=税込み／'excl'=税別）は後から追加した項目。
       // 旧データ・不正値は ''（全体設定に従う＝従来どおり店舗全体の設定で扱う）で補完する
       if (!['', 'incl', 'excl'].includes(c.taxMode)) { c.taxMode = ''; migrated = true; }
+      // ラベル印刷記録は後から追加した項目。旧カードは印刷履歴不明のため「未印刷」(null)で補完する
+      if (c.labelPrintedAt !== null && typeof c.labelPrintedAt !== 'string') { c.labelPrintedAt = null; migrated = true; }
+      if (c.labelPrintedPrice !== null && !(Number.isInteger(c.labelPrintedPrice) && c.labelPrintedPrice >= 0)) { c.labelPrintedPrice = null; migrated = true; }
     }
     // 商品バーコード番号は後から追加した項目。旧カードには起動時に連番で補完する。
     // 正規形式で重複していない既存番号はそのまま保持し（印刷済みラベルと食い違わない）、
@@ -534,12 +537,19 @@ function refreshAppTax(app) {
   app.taxAmount = Math.floor(Math.max(0, app.taxableBase) / 10);
 }
 /* カード情報の表現。商品バーコード番号は店舗管理だけに含め、お客様向け（公開API）には絶対に含めない */
+/* ラベルに印字される価格（店頭買取価格・素体） */
+function labelPriceOf(c) { return Number.isInteger(c.storePrice) ? c.storePrice : Math.max(0, Math.floor(Number(c.storePrice) || 0)); }
+/* ラベル印刷済みとして記録する（印刷日時＋その時点の店頭買取価格スナップショット）。保存は呼び出し側 */
+function markLabelPrinted(card) {
+  card.labelPrintedAt = new Date().toISOString();
+  card.labelPrintedPrice = labelPriceOf(card);
+}
 function publicCard(c, forAdmin) {
   const applied = appliedCount(c.id);
   const limit = c.limitQuantity || 0;
   const remaining = limit > 0 ? Math.max(0, limit - applied) : null;
   const out = { ...c, taxMode: cardTaxModeOf(c.taxMode), appliedCount: applied, remainingCount: remaining, soldOut: remaining === 0 };
-  if (!forAdmin) delete out.barcodeNumber;
+  if (!forAdmin) { delete out.barcodeNumber; delete out.labelPrintedAt; delete out.labelPrintedPrice; }
   return out;
 }
 const adminCard = (c) => publicCard(c, true);
@@ -2763,9 +2773,31 @@ route('POST', '/api/admin/cloudprnt/print-labels', async (req, res) => {
   if (capped) cards = cards.slice(0, 200);
   const jobs = cards.map((card) => {
     const { buf, preview } = buildCardLabel(card);
-    return enqueuePrintJob('label', 'label', `ラベル ${card.name}`, buf, preview);
-  });
+    const job = enqueuePrintJob('label', 'label', `ラベル ${card.name}`, buf, preview);
+    if (job) markLabelPrinted(card); // 送信（キュー投入）成功時点で印刷済みとして記録
+    return job;
+  }).filter(Boolean);
+  saveDB();
   send(res, 200, { ok: true, queued: jobs.length, requested, capped, jobs: jobs.map(publicPrintJob) });
+});
+/* ブラウザ印刷したカードラベルを印刷済みとして記録する（店舗管理のみ・最大200件） */
+route('POST', '/api/admin/labels/mark-printed', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const b = await readBody(req);
+  const ids = Array.isArray(b.cardIds) ? [...new Set(b.cardIds.map((x) => String(x)))] : [];
+  if (!ids.length) return send(res, 400, { ok: false, error: '印刷したカードを指定してください' });
+  if (ids.length > 200) return send(res, 400, { ok: false, error: '一度に記録できるラベルは200件までです' });
+  const updated = [];
+  for (const id of ids) {
+    const card = db.cards.find((c) => c.id === id);
+    if (!card) return send(res, 404, { ok: false, error: 'カードが見つかりません' });
+    if (!card.barcodeNumber) continue;
+    markLabelPrinted(card);
+    updated.push(adminCard(card));
+  }
+  if (!updated.length) return send(res, 400, { ok: false, error: 'ラベル印刷の対象カードがありません' });
+  saveDB();
+  send(res, 200, { ok: true, count: updated.length, cards: updated });
 });
 route('POST', '/api/admin/cloudprnt/jobs/:id/cancel', async (req, res, p) => {
   if (!needAdmin(req, res)) return;
