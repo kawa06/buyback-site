@@ -19,26 +19,51 @@ const ID_DOC_TYPES = ['運転免許証', 'マイナンバーカード', 'パス�
 const DB_FILE = path.join(DATA_DIR, 'db.json');
 const PUBLIC_DIR = path.join(__dirname, 'public');
 
+/* 会員ランクは 2〜10 段階まで店舗が自由に増減できる。先頭が基本ランク
+   （条件 0件／¥0・買取アップ率 0% 固定で削除不可）。新規インストール・複製・
+   譲渡リセット（全消去）時の初期値は下の5段階。既存DBに保存済みのランクは
+   そのまま保持し、初期値で上書き・追加・改名はしない */
+const RANK_TIER_MIN = 2;
+const RANK_TIER_MAX = 10;
+const RANK_MIN_COUNT_MAX = 100000;
+const RANK_MIN_AMOUNT_MAX = 1000000000;
+const RANK_BONUS_MAX = 100;
 const DEFAULT_RANK_TIERS = [
-  { id: 'regular', name: 'レギュラー', minCount: 0, minAmount: 0, bonusPercent: 0, perks: '通常買取', icon: '' },
+  { id: 'regular', name: 'ノーマル', minCount: 0, minAmount: 0, bonusPercent: 0, perks: '通常買取', icon: '' },
   { id: 'bronze', name: 'ブロンズ', minCount: 3, minAmount: 30000, bonusPercent: 3, perks: '買取金額 +3%', icon: '' },
   { id: 'silver', name: 'シルバー', minCount: 10, minAmount: 150000, bonusPercent: 5, perks: '買取金額 +5%', icon: '' },
   { id: 'gold', name: 'ゴールド', minCount: 25, minAmount: 500000, bonusPercent: 10, perks: '買取金額 +10%', icon: '' },
+  { id: 'secret', name: 'シークレット', minCount: 50, minAmount: 1000000, bonusPercent: 15, perks: '買取金額 +15%', icon: '' },
 ];
 /* 保存済みランク設定の正規化：旧データ（icon無し）・不正値を安全な形にそろえる。
+   保存済みリストが 2〜10 件の配列なら、件数・ID・名前・条件・アップ率・特典・
+   アイコンをそのまま保持する（デフォルトを位置＝indexで補完しない。5件目以降や
+   独自ランクが初期値に化けないため）。欠けた項目だけ中立な値（ランクN・0・空文字）
+   で補い、重複IDは後ろのものに連番を付けて一意にする。
+   リスト自体が無い／配列でない／件数が範囲外のときだけ初期値5段階に戻す。
    icon は /uploads/ の画像URLのみ有効で、それ以外は ''（未設定＝ランク名のみ表示） */
 function normalizeRankTiers(input) {
-  const list = (Array.isArray(input) && input.length) ? input : DEFAULT_RANK_TIERS;
-  return list.map((t, i) => {
-    const d = DEFAULT_RANK_TIERS[i] || {};
+  if (!Array.isArray(input) || input.length < RANK_TIER_MIN || input.length > RANK_TIER_MAX) {
+    return JSON.parse(JSON.stringify(DEFAULT_RANK_TIERS));
+  }
+  const usedIds = new Set();
+  return input.map((t, i) => {
     const src = (t && typeof t === 'object') ? t : {};
+    let id = (typeof src.id === 'string' && src.id.trim()) ? src.id.trim() : ('tier' + (i + 1));
+    if (usedIds.has(id)) {
+      let n = 2;
+      while (usedIds.has(id + '-' + n)) n++;
+      id = id + '-' + n;
+    }
+    usedIds.add(id);
+    const bonus = Number(src.bonusPercent);
     return {
-      id: (typeof src.id === 'string' && src.id) ? src.id : (d.id || ('tier' + i)),
-      name: (typeof src.name === 'string' && src.name.trim()) ? src.name.trim().slice(0, 20) : (d.name || ('ランク' + (i + 1))),
-      minCount: Math.max(0, parseInt(src.minCount, 10) || 0),
-      minAmount: Math.max(0, parseInt(src.minAmount, 10) || 0),
-      bonusPercent: Number(src.bonusPercent) || 0, // yen() は後方定義のためここでは直接計算する（loadDBは定義前に走る）
-      perks: typeof src.perks === 'string' ? src.perks : (d.perks || ''),
+      id,
+      name: (typeof src.name === 'string' && src.name.trim()) ? src.name.trim().slice(0, 20) : ('ランク' + (i + 1)),
+      minCount: Math.min(RANK_MIN_COUNT_MAX, Math.max(0, parseInt(src.minCount, 10) || 0)),
+      minAmount: Math.min(RANK_MIN_AMOUNT_MAX, Math.max(0, parseInt(src.minAmount, 10) || 0)),
+      bonusPercent: Number.isFinite(bonus) ? Math.min(RANK_BONUS_MAX, Math.max(0, bonus)) : 0,
+      perks: typeof src.perks === 'string' ? src.perks.slice(0, 200) : '',
       icon: (typeof src.icon === 'string' && src.icon.startsWith('/uploads/')) ? src.icon : '',
     };
   });
@@ -326,6 +351,11 @@ function loadDB() {
       if (a.paidAt === undefined) a.paidAt = null;
       if (a.paymentAmountMemo === undefined) a.paymentAmountMemo = null;
       if (a.paidAmount === undefined) a.paidAmount = null;
+      // ランク買取アップ率のスナップショットは後から追加した項目。旧申込は 0% として
+      // 扱い、過去の査定・支払い額を遡って変えない（査定を保存し直した申込から適用）
+      if (typeof a.rankBonusPercent !== 'number' || !Number.isFinite(a.rankBonusPercent)) { a.rankBonusPercent = 0; migrated = true; }
+      if (a.rankTierId === undefined) { a.rankTierId = null; migrated = true; }
+      if (typeof a.rankTierName !== 'string') { a.rankTierName = ''; migrated = true; }
       // 消費税の記録は後から追加した項目。旧申込は税込み・税額0として扱い、金額は変えない。
       // カードごとの税区分導入後の申込は taxMode='mixed'（税別と税込が混在）もあり得る。
       // 明細（items）に税区分スナップショットが無い旧申込は、申込全体の taxMode で従来どおり計算する
@@ -436,12 +466,6 @@ function appliedCount(cardId) {
   }
   return n;
 }
-/* 査定合計（返送分を除く）：査定明細のうち返送対象でないものの査定額合計。
-   査定前（明細の査定額が無い）場合は査定合計を使う。税込みのみの申込ではこれがそのままお支払い額になる */
-function payableBaseAmount(app) {
-  if (!app.assessmentItems || !app.assessmentItems.length) return app.totalAmount || 0;
-  return app.assessmentItems.reduce((s, x) => s + (x.returnStatus ? 0 : (x.price || 0)), 0);
-}
 /* 査定明細1枚分の税区分：申込明細（items）のスナップショット（'incl'／'excl'）を正とする。
    スナップショットが無い旧申込は、申込全体の taxMode（'incl'／'excl'）で従来どおり扱う */
 function itemTaxModeOf(app, x) {
@@ -449,16 +473,53 @@ function itemTaxModeOf(app, x) {
   if (it && (it.taxMode === 'incl' || it.taxMode === 'excl')) return it.taxMode;
   return app.taxMode === 'excl' ? 'excl' : 'incl';
 }
-/* 課税対象額：返送対象でない査定明細のうち、税別（excl）カード分の査定額合計。
-   税込カード分には消費税を加えない（混在申込では税別分だけが課税対象になる） */
-function taxableBaseAmount(app) {
-  if (!app.assessmentItems || !app.assessmentItems.length) {
-    if (app.taxMode === 'excl') return app.totalAmount || 0;
-    if (app.taxMode === 'mixed') return typeof app.taxableBase === 'number' ? app.taxableBase : 0;
-    return 0;
-  }
-  return app.assessmentItems.reduce((s, x) => s + (!x.returnStatus && itemTaxModeOf(app, x) === 'excl' ? (x.price || 0) : 0), 0);
+/* 会員ランクの買取アップ率（%）：査定を保存した時点の会員の現在ランクを申込へ
+   スナップショットする（rankBonusPercent／rankTierId／rankTierName）。
+   後からランク条件や会員のランクが変わっても、提示済みの申込の金額は変わらない。
+   旧申込（スナップショット無し）は 0% で、過去の金額は遡って変わらない */
+function rankBonusPercentOf(app) {
+  const p = Number(app && app.rankBonusPercent);
+  return Number.isFinite(p) ? Math.min(RANK_BONUS_MAX, Math.max(0, p)) : 0;
 }
+/* お支払い対象の内訳：返送分を除く査定合計（税込分／税別分）と、ランクアップ額。
+   アップ額は税区分ごとに切り捨てて求め、税別カード分のアップ額は課税対象にも含める
+   （税別価格への上乗せ分にも消費税がかかるため）。返送対象の明細にはアップも付かない */
+function payableBreakdown(app) {
+  const pct = rankBonusPercentOf(app);
+  let inclBase = 0, exclBase = 0;
+  if (app.assessmentItems && app.assessmentItems.length) {
+    for (const x of app.assessmentItems) {
+      if (x.returnStatus) continue;
+      if (itemTaxModeOf(app, x) === 'excl') exclBase += x.price || 0;
+      else inclBase += x.price || 0;
+    }
+  } else {
+    // 査定明細が無い旧申込は査定合計（totalAmount）を土台にする
+    const total = app.totalAmount || 0;
+    if (app.taxMode === 'excl') exclBase = total;
+    else if (app.taxMode === 'mixed') {
+      // taxableBase スナップショットはアップ込みの課税対象額のため、ここでは再計算せずそのまま使う
+      const taxable = typeof app.taxableBase === 'number' ? app.taxableBase : 0;
+      const uplift = Math.floor(Math.max(0, total) * pct / 100);
+      return { base: total, uplift, taxableBase: taxable, payableBase: total + uplift };
+    } else inclBase = total;
+  }
+  const upliftIncl = Math.floor(Math.max(0, inclBase) * pct / 100);
+  const upliftExcl = Math.floor(Math.max(0, exclBase) * pct / 100);
+  return {
+    base: inclBase + exclBase,
+    uplift: upliftIncl + upliftExcl,
+    taxableBase: exclBase + upliftExcl,
+    payableBase: inclBase + exclBase + upliftIncl + upliftExcl,
+  };
+}
+/* 返送分を除く査定合計＋ランクアップ額（消費税を加える前のお支払い土台） */
+function payableBaseAmount(app) { return payableBreakdown(app).payableBase; }
+/* ランクアップ額だけを取り出す（表示・レシート用） */
+function rankUpliftAmount(app) { return payableBreakdown(app).uplift; }
+/* 課税対象額：返送対象でない税別（excl）カード分の査定額＋その分のランクアップ額。
+   税込カード分には消費税を加えない（混在申込では税別分だけが課税対象になる） */
+function taxableBaseAmount(app) { return payableBreakdown(app).taxableBase; }
 /* お支払い額（振込金額）：返送分を除く査定合計に、課税対象額（税別カード分）の消費税10%（切り捨て）を加えた税込額。
    申込時点の税区分スナップショットで計算するため、後から設定を変えても過去の申込は変わらない */
 function payableAmount(app) {
@@ -487,9 +548,14 @@ function memberStats(memberId) {
   }
   return { count, amount };
 }
+/* 現在ランクと次のランク：ランク数（2〜10）によらず、条件（支払い完了件数と
+   累計金額の両方）を満たす一番上のランクが現在ランク、その次が次のランク。
+   条件が同じランク同士は設定順で後ろのものを上位として扱う */
 function rankFor(memberId) {
   const st = memberStats(memberId);
-  const tiers = [...rankTiersView()].sort((a, b) => a.minCount - b.minCount || a.minAmount - b.minAmount);
+  const tiers = rankTiersView().map((t, i) => ({ t, i }))
+    .sort((a, b) => a.t.minCount - b.t.minCount || a.t.minAmount - b.t.minAmount || a.i - b.i)
+    .map((x) => x.t);
   let cur = tiers[0], next = null;
   for (const t of tiers) {
     if (st.count >= t.minCount && st.amount >= t.minAmount) cur = t; else { next = t; break; }
@@ -698,6 +764,8 @@ function buildApplication(body, memberId, channel) {
     // 課税対象額（taxableBase）と税額は査定確定後・返送切替時に更新される
     taxMode: items.every((i) => i.taxMode === 'excl') ? 'excl' : (items.some((i) => i.taxMode === 'excl') ? 'mixed' : 'incl'),
     taxableBase: 0, taxAmount: 0,
+    // ランク買取アップ率は査定保存時に会員の現在ランクで確定する（申込時点では未確定）
+    rankTierId: null, rankTierName: '', rankBonusPercent: 0,
     signature: null, acceptedAt: null,
     paymentPhotos: [], paidAt: null, paymentAmountMemo: null, paidAmount: null,
   };
@@ -1096,7 +1164,9 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   // 会員の2段階認証設定も無効化する（データ保持モードでも、買い手・会員が一から設定し直せるように）
   for (const m of db.members) { m.mailAuthEnabled = false; }
   db.sessions = db.sessions.filter((s) => s.kind !== 'member-pending');
-  // ランクアイコンは店舗のブランディングのため、データ保持モードでも画像と設定を必ず消去する
+  // ランクアイコンは店舗のブランディングのため、データ保持モードでも画像と設定を必ず消去する。
+  // データ保持モードではランクの段階数・名前・条件・アップ率・特典はそのまま残し、
+  // 全消去モードでは初期値5段階（ノーマル〜シークレット、アイコンなし）に戻す
   for (const t of normalizeRankTiers(db.rankTiers)) deleteUploadFile(t.icon);
   db.rankTiers = normalizeRankTiers(db.rankTiers).map((t) => ({ ...t, icon: '' }));
   if (wipe) {
@@ -1173,6 +1243,7 @@ route('GET', '/api/admin/overview', async (req, res) => {
           memberNumber: mem && !mem.withdrawn ? (mem.memberNumber || '') : '',
           memberRank: mem && !mem.withdrawn ? rankFor(a.memberId).tier.name : null,
           memberRankIcon: mem && !mem.withdrawn ? (rankFor(a.memberId).tier.icon || '') : '',
+          memberRankBonusPercent: mem && !mem.withdrawn ? rankFor(a.memberId).tier.bonusPercent : 0,
           // 申込時点の照合用：申込した会員の本人確認ステータス（退会済み・ゲストは null）
           memberIdVerifyStatus: mem && !mem.withdrawn ? ((mem.idVerify && mem.idVerify.status) || 'none') : null,
         };
@@ -1203,6 +1274,7 @@ function adminMemberDetail(m) {
   const summary = apps.slice(0, 20).map((a) => ({
     id: a.id, number: a.number, method: a.method, channel: a.channel || 'online', status: a.status,
     createdAt: a.createdAt, totalAmount: a.totalAmount, payableAmount: payableAmount(a),
+    rankTierId: a.rankTierId || null, rankTierName: a.rankTierName || '', rankBonusPercent: rankBonusPercentOf(a),
     taxMode: a.taxMode, taxAmount: a.taxAmount || 0, paidAt: a.paidAt || null, paidAmount: a.paidAmount != null ? a.paidAmount : null,
     acceptedAt: a.acceptedAt || null, hasSignature: !!a.signature,
     returnCount: (a.assessmentItems || []).filter((x) => x.returnStatus).length,
@@ -1629,10 +1701,20 @@ route('POST', '/api/admin/applications/:id/assessment', async (req, res, p) => {
     return { ...app.assessmentItems[i], grade, price, note: it.note || '', photos: Array.isArray(it.photos) ? it.photos.slice(0, 6) : [] };
   });
   app.totalAmount = total;
+  // ランク買取アップ率は査定提示時点で会員の現在ランクを確定させる。
+  // 査定額（1枚ごとの入力額）はアップ前の金額として扱い、お支払い額へ自動加算する
+  // （管理が手で上乗せする必要はない）。退会済み・会員なしは 0%
+  const mem = app.memberId ? db.members.find((m) => m.id === app.memberId) : null;
+  if (mem && !mem.withdrawn) {
+    const tier = rankFor(mem.id).tier;
+    app.rankTierId = tier.id; app.rankTierName = tier.name; app.rankBonusPercent = tier.bonusPercent;
+  } else {
+    app.rankTierId = null; app.rankTierName = ''; app.rankBonusPercent = 0;
+  }
   refreshAppTax(app);
   app.status = '査定額提示済み';
   saveDB();
-  send(res, 200, { ok: true, application: app });
+  send(res, 200, { ok: true, application: { ...app, payableAmount: payableAmount(app) } });
 });
 /* 店舗アイコン（店名の横に表示する画像）：管理画面から設定・差し替え・削除できる。
    未設定（空文字）のときはお客様画面に何も表示しない（従来どおり店名のみ） */
@@ -1669,26 +1751,71 @@ route('PUT', '/api/admin/settings', async (req, res) => {
   saveDB();
   send(res, 200, { ok: true });
 });
+/* 会員ランク条件の保存：2〜10段階。先頭（基本ランク）は条件0件／¥0・
+   買取アップ率0%に固定し、2段目以降は件数・累計金額とも下のランク以上
+   （単調非減少）でなければならない。買取アップ率の単調性は強制しない
+   （特典中心の上位ランクなど、店舗の自由な設計を妨げないため）。
+   アイコンは専用APIでのみ変更し、保存では既存アイコンをIDで引き継ぐ。
+   削除されたランクのアイコン画像ファイルは保存成功時に削除する */
 route('PUT', '/api/admin/rank-tiers', async (req, res) => {
   if (!needAdmin(req, res)) return;
   const b = await readBody(req);
-  if (!Array.isArray(b.tiers) || !b.tiers.length) return send(res, 400, { ok: false, error: 'ランク設定が必要です' });
-  // アイコンは専用APIでのみ変更する。名前・条件の保存では既存アイコンをIDで引き継ぐ
+  if (!Array.isArray(b.tiers) || b.tiers.length < RANK_TIER_MIN || b.tiers.length > RANK_TIER_MAX) {
+    return send(res, 400, { ok: false, error: `ランクは${RANK_TIER_MIN}〜${RANK_TIER_MAX}段階で設定してください` });
+  }
+  const curTiers = normalizeRankTiers(db.rankTiers);
   const curIcons = {};
-  for (const t of normalizeRankTiers(db.rankTiers)) curIcons[t.id] = t.icon;
+  for (const t of curTiers) curIcons[t.id] = t.icon;
+  // 整数項目の検証：数値文字列（管理画面の入力値）も受け付けるが、小数・負数・空欄は拒否する
+  const parseIntField = (v) => {
+    if (typeof v === 'number') return Number.isInteger(v) ? v : null;
+    if (typeof v === 'string' && /^-?\d+$/.test(v.trim())) return parseInt(v.trim(), 10);
+    return null;
+  };
   const tiers = [];
+  const seenIds = new Set();
   for (let i = 0; i < b.tiers.length; i++) {
-    const t = b.tiers[i] || {};
-    const id = (typeof t.id === 'string' && t.id) ? t.id : ('tier' + i);
+    const t = (b.tiers[i] && typeof b.tiers[i] === 'object') ? b.tiers[i] : {};
+    let id = typeof t.id === 'string' ? t.id.trim() : '';
+    if (!id) {
+      // ID未指定の新規ランクには一意で安定したIDを発行する（アイコン紐付け用）
+      do { id = 'tier-' + crypto.randomBytes(6).toString('hex'); } while (seenIds.has(id) || curIcons[id] !== undefined);
+    } else if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) {
+      return send(res, 400, { ok: false, error: 'ランクIDの形式が不正です' });
+    }
+    if (seenIds.has(id)) return send(res, 400, { ok: false, error: 'ランクIDが重複しています' });
+    seenIds.add(id);
     const name = typeof t.name === 'string' ? t.name.trim() : '';
     if (!name || name.length > 20) return send(res, 400, { ok: false, error: 'ランク名は1〜20文字で入力してください' });
+    let minCount = 0, minAmount = 0, bonusPercent = 0;
+    if (i > 0) {
+      minCount = parseIntField(t.minCount);
+      minAmount = parseIntField(t.minAmount);
+      if (minCount === null || minCount < 0 || minCount > RANK_MIN_COUNT_MAX) {
+        return send(res, 400, { ok: false, error: `「${name}」の条件（件数）は0〜${RANK_MIN_COUNT_MAX}の整数で入力してください` });
+      }
+      if (minAmount === null || minAmount < 0 || minAmount > RANK_MIN_AMOUNT_MAX) {
+        return send(res, 400, { ok: false, error: `「${name}」の条件（累計金額）は0〜${RANK_MIN_AMOUNT_MAX}の整数で入力してください` });
+      }
+      const bonus = (typeof t.bonusPercent === 'string' && t.bonusPercent.trim() === '') ? NaN : Number(t.bonusPercent);
+      if (!Number.isFinite(bonus) || bonus < 0 || bonus > RANK_BONUS_MAX) {
+        return send(res, 400, { ok: false, error: `「${name}」の買取アップ率は0〜${RANK_BONUS_MAX}%で入力してください` });
+      }
+      bonusPercent = bonus;
+      const prev = tiers[i - 1];
+      if (minCount < prev.minCount || minAmount < prev.minAmount) {
+        return send(res, 400, { ok: false, error: `「${name}」の条件は下のランク「${prev.name}」以上にしてください（件数・累計金額とも）` });
+      }
+    }
+    // 先頭（基本ランク）は入力値によらず 0件／¥0・アップ率0% に固定する
     tiers.push({
-      id, name,
-      minCount: Math.max(0, parseInt(t.minCount, 10) || 0), minAmount: Math.max(0, parseInt(t.minAmount, 10) || 0),
-      bonusPercent: yen(t.bonusPercent), perks: typeof t.perks === 'string' ? t.perks : '',
+      id, name, minCount, minAmount, bonusPercent,
+      perks: typeof t.perks === 'string' ? t.perks.slice(0, 200) : '',
       icon: curIcons[id] || '',
     });
   }
+  // 削除されたランクのアイコン画像を掃除する（残るランクのアイコンはIDで引き継ぎ済み）
+  for (const t of curTiers) if (!seenIds.has(t.id)) deleteUploadFile(t.icon);
   db.rankTiers = tiers;
   saveDB();
   send(res, 200, { ok: true, rankTiers: rankTiersView() });
@@ -1706,7 +1833,7 @@ route('POST', '/api/admin/rank-tiers/:id/icon', async (req, res, p) => {
   const buf = Buffer.from(m[2], 'base64');
   if (!buf.length || buf.length > 5 * 1024 * 1024) return send(res, 400, { ok: false, error: '画像サイズが大きすぎます（5MBまで）' });
   const ext = m[1] === 'jpeg' ? 'jpg' : 'png';
-  const fname = `rank-icon-${tier.id}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}.${ext}`;
+  const fname = `rank-icon-${String(tier.id).replace(/[^A-Za-z0-9_-]/g, '_')}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}.${ext}`;
   fs.writeFileSync(path.join(UPLOAD_DIR, fname), buf);
   deleteUploadFile(tier.icon);
   tier.icon = '/uploads/' + fname;
@@ -1940,7 +2067,9 @@ function buildAssessmentSlip(app) {
   }
   parts.push({ text: '-'.repeat(48) });
   parts.push({ lines: cpLineLR('査定合計', cpYen(app.totalAmount) + (app.taxMode === 'excl' ? '（税別）' : ''), 48) });
-  if (hasRet) parts.push({ lines: cpLineLR('返送分を除く小計', cpYen(payable - tax) + (app.taxMode === 'excl' ? '（税別）' : ''), 48) });
+  const bd = payableBreakdown(app);
+  if (hasRet) parts.push({ lines: cpLineLR('返送分を除く小計', cpYen(bd.base) + (app.taxMode === 'excl' ? '（税別）' : ''), 48) });
+  if (bd.uplift > 0) parts.push({ lines: cpLineLR(`ランクアップ（${app.rankTierName || ''} +${rankBonusPercentOf(app)}%）`, cpYen(bd.uplift), 48) });
   if (app.taxMode === 'mixed') parts.push({ lines: cpLineLR('うち税別カード分（課税対象）', cpYen(taxableBaseAmount(app)) + '（税別）', 48) });
   if (hasTax) parts.push({ lines: cpLineLR('消費税（10%）', cpYen(tax), 48) });
   parts.push({ bold: true });
