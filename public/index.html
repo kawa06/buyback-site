@@ -642,6 +642,11 @@ tr.memberHit td{background:var(--acc-soft)}
           <button type="button" class="btn" id="printFilterLabelsBtn">表示中のラベルを印刷</button>
           <button type="button" class="btn" id="cpLabelFilterBtn">表示中のラベルをプリンターへ送信</button>
         </div>
+        <div class="row" style="margin-top:8px;align-items:center">
+          <button type="button" class="btn danger" id="resetLabelsBtn">リセット</button>
+          <button type="button" class="btn danger" id="undoLabelBtn" disabled>一つ戻る</button>
+          <span class="mut">赤いボタンはラベル印刷記録の操作です。「リセット」は選択中（未選択なら表示中）の印刷記録を未印刷に戻します。「一つ戻る」は直前の印刷記録・リセットを1つ戻します。</span>
+        </div>
         <p class="mut">各カードには商品バーコード番号（C始まり）が自動発行されています。ラベルにはカード名・店頭買取価格・バーコード・番号が印字されます。バーコードはベクター（SVG）で印字されるため、拡大してもにじみません。Brother QLで印刷する場合は、印刷ダイアログで用紙を62mm幅ラベルに合わせ、倍率は100%（実際のサイズ）にしてください。読み取るとこの管理画面でそのカードが開きます。お客様画面には表示されません。「プリンターへ送信」は、ランク・店舗情報の「Star CloudPRNT プリンター連携」でラベルプリンターを有効化してURLを設定すると、Star mC-Label3 へ直接送れます（1カード=1枚・最大200枚）。同じカードのラベルは在庫・申込数にかかわらず1枚だけ印刷され、件数はカード数で表示されます。ブラウザ印刷では、印刷画面から戻った後に「ラベルを印刷しましたか？」と確認し、OKを押したときだけ印刷済みとして記録されます（印刷画面を開いただけ・キャンセルした場合は記録されません）。プリンターへ送信した場合は送信成功時点で記録されます。印刷時の店頭買取価格も残ります。受付終了・停止中のカードは未印刷・価格変更の件数と一括印刷の対象外です（「すべて」には表示されます）。あとで店頭買取価格を変えると「価格変更あり」に入ります。この記録が始まる前からあるカードは、印刷したかどうか分からないため「未印刷」として表示されます。</p>
       </div>
       <div id="aCards"></div>
@@ -1571,14 +1576,40 @@ function renderLabelFilter(){
   const tabs=[['all',`すべて（${list.length}）`],['unprinted',`未印刷（${un}）`],['changed',`価格変更あり（${ch}）`],['todo',`未印刷＋価格変更（${un+ch}）`]];
   box.innerHTML='<span>ラベル印刷の絞り込み：</span>'+tabs.map(([k,t])=>`<button type="button" class="btn${labelFilter===k?' primary':''}" data-label-filter="${k}">${t}</button>`).join('');
   box.querySelectorAll('[data-label-filter]').forEach(b=>b.onclick=()=>{labelFilter=b.dataset.labelFilter;renderAdminCards();});
+  renderLabelDangerButtons();
 }
+/* 赤い「リセット」「一つ戻る」ボタンの表示更新（通常の印刷ボタンとは分けて置く） */
+function renderLabelDangerButtons(){
+  const undo=adminData&&adminData.labelUndo;
+  const ub=$('#undoLabelBtn');
+  if(ub){ub.disabled=!(undo&&undo.canUndo);ub.textContent=undo&&undo.canUndo?`一つ戻る（${undo.label}）`:'一つ戻る';}
+  const rb=$('#resetLabelsBtn');
+  if(rb){
+    const sel=adminData?(adminData.cards||[]).filter(c=>labelSelectedIds.has(c.id)&&c.labelPrintedAt).length:0;
+    const shown=labelFilterList().filter(c=>c.labelPrintedAt).length;
+    rb.textContent=sel?`リセット（選択中${sel}件）`:`リセット（表示中${shown}件）`;
+    rb.disabled=!(sel||shown);
+  }
+}
+function applyLabelUpdates(r){
+  if(adminData&&r.cards)for(const u of r.cards){const t=(adminData.cards||[]).find(x=>x.id===u.id);if(t){t.labelPrintedAt=u.labelPrintedAt;t.labelPrintedPrice=u.labelPrintedPrice;}}
+  if(adminData&&r.labelUndo)adminData.labelUndo=r.labelUndo;
+  renderAdminCards();
+}
+/* 1件だけ印刷記録をリセット（確認なし。間違えたら「一つ戻る」で戻せる） */
+window.resetLabelRecord=async id=>{
+  try{
+    const r=await api('/api/admin/labels/reset',{method:'POST',headers:aHead(),body:JSON.stringify({ids:[id]})});
+    applyLabelUpdates(r); msg('ラベル印刷記録をリセットしました（未印刷に戻しました）',1);
+  }catch(e){msg('リセットに失敗しました：'+e.message);}
+};
 function renderAdminCards(){
   renderLabelFilter();
   const shown=labelFilterList();
   $('#aCards').innerHTML=shown.length?('<table><tr><th>ラベル</th><th>カード</th><th>商品バーコード</th><th>画像</th><th>店頭（素体）</th><th>郵送（素体）</th><th>種類別価格（店頭／郵送）</th><th>消費税</th><th>アップ率</th><th>バッジ</th><th>上限</th><th>申込済</th><th>状態</th><th>操作</th></tr>'+
-    shown.map(c=>`<tr><td><input type="checkbox" class="labelSel" value="${c.id}" style="width:auto" aria-label="ラベル印刷に選択" ${labelSelectedIds.has(c.id)?'checked':''}></td><td>${esc(c.name)}<br><span class="mut">${esc(c.category||'')}</span><br>${labelBadgeHtml(c)}</td><td class="memberNumberCell">${esc(c.barcodeNumber||'-')}</td><td>${c.image?`<img class="thumb-s" src="${c.image}" alt="">`:'<span class="mut">なし</span>'}<br><input type="file" accept="image/jpeg,image/png" id="ci-${c.id}" style="width:180px"><div class="row"><button class="btn" onclick="setCardImage('${c.id}')">${c.image?'差し替え':'設定'}</button>${c.image?`<button class="btn" onclick="delCardImage('${c.id}')">画像を削除</button>`:''}</div></td><td>${yen(c.storePrice)}</td><td>${yen(c.mailPrice)}</td><td>${KIND_DEFS.filter(k=>k.key!=='raw'&&kindConfigured(c,k.key)).map(k=>`${k.label} ${c[k.storeField]!=null?yen(c[k.storeField]):'-'}／${c[k.mailField]!=null?yen(c[k.mailField]):'-'}`).join('<br>')||'<span class="mut">設定なし</span>'}</td><td>${c.taxMode==='excl'?'税別':c.taxMode==='incl'?'税込み':`全体設定に従う（現在：${adminData.settings&&adminData.settings.taxMode==='excl'?'税別':'税込み'}）`}</td><td>+${c.bonusPercent}%</td><td>${c.badge||''}</td><td>${c.limitQuantity||'無制限'}</td><td>${c.appliedCount}枚${c.soldOut?'（受付終了）':''}</td><td>${c.active?'公開中':'停止'}</td><td><button class="btn" onclick="editCard('${c.id}')">編集</button> <button class="btn" onclick="printCardLabel('${c.id}')">ラベル印刷</button> <button class="btn" onclick="cpPrintCardLabel('${c.id}')">ラベルをプリンターへ送信</button> <button class="btn danger" onclick="delCard('${c.id}')">カードを削除</button></td></tr>`).join('')+'</table>')
+    shown.map(c=>`<tr><td><input type="checkbox" class="labelSel" value="${c.id}" style="width:auto" aria-label="ラベル印刷に選択" ${labelSelectedIds.has(c.id)?'checked':''}></td><td>${esc(c.name)}<br><span class="mut">${esc(c.category||'')}</span><br>${labelBadgeHtml(c)}</td><td class="memberNumberCell">${esc(c.barcodeNumber||'-')}</td><td>${c.image?`<img class="thumb-s" src="${c.image}" alt="">`:'<span class="mut">なし</span>'}<br><input type="file" accept="image/jpeg,image/png" id="ci-${c.id}" style="width:180px"><div class="row"><button class="btn" onclick="setCardImage('${c.id}')">${c.image?'差し替え':'設定'}</button>${c.image?`<button class="btn" onclick="delCardImage('${c.id}')">画像を削除</button>`:''}</div></td><td>${yen(c.storePrice)}</td><td>${yen(c.mailPrice)}</td><td>${KIND_DEFS.filter(k=>k.key!=='raw'&&kindConfigured(c,k.key)).map(k=>`${k.label} ${c[k.storeField]!=null?yen(c[k.storeField]):'-'}／${c[k.mailField]!=null?yen(c[k.mailField]):'-'}`).join('<br>')||'<span class="mut">設定なし</span>'}</td><td>${c.taxMode==='excl'?'税別':c.taxMode==='incl'?'税込み':`全体設定に従う（現在：${adminData.settings&&adminData.settings.taxMode==='excl'?'税別':'税込み'}）`}</td><td>+${c.bonusPercent}%</td><td>${c.badge||''}</td><td>${c.limitQuantity||'無制限'}</td><td>${c.appliedCount}枚${c.soldOut?'（受付終了）':''}</td><td>${c.active?'公開中':'停止'}</td><td><button class="btn" onclick="editCard('${c.id}')">編集</button> <button class="btn" onclick="printCardLabel('${c.id}')">ラベル印刷</button> <button class="btn" onclick="cpPrintCardLabel('${c.id}')">ラベルをプリンターへ送信</button>${c.labelPrintedAt?` <button class="btn danger" onclick="resetLabelRecord('${c.id}')">リセット</button>`:''} <button class="btn danger" onclick="delCard('${c.id}')">カードを削除</button></td></tr>`).join('')+'</table>')
     :'<p class="mut">この絞り込みに当てはまるカードはありません。</p>';
-  document.querySelectorAll('.labelSel').forEach(cb=>cb.onchange=()=>{if(cb.checked)labelSelectedIds.add(cb.value);else labelSelectedIds.delete(cb.value);});
+  document.querySelectorAll('.labelSel').forEach(cb=>cb.onchange=()=>{if(cb.checked)labelSelectedIds.add(cb.value);else labelSelectedIds.delete(cb.value);renderLabelDangerButtons();});
 }
 async function loadAdmin(){
   adminData=await api('/api/admin/overview',{headers:aHead()});
@@ -2151,7 +2182,7 @@ function askLabelPrinted(){
     msg('印刷済みには記録しませんでした'); return;
   }
   api('/api/admin/labels/mark-printed',{method:'POST',headers:aHead(),body:JSON.stringify({cardIds})})
-    .then(r=>{if(adminData&&r.cards)for(const u of r.cards){const t=(adminData.cards||[]).find(x=>x.id===u.id);if(t){t.labelPrintedAt=u.labelPrintedAt;t.labelPrintedPrice=u.labelPrintedPrice;}}renderAdminCards();msg('印刷済みとして記録しました',1);})
+    .then(r=>{applyLabelUpdates(r);msg('印刷済みとして記録しました',1);})
     .catch(e=>msg('印刷済みの記録に失敗しました：'+e.message));
 }
 window.addEventListener('afterprint',()=>askLabelPrinted());
@@ -2202,6 +2233,25 @@ window.printReceipt=aid=>{
   };
   const cpOne=$('#eCpLabelPrint');
   if(cpOne)cpOne.onclick=()=>{if(editingCardId)sendLabelsToPrinter([editingCardId]);};
+  /* 一括リセット：選択中があれば選択中、なければ表示中の印刷記録を未印刷に戻す（件数を確認してから） */
+  const rst=$('#resetLabelsBtn');
+  if(rst)rst.onclick=async()=>{
+    const sel=adminData?(adminData.cards||[]).filter(c=>labelSelectedIds.has(c.id)&&c.labelPrintedAt):[];
+    const targets=sel.length?sel:labelFilterList().filter(c=>c.labelPrintedAt);
+    if(!targets.length){msg('リセットできる印刷記録がありません');return;}
+    if(!confirm(`ラベル印刷記録をリセットしますか？（${targets.length}件）\n対象は「未印刷」に戻ります。直後なら「一つ戻る」で戻せます。`))return;
+    try{
+      const r=await api('/api/admin/labels/reset',{method:'POST',headers:aHead(),body:JSON.stringify({ids:targets.map(c=>c.id)})});
+      applyLabelUpdates(r); msg(`ラベル印刷記録をリセットしました（${r.count}件）`,1);
+    }catch(e){msg('リセットに失敗しました：'+e.message);}
+  };
+  const und=$('#undoLabelBtn');
+  if(und)und.onclick=async()=>{
+    try{
+      const r=await api('/api/admin/labels/undo',{method:'POST',headers:aHead(),body:JSON.stringify({})});
+      applyLabelUpdates(r); msg(`一つ戻しました（${r.count}件）`,1);
+    }catch(e){msg('一つ戻るに失敗しました：'+e.message);}
+  };
 })();
 
 /* ---- Star CloudPRNT プリンター連携（店舗管理のみ） ---- */
