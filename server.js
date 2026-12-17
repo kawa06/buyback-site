@@ -2759,9 +2759,11 @@ route('POST', '/api/admin/cloudprnt/print-assessment', async (req, res) => {
 /* 商品バーコードラベルをラベルプリンターへ送る（1カード=1ジョブ・最大200件） */
 route('POST', '/api/admin/cloudprnt/print-labels', async (req, res) => {
   if (!needAdmin(req, res)) return;
+  ensureCloudPrnt();
+  if (!db.settings.cloudPrnt.label.enabled) return send(res, 400, { ok: false, error: 'ラベルプリンターが無効です。CloudPRNT設定で有効にしてください（送信失敗時は印刷済みに記録されません）' });
   const b = await readBody(req);
   let cards;
-  if (b.all === true) cards = [...db.cards];
+  if (b.all === true) cards = db.cards.filter((c) => c.active && !(c.limitQuantity > 0 && appliedCount(c.id) >= c.limitQuantity)); // 全カード送信でも受付終了・停止中は対象外
   else if (Array.isArray(b.cardIds)) {
     const ids = [...new Set(b.cardIds.map((x) => String(x)))];
     cards = ids.map((id) => db.cards.find((c) => c.id === id)).filter(Boolean);
