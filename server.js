@@ -213,6 +213,7 @@ function defaultDB() {
        label72295: { offsetX: 0, offsetY: 0, start: 1}, // エーワン72295ラベル調整（ずらしmm・開始位置）
  email: null, // メール通知（Resend）設定。normalizeEmailSettings で補完する（APIキーはサーバー側のみ）
  emailVerifyOnRegister: true, // 会員登録時のメール認証（初期値ON。Resend未設定・無効の間は自動バイパス）
+ rankingEnabled: true, // お客様向けランキング表示（初期値ON。OFFでメニュー・ページ・APIを隠す）
     },
     rankTiers: JSON.parse(JSON.stringify(DEFAULT_RANK_TIERS)),
     cards: [], applications: [], members: [], sessions: [], mailCodes: [], inquiries: [], notices: [], printJobs: [],
@@ -262,6 +263,8 @@ function loadDB() {
     // 会員登録時のメール認証は後から追加した項目。旧データ・不正値は初期値（有効）にする。
     // Resend未設定・無効の間は自動バイパスされるため、既存サイトの登録は止まらない
     if (typeof db.settings.emailVerifyOnRegister !== 'boolean') db.settings.emailVerifyOnRegister = true;
+    // ランキング表示は後から追加した項目。旧データ・不正値は初期値（表示する）にする
+    if (typeof db.settings.rankingEnabled !== 'boolean') db.settings.rankingEnabled = true;
     ensurePendingRegistrations(); // 仮登録（認証コード待ち）の正規化・期限切れ破棄
     if (!Array.isArray(db.sessions)) db.sessions = [];
     const sessionsBefore = db.sessions.length;
@@ -294,6 +297,10 @@ function loadDB() {
       if (typeof m.idImage !== 'string') m.idImage = '';
       // メール認証日時は後から追加した項目。既存会員は未認証表示（遡って認証は求めない）
       if (typeof m.emailVerifiedAt !== 'string') m.emailVerifiedAt = null;
+      // ニックネーム（ランキング表示名・任意）とランキング非表示設定は後から追加した項目。
+      // 旧会員は未設定（氏名マスク表示）・表示する（opt-outなし）で補完する
+      if (typeof m.nickname !== 'string') m.nickname = '';
+      if (typeof m.rankingOptOut !== 'boolean') m.rankingOptOut = false;
     }
     // 会員番号は後から追加した項目。旧会員には起動時に連番で補完する。
     // 正規形式で重複していない既存番号はそのまま保持し（再起動しても変わらない）、
@@ -370,6 +377,8 @@ function loadDB() {
       // ラベル印刷記録は後から追加した項目。旧カードは印刷履歴不明のため「未印刷」(null)で補完する
       if (c.labelPrintedAt !== null && typeof c.labelPrintedAt !== 'string') { c.labelPrintedAt = null; migrated = true; }
       if (c.labelPrintedPrice !== null && !(Number.isInteger(c.labelPrintedPrice) && c.labelPrintedPrice >= 0)) { c.labelPrintedPrice = null; migrated = true; }
+      // 「新着」バッジの3日期限：旧カードは登録日時が無いため、移行時点を起点にして3日表示する
+      if (c.badge === '新着' && !c.newBadgeAt) { c.newBadgeAt = new Date().toISOString(); migrated = true; }
     }
     // 商品バーコード番号は後から追加した項目。旧カードには起動時に連番で補完する。
     // 正規形式で重複していない既存番号はそのまま保持し（印刷済みラベルと食い違わない）、
@@ -603,11 +612,24 @@ function labelUndoView() {
   if (!h) return { canUndo: false, label: '' };
   return { canUndo: true, label: (h.type === 'reset' ? '直前のリセット' : '直前の印刷記録') + h.items.length + '件' };
 }
+/* 「新着」バッジは付けた日時（newBadgeAt）から3日で自動的に消える（販売サイトと共通） */
+const NEW_BADGE_TTL_MS = 3 * 24 * 60 * 60 * 1000;
+function newBadgeEffective(c, nowMs = Date.now()) {
+  if (c.badge !== '新着') return false;
+  const t = Date.parse(c.newBadgeAt || '');
+  return Number.isFinite(t) && t > 0 && nowMs < t + NEW_BADGE_TTL_MS;
+}
+function newBadgeExpiresAt(c) {
+  const t = Date.parse(c.newBadgeAt || '');
+  return c.badge === '新着' && Number.isFinite(t) && t > 0 ? new Date(t + NEW_BADGE_TTL_MS).toISOString() : null;
+}
 function publicCard(c, forAdmin) {
   const applied = appliedCount(c.id);
   const limit = c.limitQuantity || 0;
   const remaining = limit > 0 ? Math.max(0, limit - applied) : null;
-  const out = { ...c, taxMode: cardTaxModeOf(c.taxMode), appliedCount: applied, remainingCount: remaining, soldOut: remaining === 0 };
+  const out = { ...c, taxMode: cardTaxModeOf(c.taxMode), appliedCount: applied, remainingCount: remaining, soldOut: remaining === 0,
+    badge: c.badge === '新着' && !newBadgeEffective(c) ? '' : (c.badge || ''),
+    newBadgeExpiresAt: newBadgeExpiresAt(c) };
   if (!forAdmin) { delete out.barcodeNumber; delete out.labelPrintedAt; delete out.labelPrintedPrice; }
   return out;
 }
@@ -663,13 +685,133 @@ function deleteIdImage(m) {
   m.idImage = '';
 }
 
+/* ---- ランキング（お客様向け） ----
+   種別は4つ。全て会員（退会済みを除く）の申込だけを集計し、ゲスト申込・
+   削除済み会員の申込は含めない。表示名は販売サイトのオークションと同じで、
+   ニックネーム設定時はニックネーム、未設定時は氏名の先頭1文字＋「***」。
+   実名・メール・会員ID・会員番号はランキングAPIに一切含めない。
+   - amount（買取金額）: 「支払い完了」申込の支払額の合計。支払額は
+     paidAmount（振込完了時に記録した実際に支払った額。金額メモがあれば
+     その額、無ければ返送分を除くお支払い額）。paidAmount が無い旧申込は
+     totalAmount（査定合計）で代用する（ランク実績 memberStats と同じ）。
+     一部返送・返送切替は、支払い完了後に切り替えても paidAmount は自動で
+     書き換わらないため、保存されている最終の paidAmount をそのまま使う。
+   - count（買取回数）: 「支払い完了」申込の件数。
+   - applications（申込回数）: ステータスを問わない全申込の件数。進行中の
+     申込だけでなく、キャンセル・辞退（返送）・返送済みも「申し込んだ事実」
+     として数える（支払い完了かどうかは問わない）。
+   - maxAmount（最高買取額）: 「支払い完了」申込1件あたりの支払額
+     （amount と同じ paidAmount 基準）の最大値。
+   期間は全期間（all）と今月（month、日本時間の当月）の切替。今月の判定日は
+   amount／count／maxAmount が支払い完了日時（paidAt、無い旧申込は申込日時
+   createdAt）、applications が申込日時（createdAt）。
+   並び順は値の降順、同値は直近の対象申込日時が新しい順、それも同値なら
+   会員登録日時が古い順。順位は同値同順位（1位・2位・2位・4位方式）。
+   「ランキングに表示しない」（rankingOptOut）の会員は公開リストから除き、
+   公開リストの順位は除いた後の並びで付け直す（欠番で非表示会員の存在が
+   分からないようにするため）。本人の順位だけは、表示中の会員に自分を
+   入れた場合の順位として本人にだけ返す。値が0の会員は順位なし（null）。
+   公開リストは上位20件まで（20位境界の同値は20件で打ち切る） */
+const RANKING_TYPES = {
+  amount: { unit: '円' },
+  count: { unit: '回' },
+  applications: { unit: '回' },
+  maxAmount: { unit: '円' },
+};
+function rankingEnabled() { return !db.settings || db.settings.rankingEnabled !== false; }
+/* 表示名のマスク（先頭1文字＋伏せ字）。販売サイトのオークションと同じ表現 */
+function maskName(name) {
+  const s = String(name || '');
+  return s ? [...s][0] + '***' : '';
+}
+/* ニックネーム検証：任意・前後空白除去・20文字以内（コードポイント数）・制御文字不可。
+   空文字は未設定。販売サイトと同じ検証 */
+function validateNickname(v) {
+  if (v === undefined) return { value: undefined };
+  const s = String(v == null ? '' : v).trim();
+  if (/[\u0000-\u001F\u007F]/.test(s)) return { error: 'ニックネームに使えない文字が含まれています' };
+  if ([...s].length > 20) return { error: 'ニックネームは20文字以内で入力してください' };
+  return { value: s };
+}
+function rankingDisplayName(m) {
+  return (!m.withdrawn && m.nickname) ? m.nickname : maskName(m.name);
+}
+/* 日本時間での年月（YYYY-MM）。判定できない日時は null */
+function rankingJstMonth(iso) {
+  const t = Date.parse(iso || '');
+  if (!Number.isFinite(t)) return null;
+  return new Date(t + 9 * 60 * 60 * 1000).toISOString().slice(0, 7);
+}
+/* 申込1件の支払額（ランキング・ランク実績共通の基準。上のコメント参照） */
+function rankingPaidAmountOf(a) {
+  return yen(a.paidAmount != null ? a.paidAmount : (a.totalAmount || 0));
+}
+function computeRanking(type, period) {
+  const thisMonth = rankingJstMonth(new Date().toISOString());
+  const byMember = new Map();
+  for (const a of db.applications) {
+    if (!a.memberId) continue;
+    let dateIso;
+    if (type === 'applications') {
+      dateIso = a.createdAt; // 全ステータスを申込日時で数える
+    } else {
+      if (a.status !== '支払い完了') continue;
+      dateIso = a.paidAt || a.createdAt;
+    }
+    if (period === 'month' && rankingJstMonth(dateIso) !== thisMonth) continue;
+    let e = byMember.get(a.memberId);
+    if (!e) { e = { memberId: a.memberId, value: 0, latestAt: '' }; byMember.set(a.memberId, e); }
+    if (type === 'amount') e.value += rankingPaidAmountOf(a);
+    else if (type === 'maxAmount') e.value = Math.max(e.value, rankingPaidAmountOf(a));
+    else e.value += 1; // count / applications
+    if (String(dateIso || '') > e.latestAt) e.latestAt = String(dateIso || '');
+  }
+  const rows = [];
+  for (const e of byMember.values()) {
+    const m = db.members.find((x) => x.id === e.memberId);
+    if (!m || m.withdrawn || !(e.value > 0)) continue;
+    rows.push({ member: m, value: e.value, latestAt: e.latestAt });
+  }
+  rows.sort((x, y) => y.value - x.value
+    || String(y.latestAt).localeCompare(String(x.latestAt))
+    || String(x.member.createdAt || '').localeCompare(String(y.member.createdAt || ''))
+    || String(x.member.id).localeCompare(String(y.member.id)));
+  return rows;
+}
+/* 公開リスト（opt-out除外・上位20件・同値同順位）と、ログイン中本人の順位を組み立てる。
+   本人の順位は「表示中の会員＋自分」の中での順位（自分がopt-outでも本人にだけ返す） */
+function rankingView(type, period, me) {
+  const rows = computeRanking(type, period);
+  const shown = rows.filter((r) => !r.member.rankingOptOut);
+  const entries = [];
+  let prevValue = null, prevRank = 0;
+  shown.slice(0, 20).forEach((r, i) => {
+    const rank = (prevValue !== null && r.value === prevValue) ? prevRank : i + 1;
+    prevValue = r.value; prevRank = rank;
+    entries.push({ rank, name: rankingDisplayName(r.member), value: r.value, isMe: !!(me && r.member.id === me.id) });
+  });
+  let meView = null;
+  if (me) {
+    const mine = rows.find((r) => r.member.id === me.id);
+    const value = mine ? mine.value : 0;
+    meView = {
+      rank: value > 0 ? 1 + shown.filter((r) => r.member.id !== me.id && r.value > value).length : null,
+      name: rankingDisplayName(me),
+      value,
+      optOut: !!me.rankingOptOut,
+      inTop20: entries.some((e) => e.isMe),
+    };
+  }
+  return { entries, me: meView };
+}
+
 /* 会員情報の公開用表現（パスワードハッシュは含めない）。
    idVerify はステータス等の最小限だけを含め、書類画像のファイル名（idImage）は絶対に含めない */
 function memberPublic(m) {
   const iv = m.idVerify || defaultIdVerify();
   return {
     // 会員番号は本人（マイページの会員証）と店舗管理だけに返す。公開APIには含めない
-    id: m.id, memberNumber: m.memberNumber || '', name: m.name, email: m.email, phone: m.phone, address: m.address || '', bank: m.bank || '',
+    id: m.id, memberNumber: m.memberNumber || '', name: m.name, nickname: m.nickname || '', rankingOptOut: !!m.rankingOptOut, email: m.email, phone: m.phone, address: m.address || '', bank: m.bank || '',
     bankDetail: { ...(m.bankDetail || defaultBankDetail()) },
     idVerify: { status: iv.status || 'none', docType: iv.docType || '', submittedAt: iv.submittedAt || '', verifiedAt: iv.verifiedAt || '', rejectNote: iv.rejectNote || '' },
     pointBalance: pointBalanceOf(m.id),
@@ -1915,7 +2057,7 @@ route('GET', '/api/public', async (req, res) => {
   const s = db.settings;
   send(res, 200, {
     ok: true,
-    shop: { name: s.shopName, icon: imageUrlOrEmpty(s.shopIcon), taxMode: taxModeOf(s.taxMode), address: s.address, hours: s.hours, permitNumber: s.permitNumber, shippingAddress: s.shippingAddress, sisterSiteUrl: linkSettings().peerUrl || '' },
+    shop: { name: s.shopName, icon: imageUrlOrEmpty(s.shopIcon), taxMode: taxModeOf(s.taxMode), address: s.address, hours: s.hours, permitNumber: s.permitNumber, shippingAddress: s.shippingAddress, sisterSiteUrl: linkSettings().peerUrl || '', rankingEnabled: rankingEnabled() },
     cards: db.cards.filter((c) => c.active).map((c) => publicCard(c)),
     notices: sortNotices(db.notices.filter((n) => n.published)).map(publicNotice),
     categories: [...new Set(db.cards.map((c) => c.category).filter(Boolean))],
@@ -1923,13 +2065,28 @@ route('GET', '/api/public', async (req, res) => {
     memberRegisterEmailVerify: regVerifyActive(), // 会員登録時に認証コードを送るか（登録画面の案内表示用）
   });
 });
+/* ランキングAPI：管理設定でOFFのときは404（メニュー・ページも隠す）。
+   ログイン中会員がいれば本人の順位・値を me に含める（未ログイン・無効トークンは
+   ゲスト扱いで公開リストだけ返す）。実名・メール・会員IDは含めない */
+route('GET', '/api/ranking', async (req, res) => {
+  if (!rankingEnabled()) return send(res, 404, { ok: false, error: 'ランキングは現在表示されていません', rankingEnabled: false });
+  const q = new URL(req.url, 'http://localhost').searchParams;
+  const type = q.get('type') || 'amount';
+  const period = q.get('period') || 'all';
+  if (!RANKING_TYPES[type]) return send(res, 400, { ok: false, error: 'ランキングの種類が不正です' });
+  if (!['all', 'month'].includes(period)) return send(res, 400, { ok: false, error: 'ランキングの期間が不正です' });
+  const s = getSession(req, 'member');
+  const me = s ? db.members.find((x) => x.id === s.ownerId && !x.withdrawn) : null;
+  const view = rankingView(type, period, me || null);
+  send(res, 200, { ok: true, type, period, unit: RANKING_TYPES[type].unit, entries: view.entries, me: view.me });
+});
 function memberEmailTaken(email) {
   return db.members.some((m) => m.email === email);
 }
 /* 会員レコードを作成する（認証コード確認後、または認証バイパス時の登録確定）。
    emailVerifiedAt は認証コードを確認できた場合のみ入り、それ以外は null（未認証） */
 function completeRegistration(profile, emailVerifiedAt) {
-  const m = { id: uid(), memberNumber: nextMemberNumber(), name: profile.name, email: profile.email, phone: profile.phone, address: profile.address || '', bank: profile.bank || '', bankDetail: defaultBankDetail(), idVerify: defaultIdVerify(), idImage: '', passHash: profile.passHash, createdAt: new Date().toISOString(), agreedAt: profile.agreedAt || new Date().toISOString(), emailVerifiedAt: emailVerifiedAt || null };
+  const m = { id: uid(), memberNumber: nextMemberNumber(), name: profile.name, nickname: profile.nickname || '', rankingOptOut: false, email: profile.email, phone: profile.phone, address: profile.address || '', bank: profile.bank || '', bankDetail: defaultBankDetail(), idVerify: defaultIdVerify(), idImage: '', passHash: profile.passHash, createdAt: new Date().toISOString(), agreedAt: profile.agreedAt || new Date().toISOString(), emailVerifiedAt: emailVerifiedAt || null };
   db.members.push(m); saveDB();
   linkEnqueueProfile(m);
   return m;
@@ -1941,21 +2098,30 @@ route('POST', '/api/member/register', async (req, res) => {
   if (b.agreed !== true) return send(res, 400, { ok: false, error: '利用規約とプライバシーポリシーへの同意が必要です' });
   const email = String(b.email).trim();
   if (memberEmailTaken(email)) return send(res, 400, { ok: false, error: 'そのメールアドレスは登録済みです' });
+  // ニックネームは任意（ランキング等の表示名。未設定なら氏名マスク表示）
+  const nick = validateNickname(b.nickname);
+  if (nick.error) return send(res, 400, { ok: false, error: nick.error });
   // 住所・振込先は任意（登録後でもマイページから登録・変更できる）。
   // パスワードは仮登録の時点ですぐハッシュ化し、平文は保持・送信・記録しない
   const profile = {
-    name: b.name, email, phone: b.phone,
+    name: b.name, nickname: nick.value || '', email, phone: b.phone,
     address: typeof b.address === 'string' ? b.address.trim() : '',
     bank: typeof b.bank === 'string' ? b.bank.trim() : '',
     passHash: hashPassword(b.password), agreedAt: new Date().toISOString(),
   };
   await startRegistration(req, res, profile);
 });
-/* 会員プロフィールの編集：ログイン中の会員本人だけが、自分の氏名・電話・住所・振込先を変更できる（メールは変更対象外） */
+/* 会員プロフィールの編集：ログイン中の会員本人だけが、自分の氏名・ニックネーム・ランキング表示設定・電話・住所・振込先を変更できる（メールは変更対象外） */
 route('PUT', '/api/member/profile', async (req, res) => {
   const m = needMember(req, res);
   if (!m) return;
   const b = await readBody(req);
+  // ニックネーム・ランキング非表示は先に検証し、不正なら何も変更しない
+  const nick = validateNickname(b.nickname);
+  if (nick.error) return send(res, 400, { ok: false, error: nick.error });
+  if (b.rankingOptOut !== undefined && typeof b.rankingOptOut !== 'boolean') return send(res, 400, { ok: false, error: 'ランキング表示設定が不正です' });
+  if (nick.value !== undefined) m.nickname = nick.value;
+  if (b.rankingOptOut !== undefined) m.rankingOptOut = b.rankingOptOut;
   if (b.name !== undefined) {
     const v = String(b.name).trim();
     if (!v) return send(res, 400, { ok: false, error: '氏名は必須です' });
@@ -2033,6 +2199,7 @@ route('POST', '/api/member/withdraw', async (req, res) => {
   }
   // 会員レコードの匿名化（レコード自体は残し、お客様一覧で「退会済み」と分かるようにする）
   m.name = WITHDRAWN_NAME;
+  m.nickname = ''; m.rankingOptOut = false; // ランキング表示名・非表示設定も退会で消す（ランキングからも外れる）
   m.email = `withdrawn-${m.id}@withdrawn.invalid`; // 元のメールを消すことで、同じメールで再登録できる
   m.phone = ''; m.address = ''; m.bank = '';
   m.emailVerifiedAt = null;
@@ -2507,6 +2674,7 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   db.settings.shopName = 'カードショップ';
   db.settings.address = ''; db.settings.hours = ''; db.settings.permitNumber = ''; db.settings.shippingAddress = '';
   db.settings.taxMode = 'incl'; // 価格表示もデフォルト（消費税込み）に戻す
+  db.settings.rankingEnabled = true; // ランキング表示も初期値（表示する）に戻す。会員のニックネーム・非表示設定は会員データと一緒に扱う（全消去で消え、データ保持では残る）
   // CloudPRNTのトークン・印刷ジョブも必ず消去する（データ保持／全消去のどちらのモードでも。
   // 譲渡先が旧URLでプリンター接続できたり、旧ジョブ（お客様情報入り明細）が印刷されたりしないように）
   resetCloudPrnt();
@@ -2788,7 +2956,7 @@ route('GET', '/api/admin/overview', async (req, res) => {
       const st = memberStats(m.id);
       return {
         // 会員番号は退会済みでも廃番として表示する（店頭で古い会員証を読み取ったときの照合用）
-        id: m.id, memberNumber: m.memberNumber || '', name: m.name, email: m.email, phone: m.phone, address: m.address || '', bank: m.bank || '', createdAt: m.createdAt || '',
+        id: m.id, memberNumber: m.memberNumber || '', name: m.name, nickname: m.nickname || '', rankingOptOut: !!m.rankingOptOut, email: m.email, phone: m.phone, address: m.address || '', bank: m.bank || '', createdAt: m.createdAt || '',
         idVerifyStatus: (m.idVerify && m.idVerify.status) || 'none',
         emailVerified: !!m.emailVerifiedAt, emailVerifiedAt: m.emailVerifiedAt || null,
         withdrawn: !!m.withdrawn, withdrawnAt: m.withdrawnAt || '',
@@ -2797,7 +2965,7 @@ route('GET', '/api/admin/overview', async (req, res) => {
         paidCount: st.count, totalAmount: st.amount,
       };
     }),
-    settings: { shopName: db.settings.shopName, shopIcon: imageUrlOrEmpty(db.settings.shopIcon), taxMode: taxModeOf(db.settings.taxMode), address: db.settings.address, hours: db.settings.hours, permitNumber: db.settings.permitNumber, shippingAddress: db.settings.shippingAddress, label72295: normalizeLabel72295(db.settings.label72295) },
+    settings: { shopName: db.settings.shopName, shopIcon: imageUrlOrEmpty(db.settings.shopIcon), taxMode: taxModeOf(db.settings.taxMode), address: db.settings.address, hours: db.settings.hours, permitNumber: db.settings.permitNumber, shippingAddress: db.settings.shippingAddress, label72295: normalizeLabel72295(db.settings.label72295), rankingEnabled: rankingEnabled() },
     rankTiers: rankTiersView(), badges: BADGES, statuses: STATUSES,
   });
 });
@@ -3008,7 +3176,7 @@ route('POST', '/api/admin/cards', async (req, res) => {
   if (b.taxMode !== undefined && !CARD_TAX_MODES.includes(b.taxMode)) return send(res, 400, { ok: false, error: '消費税区分が不正です' });
   const card = {
     id: uid(), name: b.name, category: b.category || '', storePrice: yen(b.storePrice), mailPrice: yen(b.mailPrice),
-    bonusPercent: yen(b.bonusPercent), badge: BADGES.includes(b.badge) ? b.badge : '', limitQuantity: Math.max(0, parseInt(b.limitQuantity, 10) || 0),
+    bonusPercent: yen(b.bonusPercent), badge: BADGES.includes(b.badge) ? b.badge : '', newBadgeAt: b.badge === '新着' ? new Date().toISOString() : null, limitQuantity: Math.max(0, parseInt(b.limitQuantity, 10) || 0),
     active: b.active !== false, image: imageUrlOrEmpty(b.image), taxMode: cardTaxModeOf(b.taxMode),
   };
   // 種類別価格（PSA10／PSA9／PSA8以下／BOX／パック／未開封）：未指定・空欄は受付なし(null)
@@ -3077,7 +3245,7 @@ route('POST', '/api/admin/cards/bulk', async (req, res) => {
       id: uid(), name, category: String(item.category || '').trim(),
       storePrice: store.value || 0, mailPrice: mail.value || 0,
       ...kindPrices,
-      bonusPercent: bonus.value || 0, badge,
+      bonusPercent: bonus.value || 0, badge, newBadgeAt: badge === '新着' ? new Date().toISOString() : null,
       limitQuantity: limit.value ? Math.floor(limit.value) : 0,
       active: item.active !== false, image: '', taxMode: cardTaxModeOf(item.taxMode),
       // 一括登録でも商品バーコード番号を1件ずつ自動発行する
@@ -3114,7 +3282,12 @@ route('PUT', '/api/admin/cards/:id', async (req, res, p) => {
   // 種類別価格（PSA10／PSA9／PSA8以下／BOX／パック／未開封）：送られた項目だけ更新する。空欄は受付なし(null)
   for (const f of KIND_PRICE_FIELDS) if (b[f] !== undefined) card[f] = optPriceOrNull(b[f]);
   if (b.bonusPercent !== undefined) card.bonusPercent = yen(b.bonusPercent);
-  if (b.badge !== undefined) card.badge = BADGES.includes(b.badge) ? b.badge : '';
+  if (b.badge !== undefined) {
+    const nextBadge = BADGES.includes(b.badge) ? b.badge : '';
+    if (nextBadge !== '新着') card.newBadgeAt = null;
+    else if (!newBadgeEffective(card)) card.newBadgeAt = new Date().toISOString(); // 付け直し・期限切れからの再設定で3日を更新
+    card.badge = nextBadge;
+  }
   if (b.limitQuantity !== undefined) card.limitQuantity = Math.max(0, parseInt(b.limitQuantity, 10) || 0);
   if (b.active !== undefined) card.active = !!b.active;
   if (b.taxMode !== undefined) card.taxMode = b.taxMode;
@@ -3311,6 +3484,10 @@ route('PUT', '/api/admin/settings', async (req, res) => {
     db.settings.taxMode = b.taxMode;
   }
   if (b.label72295 !== undefined) db.settings.label72295 = normalizeLabel72295(b.label72295);
+  if (b.rankingEnabled !== undefined) {
+    if (typeof b.rankingEnabled !== 'boolean') return send(res, 400, { ok: false, error: 'ランキング表示設定が不正です' });
+    db.settings.rankingEnabled = b.rankingEnabled;
+  }
   saveDB();
   send(res, 200, { ok: true });
 });
