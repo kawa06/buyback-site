@@ -1877,7 +1877,7 @@ route('GET', '/api/public', async (req, res) => {
   const s = db.settings;
   send(res, 200, {
     ok: true,
-    shop: { name: s.shopName, icon: imageUrlOrEmpty(s.shopIcon), taxMode: taxModeOf(s.taxMode), address: s.address, hours: s.hours, permitNumber: s.permitNumber, shippingAddress: s.shippingAddress },
+    shop: { name: s.shopName, icon: imageUrlOrEmpty(s.shopIcon), taxMode: taxModeOf(s.taxMode), address: s.address, hours: s.hours, permitNumber: s.permitNumber, shippingAddress: s.shippingAddress, sisterSiteUrl: linkSettings().peerUrl || '' },
     cards: db.cards.filter((c) => c.active).map((c) => publicCard(c)),
     notices: sortNotices(db.notices.filter((n) => n.published)).map(publicNotice),
     categories: [...new Set(db.cards.map((c) => c.category).filter(Boolean))],
