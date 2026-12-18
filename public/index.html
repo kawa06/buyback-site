@@ -271,7 +271,7 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--ink);box
 .thumbWrap img.thumb{width:100%;aspect-ratio:63/88;object-fit:cover;display:block;border:none;border-radius:0;margin:0;background:var(--bg-sub)}
 .thumbNone{aspect-ratio:63/88;display:flex;align-items:center;justify-content:center;color:#c4c4c4;font-size:42px;font-weight:800;background:var(--bg-sub)}
 .pricePill{position:absolute;left:8px;bottom:8px;max-width:calc(100% - 16px);background:rgba(0,0,0,.72);color:#fff;font-weight:700;font-size:14px;line-height:1.3;padding:3px 10px;border-radius:999px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
-.badgeRow{position:absolute;top:8px;left:8px;display:flex;flex-direction:column;align-items:flex-start;gap:4px;max-width:calc(100% - 16px)}
+.badgeRow{position:absolute;top:8px;left:8px;display:flex;flex-direction:column;align-items:flex-start;gap:4px;max-width:calc(100% - 16px);pointer-events:none}
 .badgeRow .badge{margin:0}
 .card.soldout .thumbWrap img.thumb,.card.soldout .thumbNone{opacity:.55}
 .cardGrid[data-cols="list"] .thumbWrap{max-width:260px}
@@ -352,6 +352,7 @@ tr.memberHit td{background:var(--acc-soft)}
     <button data-view="list">買取リスト</button>
     <button data-view="cart">カート <span id="cartCount"></span></button>
     <button data-view="lookup">申込状況の確認</button>
+    <button data-view="ranking" id="rankingBtn" class="hidden">ランキング</button>
     <button data-view="contact">お問い合わせ <span id="drawerInqBadge"></span></button>
     <button id="drawerNotices">お知らせ</button>
     <button data-view="mypage" id="mypageBtn">マイページ <span id="drawerMyBadge"></span></button>
@@ -407,7 +408,7 @@ tr.memberHit td{background:var(--acc-soft)}
       <button data-m="mail">郵送買取</button>
     </div>
     <p class="mut">表示価格は選択中の買取方法の価格です。限定バッジのあるカードは、その方法でのみ申し込めます。</p>
-    <div class="viewSeg" id="viewSeg"><span class="lbl">表示</span><button data-v="list">1列</button><button data-v="2">2列</button><button data-v="3">3列</button><button data-v="4">4列</button><button data-v="5">5列</button></div>
+    <div class="viewSeg" id="viewSeg"><span class="lbl">表示</span><button data-v="list">1列</button><button data-v="2">2列</button><button data-v="3">3列</button><button data-v="4">4列</button><button data-v="5">5列</button><button type="button" class="chip" id="newBannerBtn" aria-pressed="false">新着バナー</button></div>
     <div class="cardGrid" id="cardGrid" data-cols="3"></div>
     <h3>店舗情報（特定商取引法に基づく表示）</h3>
     <div class="card" id="shopInfo"></div>
@@ -438,6 +439,26 @@ tr.memberHit td{background:var(--acc-soft)}
     <button class="btn primary" id="submitApp" style="width:100%">この内容で申し込む</button>
     <div id="appResult"></div>
     </div>
+  </section>
+
+  <!-- ランキング（買取金額／買取回数／申込回数／最高買取額 × 全期間／今月。管理設定でOFFならメニュー・ページとも隠す） -->
+  <section id="view-ranking" class="hidden">
+    <div class="listHead"><h2>ランキング</h2><button type="button" class="refreshBtn" onclick="location.reload()" aria-label="ページを更新" title="更新"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button></div>
+    <p class="backHome"><a href="#" onclick="show('list');return false;">← 買取リストに戻る</a></p>
+    <div class="chipRow" id="rankingTypeChips" role="group" aria-label="ランキングの種類">
+      <button type="button" class="chip on" data-rtype="amount">買取金額</button>
+      <button type="button" class="chip" data-rtype="count">買取回数</button>
+      <button type="button" class="chip" data-rtype="applications">申込回数</button>
+      <button type="button" class="chip" data-rtype="maxAmount">最高買取額</button>
+    </div>
+    <div class="seg" id="rankingPeriodSeg" style="margin:8px 0">
+      <button type="button" data-rperiod="all" class="on">全期間</button>
+      <button type="button" data-rperiod="month">今月</button>
+    </div>
+    <p class="mut" id="rankingNote"></p>
+    <div id="rankingMe"></div>
+    <div id="rankingList"><p class="mut">読み込み中…</p></div>
+    <p class="mut">表示名はニックネーム（未設定の方はお名前の先頭1文字＋＊＊＊）です。ニックネームと「ランキングに表示しない」設定はマイページの登録情報から変更できます。</p>
   </section>
 
   <!-- 状況確認 -->
@@ -480,6 +501,7 @@ tr.memberHit td{background:var(--acc-soft)}
     <div class="listHead"><h2>会員登録</h2><button type="button" class="refreshBtn" onclick="location.reload()" aria-label="ページを更新" title="更新"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button></div>
     <p class="backHome"><a href="#" onclick="show('list');return false;">← 買取リストに戻る</a></p>
     <label>お名前</label><input id="rName">
+    <label>ニックネーム（任意・20文字まで。ランキング等に表示されます。未設定の場合はお名前の先頭1文字＋＊＊＊で表示されます）</label><input id="rNickname" maxlength="20">
     <label>メールアドレス</label><input id="rEmail">
     <label>電話番号</label><input id="rPhone">
     <label>住所（任意）</label><input id="rAddress">
@@ -674,7 +696,7 @@ tr.memberHit td{background:var(--acc-soft)}
         <div class="row"><div style="flex:1"><label>パック 店頭価格（円・空欄=受付なし）</label><input id="aPackStore" type="number" min="0"></div><div style="flex:1"><label>パック 郵送価格（円・空欄=受付なし）</label><input id="aPackMail" type="number" min="0"></div></div>
         <div class="row"><div style="flex:1"><label>未開封 店頭価格（円・空欄=受付なし）</label><input id="aSealedStore" type="number" min="0"></div><div style="flex:1"><label>未開封 郵送価格（円・空欄=受付なし）</label><input id="aSealedMail" type="number" min="0"></div></div>
         <div class="row"><div style="flex:1"><label>買取アップ率（%）</label><input id="aBonus" type="number" min="0" value="0"></div><div style="flex:1"><label>買取上限枚数（0=無制限）</label><input id="aLimit" type="number" min="0" value="0"></div></div>
-        <label>バッジ</label><select id="aBadge"><option value="">なし</option></select>
+        <label>バッジ（「新着」は付けた日から3日で自動で消えます）</label><select id="aBadge"><option value="">なし</option></select>
         <label>消費税</label><select id="aTaxMode"><option value="">全体設定に従う</option><option value="incl">税込み</option><option value="excl">税別</option></select>
         <p class="mut">「全体設定に従う」は店舗情報の価格表示（消費税）と同じ扱いです。カードごとに税込み／税別を指定すると全体設定より優先され、税別のカードは査定額に消費税10%が加算されます（税込カードと混在できます）。</p>
         <label>カード画像（JPEG/PNG・任意。選ぶと切り取り調整が開きます）</label><input id="aImage" type="file" accept="image/jpeg,image/png">
@@ -752,7 +774,7 @@ tr.memberHit td{background:var(--acc-soft)}
         <div class="row"><div style="flex:1"><label>パック 店頭価格（円・空欄=受付なし）</label><input id="ePackStore" type="number" min="0"></div><div style="flex:1"><label>パック 郵送価格（円・空欄=受付なし）</label><input id="ePackMail" type="number" min="0"></div></div>
         <div class="row"><div style="flex:1"><label>未開封 店頭価格（円・空欄=受付なし）</label><input id="eSealedStore" type="number" min="0"></div><div style="flex:1"><label>未開封 郵送価格（円・空欄=受付なし）</label><input id="eSealedMail" type="number" min="0"></div></div>
         <div class="row"><div style="flex:1"><label>買取アップ率（%）</label><input id="eBonus" type="number" min="0"></div><div style="flex:1"><label>買取上限枚数（0=無制限）</label><input id="eLimit" type="number" min="0"></div></div>
-        <label>バッジ</label><select id="eBadge"><option value="">なし</option></select>
+        <label>バッジ（「新着」は付けた日から3日で自動で消えます）</label><select id="eBadge"><option value="">なし</option></select>
         <label>消費税</label><select id="eTaxMode"><option value="">全体設定に従う</option><option value="incl">税込み</option><option value="excl">税別</option></select>
         <p class="mut">「全体設定に従う」は店舗情報の価格表示（消費税）と同じ扱いです。カードごとに税込み／税別を指定すると全体設定より優先され、税別のカードは査定額に消費税10%が加算されます（税込カードと混在できます）。</p>
         <label>公開状態</label><select id="eActive"><option value="1">公開中</option><option value="0">停止</option></select>
@@ -851,6 +873,7 @@ tr.memberHit td{background:var(--acc-soft)}
       <label>価格表示（消費税）</label><select id="sTaxMode"><option value="incl">消費税込み（デフォルト）</option><option value="excl">消費税別（お支払い額に消費税10%を加算）</option></select>
       <p class="mut">全体設定です。税別にすると、登録価格・査定額は税抜として扱われ、お客様画面に「税別」と表示され、お支払い額に消費税10%（返送分を除く査定合計に対して切り捨て）が加わります。カードごとに消費税区分（全体設定に従う／税込み／税別）を指定した場合はカード側が優先され、税込カードと税別カードが混在した申込では税別カード分だけに消費税が加わります。過去の申込は変わりません。</p>
       <label>所在地</label><input id="sAddr"><label>営業時間</label><input id="sHours"><label>古物商許可番号</label><input id="sPermit"><label>宅配送付先</label><input id="sShip">
+      <label><input type="checkbox" id="sRankingEnabled" style="width:auto"> ランキングを表示する（買取金額・買取回数・申込回数・最高買取額。OFFにするとお客様メニュー・ページ・APIを隠します）</label>
       <button class="btn" id="aSaveSettings">店舗情報を保存</button>
       
 <h3>メール通知（Resend）</h3>
@@ -1065,7 +1088,7 @@ function show(view){
   const isAdmin=view==='admin';
   if(view==='terms'||view==='privacy')renderLegal();
   if(isAdmin)window.scrollTo(0,0);
-  if(view==='cart')renderCart(); if(view==='mypage')loadMypage(); if(view==='admin')initAdmin(); if(view==='contact')initContact();
+  if(view==='cart')renderCart(); if(view==='mypage')loadMypage(); if(view==='admin')initAdmin(); if(view==='contact')initContact(); if(view==='ranking')loadRanking();
   syncBottomNav(view);
 }
 const fmtDate=s=>s?new Date(s).toLocaleString('ja-JP'):'';
@@ -1143,6 +1166,7 @@ async function loadPublic(){
   $('#footShop').textContent=pub.shop.name;
   const tsn=$('#topShopName'); if(tsn)tsn.textContent=pub.shop.name;
   updateSisterSite(pub);
+  const rb=$('#rankingBtn'); if(rb)rb.classList.toggle('hidden',!(pub.shop&&pub.shop.rankingEnabled));
   renderShopIcon(pub.shop.icon||'');
   renderLegal();
   $('#shopInfo').innerHTML=`所在地：${pub.shop.address||'未設定'}<br>営業時間：${pub.shop.hours||'未設定'}<br>古物商許可番号：${pub.shop.permitNumber||'未設定'}<br>宅配送付先：${pub.shop.shippingAddress||'未設定'}`;
@@ -1152,6 +1176,39 @@ async function loadPublic(){
   renderNotices();
   renderCards();
 }
+/* ランキング：種別チップ（買取金額／買取回数／申込回数／最高買取額）×期間（全期間／今月）。
+   集計・表示名（ニックネーム／氏名マスク）・非表示設定の適用はサーバー側で行い、
+   ここでは結果の表示だけを行う。ログイン中は自分の順位も表示する */
+let rankingType='amount', rankingPeriod='all';
+const RANKING_NOTES={
+  amount:'支払い完了した買取の合計金額のランキングです（上位20名）。',
+  count:'支払い完了した買取の回数のランキングです（上位20名）。',
+  applications:'申込回数のランキングです（上位20名）。キャンセル・返送になった申込も含め、全ての申込を数えます。',
+  maxAmount:'1回の申込で支払い完了した最高金額のランキングです（上位20名）。',
+};
+function rankingValueText(v,unit){return unit==='円'?yen(v):Number(v||0).toLocaleString('ja-JP')+'回';}
+async function loadRanking(){
+  const list=$('#rankingList'), meEl=$('#rankingMe'), note=$('#rankingNote');
+  if(!list)return;
+  if(pub&&pub.shop&&!pub.shop.rankingEnabled){show('list');msg('ランキングは現在表示されていません');return;}
+  document.querySelectorAll('#rankingTypeChips .chip').forEach(b=>b.classList.toggle('on',b.dataset.rtype===rankingType));
+  document.querySelectorAll('#rankingPeriodSeg button').forEach(b=>b.classList.toggle('on',b.dataset.rperiod===rankingPeriod));
+  if(note)note.textContent=(rankingPeriod==='month'?'今月（日本時間）の':'全期間の')+RANKING_NOTES[rankingType];
+  list.innerHTML='<p class="mut">読み込み中…</p>'; if(meEl)meEl.innerHTML='';
+  try{
+    const r=await api('/api/ranking?type='+encodeURIComponent(rankingType)+'&period='+encodeURIComponent(rankingPeriod),memberToken?{headers:mHead()}:{});
+    const medals={1:'🥇',2:'🥈',3:'🥉'};
+    list.innerHTML=r.entries.length?r.entries.map(e=>`<div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:12px${e.isMe?';border-color:var(--acc);font-weight:700':''}"><span>${medals[e.rank]?medals[e.rank]+' ':''}${e.rank}位　${esc(e.name)}${e.isMe?'（あなた）':''}</span><span>${rankingValueText(e.value,r.unit)}</span></div>`).join(''):'<p class="mut">まだランキング対象の実績がありません。</p>';
+    if(meEl&&r.me){
+      meEl.innerHTML=`<div class="card"><b>あなたの順位：${r.me.rank?r.me.rank+'位':'圏外（対象実績なし）'}</b> ｜ ${esc(r.me.name)} ｜ ${rankingValueText(r.me.value,r.unit)}${r.me.optOut?'<br><span class="mut">「ランキングに表示しない」設定中のため、公開リストには表示されていません。</span>':''}</div>`;
+    }
+  }catch(e){
+    if(e.status===404){const rb=$('#rankingBtn');if(rb)rb.classList.add('hidden');show('list');msg('ランキングは現在表示されていません');return;}
+    list.innerHTML='<p class="mut">ランキングを読み込めませんでした。時間をおいて再度お試しください。</p>';
+  }
+}
+document.querySelectorAll('#rankingTypeChips .chip').forEach(b=>b.onclick=()=>{rankingType=b.dataset.rtype;loadRanking();});
+document.querySelectorAll('#rankingPeriodSeg button').forEach(b=>b.onclick=()=>{rankingPeriod=b.dataset.rperiod;loadRanking();});
 /* お知らせ（買取リストのトップに表示。タイトルをタップすると本文が開く。本文の改行はそのまま反映する） */
 function renderNotices(){
   const wrap=$('#homeNotices'); if(!wrap)return;
@@ -1202,10 +1259,13 @@ function syncBottomNav(view){
   const key=map[view]||'';
   document.querySelectorAll('.bottomNav button[data-bn]').forEach(b=>b.classList.toggle('on',b.dataset.bn===key));
 }
+let newBannerOnly=false;
 function renderCards(){
   const q=($('#q').value||'').toLowerCase(), cat=$('#catSel').value;
   const grid=$('#cardGrid'); grid.innerHTML='';
-  pub.cards.filter(c=>(!q||c.name.toLowerCase().includes(q))&&(!cat||c.category===cat)).forEach(c=>{
+  const nbBtn=$('#newBannerBtn');
+  if(nbBtn){const n=pub.cards.filter(c=>c.badge==='新着').length;nbBtn.textContent='新着バナー'+(n?'（'+n+'）':'');nbBtn.classList.toggle('on',newBannerOnly);nbBtn.setAttribute('aria-pressed',newBannerOnly?'true':'false');}
+  pub.cards.filter(c=>(!q||c.name.toLowerCase().includes(q))&&(!cat||c.category===cat)&&(!newBannerOnly||c.badge==='新着')).forEach(c=>{
     const blocked=(method==='mail'&&c.badge==='店頭買取限定')||(method==='store'&&c.badge==='郵送買取限定');
     const extraKinds=KIND_DEFS.filter(k=>k.key!=='raw'&&kindConfigured(c,k.key));
     const d=document.createElement('div'); d.className='card'+(c.soldOut?' soldout':'');
@@ -1220,17 +1280,18 @@ function renderCards(){
     d.querySelector('button').onclick=()=>{const qv=Math.max(1,parseInt($('#qty-'+c.id).value)||1); const kind=$('#kind-'+c.id).value; const key=c.id+'|'+kind; cart[key]=(cart[key]||0)+qv; updateCartCount(); msg('カートに入れました（'+kindDefOf(kind).label+'）',1);};
     grid.appendChild(d);
   });
-  if(!grid.children.length) grid.innerHTML='<p class="mut">該当するカードがありません。</p>';
+  if(!grid.children.length) grid.innerHTML='<p class="mut">'+(newBannerOnly?'新着バナーのカードはありません。':'該当するカードがありません。')+'</p>';
 }
 $('#q').oninput=renderCards; $('#catSel').onchange=renderCards;
+$('#newBannerBtn').onclick=()=>{newBannerOnly=!newBannerOnly;renderCards();};
 /* 買取リストの表示切替（リスト／2列／3列／4列／5列）。デフォルトは3列。選択は保存して次回も維持する */
 let cardView=localStorage.getItem('cardView')||'3';
 if(!['2','3','4','5','list'].includes(cardView))cardView='3';
 function applyCardView(){
   $('#cardGrid').dataset.cols=cardView;
-  document.querySelectorAll('#viewSeg button').forEach(b=>b.classList.toggle('on',b.dataset.v===cardView));
+  document.querySelectorAll('#viewSeg button[data-v]').forEach(b=>b.classList.toggle('on',b.dataset.v===cardView));
 }
-document.querySelectorAll('#viewSeg button').forEach(b=>b.onclick=()=>{cardView=b.dataset.v;try{localStorage.setItem('cardView',cardView);}catch(e){} applyCardView();});
+document.querySelectorAll('#viewSeg button[data-v]').forEach(b=>b.onclick=()=>{cardView=b.dataset.v;try{localStorage.setItem('cardView',cardView);}catch(e){} applyCardView();});
 applyCardView();
 document.querySelectorAll('#methodSeg button').forEach(b=>b.onclick=()=>{
   method=b.dataset.m;document.querySelectorAll('#methodSeg button').forEach(x=>x.classList.toggle('on',x===b));
@@ -1610,7 +1671,7 @@ function finishRegistration(r){
 $('#regBtn').onclick=async()=>{
   if(!$('#rAgree').checked){msg('利用規約とプライバシーポリシーへの同意が必要です');return;}
   try{
-    const r=await api('/api/member/register',{method:'POST',body:JSON.stringify({name:$('#rName').value,email:$('#rEmail').value.trim(),phone:$('#rPhone').value,address:$('#rAddress').value,bank:$('#rBank').value,password:$('#rPass').value,agreed:true})});
+    const r=await api('/api/member/register',{method:'POST',body:JSON.stringify({name:$('#rName').value,nickname:$('#rNickname').value,email:$('#rEmail').value.trim(),phone:$('#rPhone').value,address:$('#rAddress').value,bank:$('#rBank').value,password:$('#rPass').value,agreed:true})});
     if(r.verificationRequired){msg('認証コードをメールで送りました',1);showRegVerify(r.email,r.resendAfterSeconds);return;}
     finishRegistration(r);
   }catch(e){msg(e.message); if(e.verificationRequired&&e.email)showRegVerify(e.email,e.retryAfterSeconds);}
@@ -1778,6 +1839,8 @@ function renderMemberProfile(m){
   const bdEmpty=!bd.name&&!bd.branch&&!bd.type&&!bd.number&&!bd.holder;
   el.innerHTML=`<p class="mut">住所と振込先を登録しておくと、買取申込のたびに入力しなくても自動で入ります。申込時に別の住所・振込先で申し込むと、こちらも新しい内容に自動で更新されます。</p>
     <label>氏名</label><input id="pName" value="${escAttr(m.name)}">
+    <label>ニックネーム（任意・20文字まで。ランキング等に表示されます。空欄ならお名前の先頭1文字＋＊＊＊で表示されます）</label><input id="pNickname" maxlength="20" value="${escAttr(m.nickname||'')}">
+    <label><input type="checkbox" id="pRankingOptOut" style="width:auto" ${m.rankingOptOut?'checked':''}> ランキングに表示しない</label>
     <label>電話番号</label><input id="pPhone" value="${escAttr(m.phone)}">
     <label>住所</label><input id="pAddress" value="${escAttr(m.address)}">
     ${bdEmpty&&m.bank?`<p class="mut">現在の振込先の登録内容：${esc(m.bank)}<br>下の項目別入力で保存すると、この内容に上書きされます。</p>`:''}
@@ -1787,7 +1850,7 @@ function renderMemberProfile(m){
     <label>口座番号</label><input id="pBankNumber" value="${escAttr(bd.number)}">
     <label>口座名義</label><input id="pBankHolder" value="${escAttr(bd.holder)}">
     <button class="btn primary" id="pSave">登録情報を保存</button>`;
-  $('#pSave').onclick=async()=>{try{const bankDetail={name:$('#pBankName').value,branch:$('#pBankBranch').value,type:$('#pBankType').value,number:$('#pBankNumber').value,holder:$('#pBankHolder').value};const r=await api('/api/member/profile',{method:'PUT',headers:mHead(),body:JSON.stringify({name:$('#pName').value,phone:$('#pPhone').value,address:$('#pAddress').value,bankDetail})});myMember=r.member;msg('登録情報を保存しました',1);loadMypage();}catch(e){msg(e.message);}};
+  $('#pSave').onclick=async()=>{try{const bankDetail={name:$('#pBankName').value,branch:$('#pBankBranch').value,type:$('#pBankType').value,number:$('#pBankNumber').value,holder:$('#pBankHolder').value};const r=await api('/api/member/profile',{method:'PUT',headers:mHead(),body:JSON.stringify({name:$('#pName').value,nickname:$('#pNickname').value,rankingOptOut:$('#pRankingOptOut').checked,phone:$('#pPhone').value,address:$('#pAddress').value,bankDetail})});myMember=r.member;msg('登録情報を保存しました',1);loadMypage();}catch(e){msg(e.message);}};
 }
 /* 本人確認セクション：ステータスに応じて提出フォーム／確認中／確認済み／却下（再提出）を出し分ける。
    マイナンバーカードの裏面（個人番号）は絶対に扱わないため、表面のみと強く明記する */
@@ -1916,7 +1979,7 @@ function renderAdminCards(){
   renderLabelFilter();
   const shown=labelFilterList();
   $('#aCards').innerHTML=shown.length?('<table><tr><th>ラベル</th><th>カード</th><th>商品バーコード</th><th>画像</th><th>店頭（素体）</th><th>郵送（素体）</th><th>種類別価格（店頭／郵送）</th><th>消費税</th><th>アップ率</th><th>バッジ</th><th>上限</th><th>申込済</th><th>状態</th><th>操作</th></tr>'+
-    shown.map(c=>`<tr><td><input type="checkbox" class="labelSel" value="${c.id}" style="width:auto" aria-label="ラベル印刷に選択" ${labelSelectedIds.has(c.id)?'checked':''}></td><td>${esc(c.name)}<br><span class="mut">${esc(c.category||'')}</span><br>${labelBadgeHtml(c)}</td><td class="memberNumberCell">${esc(c.barcodeNumber||'-')}</td><td>${c.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${c.image}" alt="">`:'<span class="mut">なし</span>'}<br><input type="file" accept="image/jpeg,image/png" id="ci-${c.id}" style="width:180px"><div class="row"><button class="btn" onclick="setCardImage('${c.id}')">${c.image?'差し替え':'設定'}</button>${c.image?`<button class="btn" onclick="delCardImage('${c.id}')">画像を削除</button>`:''}</div></td><td>${yen(c.storePrice)}</td><td>${yen(c.mailPrice)}</td><td>${KIND_DEFS.filter(k=>k.key!=='raw'&&kindConfigured(c,k.key)).map(k=>`${k.label} ${c[k.storeField]!=null?yen(c[k.storeField]):'-'}／${c[k.mailField]!=null?yen(c[k.mailField]):'-'}`).join('<br>')||'<span class="mut">設定なし</span>'}</td><td>${c.taxMode==='excl'?'税別':c.taxMode==='incl'?'税込み':`全体設定に従う（現在：${adminData.settings&&adminData.settings.taxMode==='excl'?'税別':'税込み'}）`}</td><td>+${c.bonusPercent}%</td><td>${c.badge||''}</td><td>${c.limitQuantity||'無制限'}</td><td>${c.appliedCount}枚${c.soldOut?'（受付終了）':''}</td><td>${c.active?'公開中':'停止'}</td><td><button class="btn" onclick="editCard('${c.id}')">編集</button> <button class="btn" onclick="printCardLabel('${c.id}')">ラベル印刷</button> <button class="btn" onclick="cpPrintCardLabel('${c.id}')">ラベルをプリンターへ送信</button>${c.labelPrintedAt?` <button class="btn danger" onclick="resetLabelRecord('${c.id}')">リセット</button>`:''} <button class="btn danger" onclick="delCard('${c.id}')">カードを削除</button></td></tr>`).join('')+'</table>')
+    shown.map(c=>`<tr><td><input type="checkbox" class="labelSel" value="${c.id}" style="width:auto" aria-label="ラベル印刷に選択" ${labelSelectedIds.has(c.id)?'checked':''}></td><td>${esc(c.name)}<br><span class="mut">${esc(c.category||'')}</span><br>${labelBadgeHtml(c)}</td><td class="memberNumberCell">${esc(c.barcodeNumber||'-')}</td><td>${c.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${c.image}" alt="">`:'<span class="mut">なし</span>'}<br><input type="file" accept="image/jpeg,image/png" id="ci-${c.id}" style="width:180px"><div class="row"><button class="btn" onclick="setCardImage('${c.id}')">${c.image?'差し替え':'設定'}</button>${c.image?`<button class="btn" onclick="delCardImage('${c.id}')">画像を削除</button>`:''}</div></td><td>${yen(c.storePrice)}</td><td>${yen(c.mailPrice)}</td><td>${KIND_DEFS.filter(k=>k.key!=='raw'&&kindConfigured(c,k.key)).map(k=>`${k.label} ${c[k.storeField]!=null?yen(c[k.storeField]):'-'}／${c[k.mailField]!=null?yen(c[k.mailField]):'-'}`).join('<br>')||'<span class="mut">設定なし</span>'}</td><td>${c.taxMode==='excl'?'税別':c.taxMode==='incl'?'税込み':`全体設定に従う（現在：${adminData.settings&&adminData.settings.taxMode==='excl'?'税別':'税込み'}）`}</td><td>+${c.bonusPercent}%</td><td>${c.badge?esc(c.badge)+(c.badge==='新着'&&c.newBadgeExpiresAt?'（'+fmtDate(c.newBadgeExpiresAt)+'まで）':''):''}</td><td>${c.limitQuantity||'無制限'}</td><td>${c.appliedCount}枚${c.soldOut?'（受付終了）':''}</td><td>${c.active?'公開中':'停止'}</td><td><button class="btn" onclick="editCard('${c.id}')">編集</button> <button class="btn" onclick="printCardLabel('${c.id}')">ラベル印刷</button> <button class="btn" onclick="cpPrintCardLabel('${c.id}')">ラベルをプリンターへ送信</button>${c.labelPrintedAt?` <button class="btn danger" onclick="resetLabelRecord('${c.id}')">リセット</button>`:''} <button class="btn danger" onclick="delCard('${c.id}')">カードを削除</button></td></tr>`).join('')+'</table>')
     :'<p class="mut">この絞り込みに当てはまるカードはありません。</p>';
   document.querySelectorAll('.labelSel').forEach(cb=>cb.onchange=()=>{if(cb.checked)labelSelectedIds.add(cb.value);else labelSelectedIds.delete(cb.value);renderLabelDangerButtons();});
 }
@@ -2048,7 +2111,7 @@ async function loadAdmin(){
   loadSelectiveDelete();
   loadLink();
   renderRankRows();
-  const s=adminData.settings; $('#sName').value=s.shopName; renderShopIconAdmin();$('#sAddr').value=s.address;$('#sHours').value=s.hours;$('#sPermit').value=s.permitNumber;$('#sShip').value=s.shippingAddress;$('#sTaxMode').value=s.taxMode==='excl'?'excl':'incl';updateTaxNotes();
+  const s=adminData.settings; $('#sName').value=s.shopName; renderShopIconAdmin();$('#sAddr').value=s.address;$('#sHours').value=s.hours;$('#sPermit').value=s.permitNumber;$('#sShip').value=s.shippingAddress;$('#sTaxMode').value=s.taxMode==='excl'?'excl':'incl';const sre=$('#sRankingEnabled');if(sre)sre.checked=s.rankingEnabled!==false;updateTaxNotes();
 }
 $('#aAppFilter').onchange=()=>{appFilter=$('#aAppFilter').value;renderAdminApps();};
 /* 履歴用：査定結果の読み取り専用表示（明細・状態・査定額・写真・返送状況）。
@@ -3682,7 +3745,7 @@ $('#sIconDel').onclick=async()=>{
   try{await api('/api/admin/shop-icon',{method:'DELETE',headers:aHead()});
     msg('店舗アイコンを削除しました',1);loadAdmin();loadPublic();}catch(e){msg(e.message);}
 };
-$('#aSaveSettings').onclick=async()=>{try{await api('/api/admin/settings',{method:'PUT',headers:aHead(),body:JSON.stringify({shopName:$('#sName').value,address:$('#sAddr').value,hours:$('#sHours').value,permitNumber:$('#sPermit').value,shippingAddress:$('#sShip').value,taxMode:$('#sTaxMode').value})});msg('保存しました',1);loadAdmin();loadPublic();}catch(e){msg(e.message);}};
+$('#aSaveSettings').onclick=async()=>{try{await api('/api/admin/settings',{method:'PUT',headers:aHead(),body:JSON.stringify({shopName:$('#sName').value,address:$('#sAddr').value,hours:$('#sHours').value,permitNumber:$('#sPermit').value,shippingAddress:$('#sShip').value,taxMode:$('#sTaxMode').value,rankingEnabled:$('#sRankingEnabled').checked})});msg('保存しました',1);loadAdmin();loadPublic();}catch(e){msg(e.message);}};
 $('#nSave').onclick=async()=>{
   const id=$('#nEditId').value;
   const payload={title:$('#nTitle').value,body:$('#nBody').value,published:$('#nPublished').checked};
