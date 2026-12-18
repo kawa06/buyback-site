@@ -926,6 +926,16 @@ tr.memberHit td{background:var(--acc-soft)}
         <label>新しいパスワード（4文字以上）</label><input id="pwNew" type="password">
         <button class="btn" id="aChangePw">パスワードを変更</button>
       </div>
+      <h3>データを選択して削除</h3>
+      <div class="card dangerbox">
+        <p>選んだ項目だけを削除します。<b>店舗情報・メール設定・ランク設定・その他の店舗設定は消えません。</b>削除したデータは元に戻せません。</p>
+        <div id="sdList"><p class="mut">読み込み中…</p></div>
+        <div class="row"><button type="button" class="btn" id="sdRefresh">件数を更新</button></div>
+        <label>現在のパスワード（確認のため再入力）</label><input id="sdPass" type="password">
+        <label><input type="checkbox" id="sdAgree" style="width:auto"> 上記の内容を理解し、選んだ項目を削除することに同意します</label>
+        <p><button class="btn danger" id="sdDelete">選んだ項目を削除</button></p>
+        <div id="sdResult"></div>
+      </div>
       <h3>サイト譲渡用リセット</h3>
       <div class="card dangerbox">
         <p>このサイトを別の方へ譲渡（売却）する前に実行してください。実行すると<b>管理パスワードと店舗情報が初期化</b>され、次に管理画面（#shop-admin）を開いた方が自分のパスワードを新規設定できる状態になります。実行後は自動的にログアウトします。</p>
@@ -1199,7 +1209,7 @@ function renderCards(){
     const blocked=(method==='mail'&&c.badge==='店頭買取限定')||(method==='store'&&c.badge==='郵送買取限定');
     const extraKinds=KIND_DEFS.filter(k=>k.key!=='raw'&&kindConfigured(c,k.key));
     const d=document.createElement('div'); d.className='card'+(c.soldOut?' soldout':'');
-    d.innerHTML=`<div class="thumbWrap">${c.image?`<img class="thumb" loading="lazy" src="${c.image}" alt="">`:`<div class="thumbNone">${esc((c.name||'').slice(0,1))}</div>`}<div class="badgeRow">${c.badge?`<span class="${badgeClass(c.badge)}">${c.badge}</span>`:''}${c.soldOut?'<span class="badge stop">受付終了（買取上限に到達）</span>':''}</div><span class="pricePill">${method==='store'?'店頭':'郵送'} ${yen(priceOf(c))}${cardTaxExcl(c)?' 税別':''}</span></div>
+    d.innerHTML=`<div class="thumbWrap">${c.image?`<img class="thumb" loading="lazy" decoding="async" src="${c.image}" alt="">`:`<div class="thumbNone">${esc((c.name||'').slice(0,1))}</div>`}<div class="badgeRow">${c.badge?`<span class="${badgeClass(c.badge)}">${c.badge}</span>`:''}${c.soldOut?'<span class="badge stop">受付終了（買取上限に到達）</span>':''}</div><span class="pricePill">${method==='store'?'店頭':'郵送'} ${yen(priceOf(c))}${cardTaxExcl(c)?' 税別':''}</span></div>
       <div class="cname">${c.name} <span class="mut">${c.category||''}</span></div>
       <div class="price">${yen(priceOf(c))}<span class="mut" style="font-size:13px">（素体）</span>${taxTagFor(c)}</div>
       <div class="mut sub">${method==='store'?'郵送':'店頭'} ${yen(method==='store'?c.mailPrice:c.storePrice)}${cardTaxExcl(c)?'（税別）':''}${c.remainingCount!=null?` ・ 残り受付 ${c.remainingCount} 枚`:''}${c.bonusPercent?` ／ 買取アップ率 +${c.bonusPercent}%`:''}</div>
@@ -1268,7 +1278,7 @@ function renderCart(){
   updateMailIdvNotice();
   const es=cartEntries(); let total=0, taxable=0;
   $('#cartArea').innerHTML=es.length? '<table><tr><th>カード</th><th>単価（'+(method==='store'?'店頭':'郵送')+'）</th><th>枚数</th><th>小計目安</th><th></th></tr>'+
-    es.map(e=>{const p=priceOfKind(e.card,e.kind)||0; total+=p*e.qty; if(cardTaxExcl(e.card))taxable+=p*e.qty; return `<tr><td>${e.card.image?`<img class="thumb-s" src="${e.card.image}" alt=""> `:''}${e.card.name}${kindLabel({kind:e.kind,cardId:e.card.id})}${e.card.badge?` <span class="badge">${e.card.badge}</span>`:''}</td><td>${yen(p)}${cardTaxExcl(e.card)?'<span class="mut" style="font-size:11px">（税別）</span>':''}</td><td><input type="number" min="1" value="${e.qty}" style="width:70px" onchange="chQty('${e.key}',this.value)"></td><td>${yen(p*e.qty)}</td><td><button class="btn" onclick="delItem('${e.key}')">削除</button></td></tr>`;}).join('')+
+    es.map(e=>{const p=priceOfKind(e.card,e.kind)||0; total+=p*e.qty; if(cardTaxExcl(e.card))taxable+=p*e.qty; return `<tr><td>${e.card.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${e.card.image}" alt=""> `:''}${e.card.name}${kindLabel({kind:e.kind,cardId:e.card.id})}${e.card.badge?` <span class="badge">${e.card.badge}</span>`:''}</td><td>${yen(p)}${cardTaxExcl(e.card)?'<span class="mut" style="font-size:11px">（税別）</span>':''}</td><td><input type="number" min="1" value="${e.qty}" style="width:70px" onchange="chQty('${e.key}',this.value)"></td><td>${yen(p*e.qty)}</td><td><button class="btn" onclick="delItem('${e.key}')">削除</button></td></tr>`;}).join('')+
     /* 消費税の目安は税別カード分の小計に対して切り捨てで求め、税額があるときだけ行を出す */
     `</table>${taxFor(taxable,'excl')>0?`<p>小計目安：${yen(total)}${taxable===total?'（税別）':`<br>うち税別カード分：${yen(taxable)}（税別）`}<br>消費税（10%）：${yen(taxFor(taxable,'excl'))}<br><b>合計目安（税込）：${yen(total+taxFor(taxable,'excl'))}</b>（査定で変動します）</p>`:`<p><b>合計目安：${yen(total)}</b>（査定で変動します）</p>`}` : '<p class="mut">カートは空です。買取リストからカードを選んでください。</p>';
   $('#freeList').innerHTML=freeItems.map((f,i)=>`<div class="row">${f.name} × ${f.qty} <button class="btn" onclick="delFree(${i})">削除</button></div>`).join('');
@@ -1300,14 +1310,14 @@ function assessmentHtml(a){
   if(!a.assessmentItems||!a.assessmentItems.some(x=>x.price!=null))return '';
   const hasRet=a.assessmentItems.some(x=>x.returnStatus);
   return '<table><tr><th>カード</th><th>状態</th><th>査定額</th><th>備考</th><th>写真</th><th>返送</th></tr>'+
-    a.assessmentItems.map(x=>`<tr><td>${x.name}${kindLabel(a.items?a.items[x.itemIndex]:null)}</td><td>${x.grade||'-'}</td><td>${x.price!=null?yen(x.price):'-'}${x.price!=null&&itemTaxExcl(a,a.items?a.items[x.itemIndex]:null)?'<span class="mut" style="font-size:11px">（税別）</span>':''}</td><td>${x.note||''}</td><td>${(x.photos||[]).map(p=>`<img class="photo" src="${p}">`).join('')}</td><td>${x.returnStatus?`<span class="badge stop">${x.returnStatus==='返送済み'?'返送済み':'返送予定'}</span>`:''}</td></tr>`).join('')+'</table>'+
+    a.assessmentItems.map(x=>`<tr><td>${x.name}${kindLabel(a.items?a.items[x.itemIndex]:null)}</td><td>${x.grade||'-'}</td><td>${x.price!=null?yen(x.price):'-'}${x.price!=null&&itemTaxExcl(a,a.items?a.items[x.itemIndex]:null)?'<span class="mut" style="font-size:11px">（税別）</span>':''}</td><td>${x.note||''}</td><td>${(x.photos||[]).map(p=>`<img class="photo" loading="lazy" decoding="async" src="${p}">`).join('')}</td><td>${x.returnStatus?`<span class="badge stop">${x.returnStatus==='返送済み'?'返送済み':'返送予定'}</span>`:''}</td></tr>`).join('')+'</table>'+
     appTotalsHtml(a)+
     memberReturnBoxHtml(a);
 }
 function appHtml(a,respond){
   return `<div class="card"><b>${a.number}</b> ｜ ${a.method==='store'?'店頭買取':'郵送買取'}${a.channel==='admin-store'?'（店頭で受付）':''} ｜ 状態：${a.status}<br>
-  ${a.items.map(i=>`${i.image?`<img class="thumb-s" src="${i.image}" alt=""> `:''}${i.name}${kindLabel(i)} × ${i.qty}${itemTaxExcl(a,i)?'<span class="mut" style="font-size:11px">（税別）</span>':''}`).join('、')}${assessmentHtml(a)}
-  ${a.signature?`<div class="row" style="margin-top:8px"><span class="mut">承諾サイン：</span><img class="photo" src="${a.signature}"><span class="mut">承諾日時：${fmtDate(a.acceptedAt)}</span></div>`:''}
+  ${a.items.map(i=>`${i.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${i.image}" alt=""> `:''}${i.name}${kindLabel(i)} × ${i.qty}${itemTaxExcl(a,i)?'<span class="mut" style="font-size:11px">（税別）</span>':''}`).join('、')}${assessmentHtml(a)}
+  ${a.signature?`<div class="row" style="margin-top:8px"><span class="mut">承諾サイン：</span><img class="photo" loading="lazy" decoding="async" src="${a.signature}"><span class="mut">承諾日時：${fmtDate(a.acceptedAt)}</span></div>`:''}
   ${a.status==='支払い完了'&&a.paidAt?`<div class="ok" style="margin-top:8px">お支払いが完了しました（振込完了日時：${fmtDate(a.paidAt)}${a.paidAmount!=null?` ｜ お支払い金額：${yen(a.paidAmount)}`:''}）</div>`:''}
   ${appMessagesHtml(a,respond)}
   ${respond&&a.status==='査定額提示済み'?`<div style="margin-top:10px">
@@ -1906,7 +1916,7 @@ function renderAdminCards(){
   renderLabelFilter();
   const shown=labelFilterList();
   $('#aCards').innerHTML=shown.length?('<table><tr><th>ラベル</th><th>カード</th><th>商品バーコード</th><th>画像</th><th>店頭（素体）</th><th>郵送（素体）</th><th>種類別価格（店頭／郵送）</th><th>消費税</th><th>アップ率</th><th>バッジ</th><th>上限</th><th>申込済</th><th>状態</th><th>操作</th></tr>'+
-    shown.map(c=>`<tr><td><input type="checkbox" class="labelSel" value="${c.id}" style="width:auto" aria-label="ラベル印刷に選択" ${labelSelectedIds.has(c.id)?'checked':''}></td><td>${esc(c.name)}<br><span class="mut">${esc(c.category||'')}</span><br>${labelBadgeHtml(c)}</td><td class="memberNumberCell">${esc(c.barcodeNumber||'-')}</td><td>${c.image?`<img class="thumb-s" src="${c.image}" alt="">`:'<span class="mut">なし</span>'}<br><input type="file" accept="image/jpeg,image/png" id="ci-${c.id}" style="width:180px"><div class="row"><button class="btn" onclick="setCardImage('${c.id}')">${c.image?'差し替え':'設定'}</button>${c.image?`<button class="btn" onclick="delCardImage('${c.id}')">画像を削除</button>`:''}</div></td><td>${yen(c.storePrice)}</td><td>${yen(c.mailPrice)}</td><td>${KIND_DEFS.filter(k=>k.key!=='raw'&&kindConfigured(c,k.key)).map(k=>`${k.label} ${c[k.storeField]!=null?yen(c[k.storeField]):'-'}／${c[k.mailField]!=null?yen(c[k.mailField]):'-'}`).join('<br>')||'<span class="mut">設定なし</span>'}</td><td>${c.taxMode==='excl'?'税別':c.taxMode==='incl'?'税込み':`全体設定に従う（現在：${adminData.settings&&adminData.settings.taxMode==='excl'?'税別':'税込み'}）`}</td><td>+${c.bonusPercent}%</td><td>${c.badge||''}</td><td>${c.limitQuantity||'無制限'}</td><td>${c.appliedCount}枚${c.soldOut?'（受付終了）':''}</td><td>${c.active?'公開中':'停止'}</td><td><button class="btn" onclick="editCard('${c.id}')">編集</button> <button class="btn" onclick="printCardLabel('${c.id}')">ラベル印刷</button> <button class="btn" onclick="cpPrintCardLabel('${c.id}')">ラベルをプリンターへ送信</button>${c.labelPrintedAt?` <button class="btn danger" onclick="resetLabelRecord('${c.id}')">リセット</button>`:''} <button class="btn danger" onclick="delCard('${c.id}')">カードを削除</button></td></tr>`).join('')+'</table>')
+    shown.map(c=>`<tr><td><input type="checkbox" class="labelSel" value="${c.id}" style="width:auto" aria-label="ラベル印刷に選択" ${labelSelectedIds.has(c.id)?'checked':''}></td><td>${esc(c.name)}<br><span class="mut">${esc(c.category||'')}</span><br>${labelBadgeHtml(c)}</td><td class="memberNumberCell">${esc(c.barcodeNumber||'-')}</td><td>${c.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${c.image}" alt="">`:'<span class="mut">なし</span>'}<br><input type="file" accept="image/jpeg,image/png" id="ci-${c.id}" style="width:180px"><div class="row"><button class="btn" onclick="setCardImage('${c.id}')">${c.image?'差し替え':'設定'}</button>${c.image?`<button class="btn" onclick="delCardImage('${c.id}')">画像を削除</button>`:''}</div></td><td>${yen(c.storePrice)}</td><td>${yen(c.mailPrice)}</td><td>${KIND_DEFS.filter(k=>k.key!=='raw'&&kindConfigured(c,k.key)).map(k=>`${k.label} ${c[k.storeField]!=null?yen(c[k.storeField]):'-'}／${c[k.mailField]!=null?yen(c[k.mailField]):'-'}`).join('<br>')||'<span class="mut">設定なし</span>'}</td><td>${c.taxMode==='excl'?'税別':c.taxMode==='incl'?'税込み':`全体設定に従う（現在：${adminData.settings&&adminData.settings.taxMode==='excl'?'税別':'税込み'}）`}</td><td>+${c.bonusPercent}%</td><td>${c.badge||''}</td><td>${c.limitQuantity||'無制限'}</td><td>${c.appliedCount}枚${c.soldOut?'（受付終了）':''}</td><td>${c.active?'公開中':'停止'}</td><td><button class="btn" onclick="editCard('${c.id}')">編集</button> <button class="btn" onclick="printCardLabel('${c.id}')">ラベル印刷</button> <button class="btn" onclick="cpPrintCardLabel('${c.id}')">ラベルをプリンターへ送信</button>${c.labelPrintedAt?` <button class="btn danger" onclick="resetLabelRecord('${c.id}')">リセット</button>`:''} <button class="btn danger" onclick="delCard('${c.id}')">カードを削除</button></td></tr>`).join('')+'</table>')
     :'<p class="mut">この絞り込みに当てはまるカードはありません。</p>';
   document.querySelectorAll('.labelSel').forEach(cb=>cb.onchange=()=>{if(cb.checked)labelSelectedIds.add(cb.value);else labelSelectedIds.delete(cb.value);renderLabelDangerButtons();});
 }
@@ -2035,6 +2045,7 @@ async function loadAdmin(){
   loadIdVerifications();
   loadAdminNotices();
   loadCloudPrnt(); loadEmailSettings();
+  loadSelectiveDelete();
   loadLink();
   renderRankRows();
   const s=adminData.settings; $('#sName').value=s.shopName; renderShopIconAdmin();$('#sAddr').value=s.address;$('#sHours').value=s.hours;$('#sPermit').value=s.permitNumber;$('#sShip').value=s.shippingAddress;$('#sTaxMode').value=s.taxMode==='excl'?'excl':'incl';updateTaxNotes();
@@ -2046,7 +2057,7 @@ function adminAssessReadonlyHtml(a){
   if(!a.assessmentItems||!a.assessmentItems.some(x=>x.price!=null))return '';
   const hasRet=a.assessmentItems.some(x=>x.returnStatus);
   return '<div style="margin-top:8px"><b>査定結果</b></div><table><tr><th>カード</th><th>状態</th><th>査定額</th><th>備考</th><th>写真</th><th>返送</th></tr>'+
-    a.assessmentItems.map((x,i)=>`<tr><td>${x.name}${kindLabel(a.items?a.items[x.itemIndex]:null)}</td><td>${x.grade||'-'}</td><td>${x.price!=null?yen(x.price):'-'}${x.price!=null&&itemTaxExcl(a,a.items?a.items[x.itemIndex]:null)?'<span class="mut" style="font-size:11px">（税別）</span>':''}</td><td>${x.note||''}</td><td>${(x.photos||[]).map(p=>`<img class="photo" src="${p}">`).join('')}</td><td>${x.returnStatus?`<span class="badge stop">${x.returnStatus}</span><br>${x.returnStatus==='返送待ち'
+    a.assessmentItems.map((x,i)=>`<tr><td>${x.name}${kindLabel(a.items?a.items[x.itemIndex]:null)}</td><td>${x.grade||'-'}</td><td>${x.price!=null?yen(x.price):'-'}${x.price!=null&&itemTaxExcl(a,a.items?a.items[x.itemIndex]:null)?'<span class="mut" style="font-size:11px">（税別）</span>':''}</td><td>${x.note||''}</td><td>${(x.photos||[]).map(p=>`<img class="photo" loading="lazy" decoding="async" src="${p}">`).join('')}</td><td>${x.returnStatus?`<span class="badge stop">${x.returnStatus}</span><br>${x.returnStatus==='返送待ち'
       ? `<button class="btn" onclick="setReturnItem('${a.id}',${i},'返送済み')">返送済みにする</button>`
       : `<button class="btn" onclick="setReturnItem('${a.id}',${i},'返送待ち')">返送待ちに戻す</button>`}`:''}</td></tr>`).join('')+'</table>'+
     appTotalsHtml(a);
@@ -2058,8 +2069,8 @@ function adminAppCardHtml(a,interactive){
     <div class="card"><b>${a.number}</b> ｜ ${a.method==='store'?'店頭':'郵送'}${a.channel==='admin-store'?'（店頭受付）':''} ｜ ${a.customer.name}（${a.customer.phone}）${a.memberNumber?` ｜ 会員番号：${esc(a.memberNumber)}`:''}${a.memberRank?` ｜ 会員ランク：${rankIconHtml(a.memberRankIcon||'')}${esc(a.memberRank)}（買取 +${a.memberRankBonusPercent||0}%）`:''}${a.memberIdVerifyStatus?` ｜ 本人確認：${a.memberIdVerifyStatus==='verified'?'済み':a.memberIdVerifyStatus==='pending'?'確認中':'未確認'}`:''} ｜ 状態：${a.status}
     <br><span class="mut">メール：${a.customer.email||'-'} ｜ 住所：${a.customer.address||'-'} ｜ 振込先：${a.customer.bank||'-'} ｜ 備考：${a.customer.note||'-'} ｜ 申込日時：${fmtDate(a.createdAt)}</span>
     <br>${a.items.map(i=>`${i.name}${kindLabel(i)} × ${i.qty}（掲載 ${yen(i.unitListPrice)}${itemTaxExcl(a,i)?'・税別':''}）`).join('、')}${returnBadgeHtml(a)}
-    ${a.signature?`<div class="row" style="margin-top:6px"><span class="mut">承諾サイン：</span><img class="photo" src="${a.signature}"><span class="mut">承諾日時：${fmtDate(a.acceptedAt)}</span></div>`:''}
-    ${a.status==='支払い完了'?`<div style="margin-top:6px"><span class="mut">振込完了日時：${fmtDate(a.paidAt)}${a.paidAmount!=null?` ｜ お支払い額：${yen(a.paidAmount)}`:''}${a.paymentAmountMemo!=null?` ｜ 振込金額メモ：${yen(a.paymentAmountMemo)}`:''}</span><br>${(a.paymentPhotos||[]).map(p=>`<img class="photo" src="${p}">`).join('')}</div>`:''}
+    ${a.signature?`<div class="row" style="margin-top:6px"><span class="mut">承諾サイン：</span><img class="photo" loading="lazy" decoding="async" src="${a.signature}"><span class="mut">承諾日時：${fmtDate(a.acceptedAt)}</span></div>`:''}
+    ${a.status==='支払い完了'?`<div style="margin-top:6px"><span class="mut">振込完了日時：${fmtDate(a.paidAt)}${a.paidAmount!=null?` ｜ お支払い額：${yen(a.paidAmount)}`:''}${a.paymentAmountMemo!=null?` ｜ 振込金額メモ：${yen(a.paymentAmountMemo)}`:''}</span><br>${(a.paymentPhotos||[]).map(p=>`<img class="photo" loading="lazy" decoding="async" src="${p}">`).join('')}</div>`:''}
     ${adminAppMessageHtml(a)}
     ${interactive?`<div class="row"><select id="st-${a.id}" style="width:auto">${adminData.statuses.filter(s=>s!=='支払い完了'||s===a.status).map(s=>`<option ${s===a.status?'selected':''}>${s}</option>`).join('')}</select>
     <button class="btn" onclick="setStatus('${a.id}')">ステータス変更</button>
@@ -2140,7 +2151,7 @@ function renderAdminPayments(){
     <br><span class="mut">振込先：${a.customer.bank||'-'} ｜ メール：${a.customer.email||'-'} ｜ 住所：${a.customer.address||'-'}</span>
     <br>${a.items.map(i=>`${i.name}${kindLabel(i)} × ${i.qty}`).join('、')}
     <br>振込金額（お支払い額${appHasTax(a)?'・税込':''}）：<b>${yen(pay)}</b>${up.uplift?`<br><span class="mut">${rankUpliftText(a)}</span>`:''}${a.taxMode==='excl'?`<br><span class="mut">小計 ${yen(payBase)}（税別）＋消費税（10%）${yen(a.taxAmount||0)}</span>`:a.taxMode==='mixed'?`<br><span class="mut">小計 ${yen(payBase)}（返送分を除く査定合計${up.uplift?'＋ランクアップ':''}）＋消費税（10%）${yen(a.taxAmount||0)}（課税対象＝税別カード分 ${yen(taxableBaseOf(a))}）</span>`:''}${retN?`<br><span class="mut">査定合計 ${yen(a.totalAmount)}${a.taxMode==='excl'?'（税別）':''} − 返送分 ${yen((a.totalAmount||0)-up.base)}（返送対象 ${retN} 枚：${returnGroupText(a)}）</span>`:''}
-    ${a.signature?`<div class="row" style="margin-top:6px"><span class="mut">承諾サイン：</span><img class="photo" src="${a.signature}"><span class="mut">承諾日時：${fmtDate(a.acceptedAt)}</span></div>`:''}
+    ${a.signature?`<div class="row" style="margin-top:6px"><span class="mut">承諾サイン：</span><img class="photo" loading="lazy" decoding="async" src="${a.signature}"><span class="mut">承諾日時：${fmtDate(a.acceptedAt)}</span></div>`:''}
     <div class="row" style="margin-top:8px"><input type="file" accept="image/jpeg,image/png" multiple id="pay-${a.id}" style="width:auto"><span class="mut">振込明細などの写真（必須・最大6枚）</span></div>
     <div class="row"><input type="number" placeholder="振込金額メモ（任意）" id="payamt-${a.id}" style="width:200px" value="${pay}">
     <button class="btn green" id="paybtn-${a.id}" onclick="completePayment('${a.id}')">振込完了にする</button></div>
@@ -3190,7 +3201,7 @@ function assessForm(a,prefix){
     ${x.returnStatus?`<button type="button" class="btn" onclick="setReturnItem('${a.id}',${i},null)">買取に戻す</button>`:''}
     <span class="mut">返送対象にすると買取上限の枠に戻り、お支払い額から外れます</span></div>
     <div class="row"><input type="file" accept="image/jpeg,image/png" multiple id="ph-${p}${a.id}-${i}" style="width:auto"><span class="mut">写真は最大6枚</span></div>
-    <div id="phv-${p}${a.id}-${i}">${(x.photos||[]).map(ph=>`<img class="photo" src="${ph}">`).join('')}</div></div>`).join('')+
+    <div id="phv-${p}${a.id}-${i}">${(x.photos||[]).map(ph=>`<img class="photo" loading="lazy" decoding="async" src="${ph}">`).join('')}</div></div>`).join('')+
     `<button class="btn primary" onclick="saveAssess('${a.id}','${p}')">査定を保存して提示する</button>`;
 }
 const grades={}, photoCache={};
@@ -3242,7 +3253,7 @@ function fileToDataURLCompressed(f){
 async function uploadCardImageData(cardId,data){await api(`/api/admin/cards/${cardId}/image`,{method:'POST',headers:aHead(),body:JSON.stringify({data})});}
 
 /* カード画像トリミング編集：枠はお客様側リスト表示と同じ縦長63:88。
-   切り取り結果は Canvas で 960×540 の JPEG を生成してアップロードする。
+   切り取り結果は Canvas で 630×880・JPEG品質0.8 で生成してアップロードする。
    「全体を表示」モードでは写真全体を余白付きで縦長63:88に収める。 */
 const CROP_RATIO=63/88, CROP_OUT_W=630, CROP_OUT_H=880;
 let cropState=null;
@@ -3337,7 +3348,7 @@ $('#cropOk').onclick=()=>{
     const sw=st.fw/st.ds, sh=st.fh/st.ds, sx=-st.x/st.ds, sy=-st.y/st.ds;
     ctx.drawImage(st.img,sx,sy,sw,sh,0,0,cv.width,cv.height);
   }
-  cropClose(cv.toDataURL('image/jpeg',0.9));
+  cropClose(cv.toDataURL('image/jpeg',0.8));
 };
 window.setCardImage=async cid=>{const inp=$('#ci-'+cid);if(!inp||!inp.files.length){msg('画像ファイルを選んでください');return;}
   const data=await openCropEditor(inp.files[0]);
@@ -3683,6 +3694,44 @@ $('#nSave').onclick=async()=>{
 };
 $('#nCancel').onclick=()=>resetNoticeForm();
 $('#aChangePw').onclick=async()=>{try{await api('/api/admin/change-password',{method:'POST',headers:aHead(),body:JSON.stringify({currentPassword:$('#pwCur').value,newPassword:$('#pwNew').value})});$('#pwCur').value='';$('#pwNew').value='';msg('パスワードを変更しました',1);}catch(e){msg(e.message);}};
+/* データを選択して削除：件数付きチェックボックスを表示し、確認ダイアログで
+   対象と件数を出してから実行する（譲渡用リセットと同等の安全策） */
+let sdCategories=[];
+function renderSelectiveDelete(){
+  const box=$('#sdList'); if(!box)return;
+  box.innerHTML=sdCategories.map(c=>`<label><input type="checkbox" class="sdCat" value="${escAttr(c.key)}" style="width:auto"> ${esc(c.label)}（${c.count}件）<br><span class="mut">${esc(c.note||'')}</span></label>`).join('');
+  /* 「完了だけ／受付終了だけ」と「全件」の同時選択は二重計上になるため片方だけにする */
+  const pairs=[['applicationsFinished','applicationsAll'],['cardsInactive','cardsAll']];
+  box.querySelectorAll('.sdCat').forEach(el=>{el.onchange=()=>{
+    if(!el.checked)return;
+    for(const [a,b] of pairs){const other=el.value===a?b:(el.value===b?a:null);
+      if(other){const o=box.querySelector(`.sdCat[value="${other}"]`); if(o)o.checked=false;}}
+  };});
+}
+async function loadSelectiveDelete(){
+  if(!adminToken)return;
+  try{const r=await api('/api/admin/selective-delete',{headers:aHead()}); sdCategories=r.categories||[]; renderSelectiveDelete();}
+  catch(e){const box=$('#sdList'); if(box)box.innerHTML='<p class="mut">件数を読み込めませんでした</p>';}
+}
+$('#sdRefresh').onclick=()=>loadSelectiveDelete();
+$('#sdDelete').onclick=async()=>{
+  const chosen=[...document.querySelectorAll('.sdCat:checked')].map(el=>el.value);
+  if(!chosen.length){msg('削除する項目を1つ以上選んでください');return;}
+  if(!$('#sdAgree').checked){msg('確認チェックを入れてください');return;}
+  const pw=$('#sdPass').value; if(!pw){msg('現在のパスワードを入力してください');return;}
+  const lines=sdCategories.filter(c=>chosen.includes(c.key)).map(c=>`・${c.label}：${c.count}件`);
+  const text='次の項目を削除します。元に戻せません。\n'+lines.join('\n')+'\n\n店舗情報・メール設定・ランク設定などの店舗設定は消えません。本当に実行しますか？';
+  if(!confirm(text))return;
+  try{
+    const r=await api('/api/admin/selective-delete',{method:'POST',headers:aHead(),body:JSON.stringify({currentPassword:pw,categories:chosen})});
+    $('#sdPass').value=''; $('#sdAgree').checked=false;
+    sdCategories=r.categories||[]; renderSelectiveDelete();
+    const done=(r.results||[]).map(x=>`${x.label}：${x.deleted}件削除`).join('、');
+    $('#sdResult').innerHTML=`<div class="ok">削除しました（${esc(done)}）</div>`;
+    msg('選択したデータを削除しました',1);
+    loadAdmin(); loadPublic();
+  }catch(e){msg(e.message);}
+};
 $('#aTransferReset').onclick=async()=>{
   const wipe=document.querySelector('input[name="wipeData"]:checked').value==='wipe';
   if(!$('#trAgree').checked){msg('確認チェックを入れてください');return;}
