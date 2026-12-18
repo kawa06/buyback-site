@@ -180,7 +180,47 @@ img.thumb-s{width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px
 .idprint th{width:160px;background:#f3f3f3;font-weight:700}
 .idprint img.idimg{width:100%;max-height:150mm;object-fit:contain;border:1px solid #999}
 .idprint .ip-note{font-size:12px;margin-top:12px}
+/* 保護者同意書（A4・未成年者の買取申込用） */
+.consentBox{color:#000;background:#fff;font-size:11pt;line-height:1.7}
+.consentBox h1{font-size:18pt;text-align:center;margin:0 0 4mm;letter-spacing:.1em}
+.consentBox .csShop{text-align:right;font-size:11pt;margin-bottom:4mm}
+.consentBox .csLead{margin:0 0 5mm}
+.consentBox h2{font-size:12pt;margin:5mm 0 2mm;border-bottom:.4mm solid #000;padding-bottom:1mm;color:#000}
+.consentBox table{width:100%;border-collapse:collapse}
+.consentBox th,.consentBox td{border:.3mm solid #666;padding:2.2mm 3mm;font-size:11pt;text-align:left;vertical-align:middle}
+.consentBox th{width:38mm;background:#f3f3f3;font-weight:700;white-space:nowrap}
+.consentBox .csBlank{display:inline-block;min-width:55mm;border-bottom:.3mm solid #999}
+.consentBox .csSign{margin-top:7mm;text-align:right;font-size:11.5pt;line-height:2.2}
+.consentBox .csSign .csBlank{min-width:70mm}
+.consentBox .csNote{font-size:9.5pt;margin-top:5mm;border:.3mm solid #999;padding:3mm}
+.consentBox .csNote ul{margin:1mm 0 0;padding-left:5mm}
+/* 取引記録の一括印刷（管理画面のみ・A4。1申込ごとに改ページし、複数ページ可）。
+   thead のヘッダー行（店名・受付番号）はページが分かれても各ページ先頭に繰り返される */
+.recordSheet{color:#000;background:#fff;font-size:10.5pt;line-height:1.55;page-break-after:always;break-after:page}
+.recordSheet:last-child{page-break-after:auto;break-after:auto}
+.recordTable{width:100%;border-collapse:collapse}
+.recordTable>thead{display:table-header-group}
+.recordTable>thead th{border-bottom:.6mm solid #000;padding:0 0 2mm;text-align:left;font-weight:400}
+.recordTable>tbody>tr>td{padding:0;border:none}
+.recordHead{display:flex;justify-content:space-between;align-items:baseline;gap:4mm}
+.recordHead .rhShop{font-size:11pt;font-weight:700}
+.recordHead .rhTitle{font-size:16pt;font-weight:800;letter-spacing:.08em}
+.recordHead .rhNum{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12pt;font-weight:800;white-space:nowrap}
+.recordBox h2{font-size:12pt;margin:5mm 0 2mm;border-bottom:.4mm solid #000;padding-bottom:1mm;color:#000;break-after:avoid}
+.recordBox table{width:100%;border-collapse:collapse}
+.recordBox th,.recordBox td{border:.3mm solid #666;padding:1.6mm 2.2mm;font-size:10pt;text-align:left;vertical-align:top;overflow-wrap:anywhere}
+.recordBox th{background:#f3f3f3;font-weight:700}
+.recordBox table.kv th{width:34mm;white-space:nowrap}
+.recordBox td.amt,.recordBox th.amt{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.recordBox .rcTotals{margin-top:2mm;text-align:right;font-size:11pt}
+.recordBox .rcTotals b{font-size:12.5pt}
+.recordBox img.rcPhoto{width:28mm;height:28mm;object-fit:cover;border:.3mm solid #999;margin:0 2mm 2mm 0;vertical-align:top}
+.recordBox img.rcIdImg{max-width:100%;max-height:95mm;object-fit:contain;border:.3mm solid #999}
+.recordBox img.rcSign{max-width:85mm;max-height:32mm;object-fit:contain;border:.3mm solid #999;background:#fff}
+.recordBox .rcNote{font-size:9pt;margin-top:4mm;border:.3mm solid #999;padding:2.5mm}
+.recordBox tr{break-inside:avoid}
 @page{size:A4 portrait;margin:15mm}
+@page record{size:A4 portrait;margin:12mm;@bottom-center{content:"取引記録　" counter(page) " / " counter(pages) " ページ";font-size:9pt;color:#666}}
 @page labels{size:A4 portrait;margin:10mm}
 @page labels-ql62x29{size:62mm 29mm;margin:2mm}
 @page labels-ql62x100{size:62mm 100mm;margin:3mm}
@@ -199,6 +239,7 @@ img.thumb-s{width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px
   /* レシートは80mmロール用紙。A4プリンタでは中央に寄せてそのまま印刷できる */
   #printArea.receipt{page:receipt}
   #printArea.slip16{page:slip16}
+  #printArea.record{page:record}
 }
 h2{margin:18px 0 8px}h3{margin:14px 0 6px}
 footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-size:13px}
@@ -479,6 +520,13 @@ tr.memberHit td{background:var(--acc-soft)}
     <label>備考</label><textarea id="cNote" rows="2"></textarea>
     <p class="mut">お申し込みをもって、<a href="#" onclick="show('terms');return false;">利用規約</a>に同意したものとみなします。個人情報の取り扱いについては<a href="#" onclick="show('privacy');return false;">プライバシーポリシー</a>をご確認ください。</p>
     <div id="mailIdvNotice" class="err hidden">郵送買取には本人確認が必要です。マイページから本人確認書類をご提出ください。（このまま申込はできますが、店舗での本人確認が完了するまで買取手続きを進められない場合があります）</div>
+    <label>18歳未満ですか？ *</label>
+    <select id="cMinor" onchange="updateMinorConsentNotice()">
+      <option value="">選択してください</option>
+      <option value="no">18歳以上です</option>
+      <option value="yes">18歳未満です</option>
+    </select>
+    <div id="minorConsentNotice" class="hidden" style="background:#fff7e6;border:1px solid #e5c07b;border-radius:8px;padding:10px;margin:8px 0"><b>18歳未満の方は保護者同意書が必要です。</b><br><span class="mut">保護者同意書を印刷して保護者の方に記入・署名してもらい、郵送買取の場合は梱包時にお品物へ同封、店頭買取の場合はご来店時に持参してください。あわせて未成年者本人と保護者の本人確認書類のコピー（郵送）／原本（店頭）も必要です。確認できない場合、買取をお断りすることがあります。</span><div class="row" style="margin-top:8px"><button type="button" class="btn" onclick="printConsentForm()">保護者同意書を印刷</button></div></div>
     <button class="btn primary" id="submitApp" style="width:100%">この内容で申し込む</button>
     <div id="appResult"></div>
     </div>
@@ -631,6 +679,8 @@ tr.memberHit td{background:var(--acc-soft)}
       <p>1. 当店は、古物営業法その他の関係法令に基づき、買取のお申込の際に本人確認（運転免許証等の身分証明書の確認を含みます）を行わせていただく場合があります。本人確認にご協力いただけない場合、買取をお断りすることがあります。</p>
       <p>2. 当店の古物商許可番号は、本サイトの「店舗情報（特定商取引法に基づく表示）」に表示します。</p>
       <p>3. 盗品その他不正な手段により取得された物品の買取は行いません。お申込内容に虚偽が判明した場合、当店は買取契約を取り消し、関係機関へ通報することがあります。</p>
+      <p>4. 18歳未満のお客様が買取を申し込む場合は、保護者の同意が必要です。当店所定の保護者同意書に保護者が記入・署名のうえ、郵送買取の場合はお品物に同封し、店頭買取の場合はご来店時に持参してください。あわせて、未成年者本人および保護者の本人確認書類のコピー（郵送買取の場合）または原本（店頭買取の場合）のご提示をお願いします。同意書等の確認ができない場合、買取をお断りすることがあります。</p>
+      <p><button type="button" class="btn" onclick="printConsentForm()">保護者同意書を印刷</button></p>
       <h3>第9条（禁止事項）</h3>
       <p>お客様は、本サービスの利用にあたり、次の行為をしてはなりません。</p>
       <ul>
@@ -834,12 +884,26 @@ tr.memberHit td{background:var(--acc-soft)}
       <p class="mut">1申込1行で表示します。行をタップすると詳細（査定入力・ステータス変更・メッセージ・印刷）が開きます。「要対応」は査定待ち・支払い待ち・返送待ちの申込です（査定額提示済みはお客様の承諾待ちのため含みません）。支払い完了は「履歴」へ移ります。</p>
       <div class="compactTabs" id="aAppTabs"></div>
       <input class="compactSearch" id="aAppSearch" placeholder="申込番号・名前・電話番号・メールで検索" autocomplete="off">
+      <div class="row" style="margin:6px 0;align-items:center">
+        <label style="margin:0">取引記録：<select id="aAppRecordFilter" style="width:auto;margin:0" onchange="setAppRecordFilter(this.value)"><option value="all">すべて</option><option value="unprinted">未印刷</option><option value="printed">印刷済み</option></select></label>
+        <button type="button" class="btn" onclick="printUnprintedDisplayedApps()">未印刷をまとめて印刷</button>
+      </div>
       <div id="aApps"></div>
       </div>
       <div id="aSecHistory">
       <h3>履歴（支払い完了）</h3>
       <p class="mut">支払いが完了した申込は申込一覧からここへ移ります。1申込1行で表示し、行をタップすると明細・査定・承諾サイン・振込証跡写真・支払い完了日時・お支払い額を確認できます（データは削除されません）。一部返送の申込も分割されず申込ごとここへ移り、返送分の「返送済み」操作は各申込の査定結果から行えます（返送一覧にも引き続き表示されます）。</p>
       <input class="compactSearch" id="aHistorySearch" placeholder="申込番号・名前・電話番号・メールで検索" autocomplete="off">
+      <div class="row" style="margin:6px 0;align-items:center">
+        <span class="mut">取引記録の印刷：</span>
+        <label style="margin:0"><input type="checkbox" id="aHistoryRecordIdImg" checked style="width:auto"> 本人確認画像も含める</label>
+        <button type="button" class="btn" onclick="selectDisplayedHistoryRecords()">表示中をすべて選択</button>
+        <button type="button" class="btn" onclick="clearHistoryRecordSelection()">選択を解除</button>
+        <button type="button" class="btn primary" id="aHistoryRecordPrintBtn" onclick="printSelectedHistoryRecords()">選択した取引記録を印刷（0件）</button>
+        <button type="button" class="btn" onclick="printDisplayedHistoryRecords()">表示中をまとめて印刷</button>
+        <label style="margin:0">取引記録：<select id="aHistoryRecordFilter" style="width:auto;margin:0" onchange="setHistoryRecordFilter(this.value)"><option value="all">すべて</option><option value="unprinted">未印刷</option><option value="printed">印刷済み</option></select></label>
+        <button type="button" class="btn" onclick="printUnprintedDisplayedHistory()">未印刷をまとめて印刷</button>
+      </div>
       <div id="aHistory"></div>
       </div>
       <div id="aSecAnalytics">
@@ -1457,13 +1521,19 @@ window.chQty=(key,v)=>{cart[key]=Math.max(1,parseInt(v)||1);updateCartCount();re
 window.delItem=key=>{delete cart[key];updateCartCount();renderCart();};
 window.delFree=i=>{freeItems.splice(i,1);saveCart();renderCart();};
 $('#freeAdd').onclick=()=>{const n=$('#freeName').value.trim(); if(!n)return; freeItems.push({name:n,qty:Math.max(1,parseInt($('#freeQty').value)||1)}); saveCart(); $('#freeName').value=''; renderCart();};
+window.updateMinorConsentNotice=()=>{
+  const el=$('#minorConsentNotice'); if(!el)return;
+  el.classList.toggle('hidden',!($('#cMinor')&&$('#cMinor').value==='yes'));
+};
 $('#submitApp').onclick=async()=>{
   try{
-    const body={method,items:cartEntries().map(e=>({cardId:e.card.id,kind:e.kind,qty:e.qty})),freeItems,customer:{name:$('#cName').value,phone:$('#cPhone').value,email:$('#cEmail').value,address:$('#cAddress').value,bank:$('#cBank').value,note:$('#cNote').value}};
+    if(!$('#cMinor')||!$('#cMinor').value){$('#appResult').innerHTML='<div class="err">「18歳未満ですか？」を選択してください</div>';return;}
+    const minor=$('#cMinor').value==='yes';
+    const body={method,minor,items:cartEntries().map(e=>({cardId:e.card.id,kind:e.kind,qty:e.qty})),freeItems,customer:{name:$('#cName').value,phone:$('#cPhone').value,email:$('#cEmail').value,address:$('#cAddress').value,bank:$('#cBank').value,note:$('#cNote').value}};
     const opts={method:'POST',headers:mHead(),body:JSON.stringify(body)};
     const r=await api('/api/applications',opts);
     if(r.application)customerSlipApps[r.application.number]=r.application;
-    $('#appResult').innerHTML=`<div class="ok">申込を受け付けました。受付番号：<b>${r.number}</b>（電話番号と合わせて状況確認ができます）${method==='mail'?`<br><b>受付票を印刷して、段ボールの外側に貼ってください。</b>受付票が貼られていない場合、確認に時間がかかり査定が遅れる場合があります。<br><span class="mut">印刷できない場合は受付番号を大きく書いて貼ってください。</span><div class="row" style="margin-top:8px"><button type="button" class="btn primary" onclick="printCustomerSlip('${r.number}')">受付票を印刷</button></div>`:`<br>店頭へお越しの際は、この受付番号をお伝えください。`}</div>`;
+    $('#appResult').innerHTML=`<div class="ok">申込を受け付けました。受付番号：<b>${r.number}</b>（電話番号と合わせて状況確認ができます）${method==='mail'?`<br><b>受付票を印刷して、段ボールの外側に貼ってください。</b>受付票が貼られていない場合、確認に時間がかかり査定が遅れる場合があります。<br><span class="mut">印刷できない場合は受付番号を大きく書いて貼ってください。</span><div class="row" style="margin-top:8px"><button type="button" class="btn primary" onclick="printCustomerSlip('${r.number}')">受付票を印刷</button></div>`:`<br>店頭へお越しの際は、この受付番号をお伝えください。`}${minor?`<br><br><b>【18歳未満の方】印刷した保護者同意書を${method==='mail'?'梱包時にお品物へ同封':'ご来店時に持参'}してください。</b><br><span class="mut">保護者の方に記入・署名してもらい、未成年者本人と保護者の本人確認書類の${method==='mail'?'コピーも同封':'原本も持参'}してください。確認できない場合、買取をお断りすることがあります。</span><div class="row" style="margin-top:8px"><button type="button" class="btn primary" onclick="printConsentForm('${r.number}')">保護者同意書を印刷</button></div>`:''}</div>`;
     myMember=null; /* 住所・振込先がプロフィールに自動保存された場合に備え、次回は最新情報を読み直す */
     cart={}; freeItems=[]; updateCartCount(); renderCart(); loadPublic();
   }catch(e){$('#appResult').innerHTML=`<div class="err">${e.message}</div>`;}
@@ -1490,6 +1560,7 @@ function appHtml(a,respond){
   return `<div class="card"><b>${a.number}</b> ｜ ${a.method==='store'?'店頭買取':'郵送買取'}${a.channel==='admin-store'?'（店頭で受付）':''} ｜ 状態：${a.status}<br>
   ${a.method==='mail'&&['受付済み','査定中'].includes(a.status)?`<div style="background:#fff7e6;border:1px solid #e5c07b;border-radius:8px;padding:10px;margin:6px 0"><b>受付票を印刷して、段ボールの外側に貼ってください。</b><br><span class="mut">受付票が貼られていない場合、確認に時間がかかり査定が遅れる場合があります。<br>印刷できない場合は受付番号を大きく書いて貼ってください。</span><div class="row" style="margin-top:8px"><button type="button" class="btn primary" onclick="printCustomerSlip('${escAttr(a.number)}')">受付票を印刷</button></div></div>`:''}
   <div data-barcode-zoom="${escAttr(a.number)}" data-barcode-label="受付番号" role="button" tabindex="0" aria-label="受付番号バーコードを大きく表示" style="max-width:240px;margin:6px 0;cursor:pointer">${code128Svg(a.number)}<div class="mut" style="text-align:center;font-size:12px">${esc(a.number)}（タップで拡大）</div></div>
+  ${a.minor?`<div style="background:#fff7e6;border:1px solid #e5c07b;border-radius:8px;padding:10px;margin:6px 0"><b>【18歳未満の方】印刷した保護者同意書を${a.method==='mail'?'梱包時にお品物へ同封':'ご来店時に持参'}してください。</b><br><span class="mut">保護者の方に記入・署名してもらい、未成年者本人と保護者の本人確認書類の${a.method==='mail'?'コピーも同封':'原本も持参'}してください。確認できない場合、買取をお断りすることがあります。</span><div class="row" style="margin-top:8px"><button type="button" class="btn primary" onclick="printConsentForm('${escAttr(a.number)}')">保護者同意書を印刷</button></div></div>`:''}
   ${a.items.map(i=>`${i.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${i.image}" alt=""> `:''}${i.name}${kindLabel(i)} × ${i.qty}${itemTaxExcl(a,i)?'<span class="mut" style="font-size:11px">（税別）</span>':''}`).join('、')}${assessmentHtml(a)}
   ${a.signature?`<div class="row" style="margin-top:8px"><span class="mut">承諾サイン：</span><img class="photo" loading="lazy" decoding="async" src="${a.signature}"><span class="mut">承諾日時：${fmtDate(a.acceptedAt)}</span></div>`:''}
   ${a.status==='支払い完了'&&a.paidAt?`<div class="ok" style="margin-top:8px">お支払いが完了しました（振込完了日時：${fmtDate(a.paidAt)}${a.paidAmount!=null?` ｜ お支払い金額：${yen(a.paidAmount)}`:''}）</div>`:''}
@@ -2088,6 +2159,20 @@ let adminData=null;
 let appTab='todo', appSearch='', historySearch='', cardSearch='', inqTab='all', inqSearch='';
 let adminInquiries=null;
 const openAppIds=new Set(), openHistoryIds=new Set(), openCardIds=new Set(), openAssessIds=new Set();
+/* 履歴の取引記録一括印刷：選択した申込IDと、現在表示中（検索適用後）の申込ID */
+const historyRecordSelectedIds=new Set();
+let historyDisplayedIds=[], appDisplayedIds=[];
+/* 取引記録の印刷済み／未印刷フィルター（申込一覧・履歴） */
+let appRecordFilter='all', historyRecordFilter='all';
+const recordFilterMatch=(a,f)=>f==='printed'?!!a.recordPrintedAt:f==='unprinted'?!a.recordPrintedAt:true;
+function updateRecordFilterCounts(selId,base,current){
+  const sel=document.getElementById(selId); if(!sel)return;
+  const un=base.filter(a=>!a.recordPrintedAt).length, pr=base.length-un;
+  sel.innerHTML=`<option value="all">すべて（${base.length}）</option><option value="unprinted">未印刷（${un}）</option><option value="printed">印刷済み（${pr}）</option>`;
+  sel.value=current;
+}
+window.setAppRecordFilter=v=>{appRecordFilter=v;renderAdminApps();};
+window.setHistoryRecordFilter=v=>{historyRecordFilter=v;renderAdminHistory();};
 /* COMPACT-ADMIN-START */
 /* 申込タブの定義（実ステータス: 受付済み/査定中/査定額提示済み/承諾済み/成立・振込待ち/
    振込手続き中/支払い完了/辞退（返送）/キャンセル/返送済み。支払い完了は履歴側） */
@@ -2382,12 +2467,13 @@ function adminAssessReadonlyHtml(a){
    履歴（支払い完了）では読み取り専用で査定結果を表示する */
 function adminAppCardHtml(a,interactive){
   return `
-    <div class="card"><b>${a.number}</b> ｜ ${a.method==='store'?'店頭':'郵送'}${a.channel==='admin-store'?'（店頭受付）':''} ｜ ${a.customer.name}（${a.customer.phone}）${a.memberNumber?` ｜ 会員番号：${esc(a.memberNumber)}`:''}${a.memberRank?` ｜ 会員ランク：${rankIconHtml(a.memberRankIcon||'')}${esc(a.memberRank)}（買取 +${a.memberRankBonusPercent||0}%）`:''}${a.memberIdVerifyStatus?` ｜ 本人確認：${a.memberIdVerifyStatus==='verified'?'済み':a.memberIdVerifyStatus==='pending'?'確認中':'未確認'}`:''} ｜ 状態：${a.status}
+    <div class="card"><b>${a.number}</b> ｜ ${a.method==='store'?'店頭':'郵送'}${a.channel==='admin-store'?'（店頭受付）':''} ｜ ${a.customer.name}（${a.customer.phone}）${a.memberNumber?` ｜ 会員番号：${esc(a.memberNumber)}`:''}${a.memberRank?` ｜ 会員ランク：${rankIconHtml(a.memberRankIcon||'')}${esc(a.memberRank)}（買取 +${a.memberRankBonusPercent||0}%）`:''}${a.memberIdVerifyStatus?` ｜ 本人確認：${a.memberIdVerifyStatus==='verified'?'済み':a.memberIdVerifyStatus==='pending'?'確認中':'未確認'}`:''}${a.minor?' ｜ <span class="badge stop">未成年（保護者同意書要確認）</span>':''}${a.recordPrintedAt?` ｜ <span class="mut">取引記録印刷済み（${fmtDate(a.recordPrintedAt)}）</span>`:' ｜ <span class="badge stWait">取引記録未印刷</span>'} ｜ 状態：${a.status}
     <br><span class="mut">メール：${a.customer.email||'-'} ｜ 住所：${a.customer.address||'-'} ｜ 振込先：${a.customer.bank||'-'} ｜ 備考：${a.customer.note||'-'} ｜ 申込日時：${fmtDate(a.createdAt)}</span>
     <br>${a.items.map(i=>`${i.name}${kindLabel(i)} × ${i.qty}（掲載 ${yen(i.unitListPrice)}${itemTaxExcl(a,i)?'・税別':''}）`).join('、')}${returnBadgeHtml(a)}
     ${a.signature?`<div class="row" style="margin-top:6px"><span class="mut">承諾サイン：</span><img class="photo" loading="lazy" decoding="async" src="${a.signature}"><span class="mut">承諾日時：${fmtDate(a.acceptedAt)}</span></div>`:''}
     ${a.status==='支払い完了'?`<div style="margin-top:6px"><span class="mut">振込完了日時：${fmtDate(a.paidAt)}${a.paidAmount!=null?` ｜ お支払い額：${yen(a.paidAmount)}`:''}${a.paymentAmountMemo!=null?` ｜ 振込金額メモ：${yen(a.paymentAmountMemo)}`:''}</span><br>${(a.paymentPhotos||[]).map(p=>`<img class="photo" loading="lazy" decoding="async" src="${p}">`).join('')}</div>`:''}
     ${slipButtonsHtml(a)}
+    <div class="row" style="margin-top:6px;align-items:center"><span class="mut">取引記録：</span><label style="margin:0"><input type="checkbox" id="recIdImg-${a.id}" checked style="width:auto"> 本人確認画像も含める</label><button type="button" class="btn primary" onclick="printTransactionRecord('${a.id}')">取引記録を一括印刷</button><span class="mut">申込・明細・査定・承諾サイン・振込証跡までA4でまとめて印刷（保存用）</span></div>
     ${adminAppMessageHtml(a)}
     ${interactive?`<div class="row"><select id="st-${a.id}" style="width:auto">${adminData.statuses.filter(s=>s!=='支払い完了'||s===a.status).map(s=>`<option ${s===a.status?'selected':''}>${s}</option>`).join('')}</select>
     <button class="btn" onclick="setStatus('${a.id}')">ステータス変更</button>
@@ -2438,8 +2524,9 @@ function adminAppRowHtml(a,kind){
   const retWait=(a.assessmentItems||[]).filter(x=>x.returnStatus==='返送待ち').length;
   const unread=(a.messageThreads||[]).some(t=>t.hasNewMessage);
   return `<div class="compactRow" id="cr-${kind}-${a.id}" role="button" tabindex="0" aria-expanded="${open}" onclick="toggleCompactDetail('${kind}','${a.id}')" onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();toggleCompactDetail('${kind}','${a.id}')}">
+    ${kind==='history'?`<label style="margin:0" title="取引記録の印刷対象に選択" onclick="event.stopPropagation()"><input type="checkbox" style="width:auto" ${historyRecordSelectedIds.has(a.id)?'checked':''} onchange="toggleHistoryRecordSelection('${a.id}',this.checked)"></label>`:''}
     <span class="compactMain"><span class="compactTitle">${esc(a.number)} ${esc(a.customer?a.customer.name:'')}</span>
-    <span class="badge ${appStatusBadgeClass(a.status)}">${esc(a.status)}</span>${retWait?` <span class="badge stDo">返送待ち ${retWait}枚</span>`:''}${unread?' <span class="badge stDo">新着返信あり</span>':''}<br>
+    <span class="badge ${appStatusBadgeClass(a.status)}">${esc(a.status)}</span>${a.minor?' <span class="badge stop">未成年（保護者同意書要確認）</span>':''}${!a.recordPrintedAt?' <span class="badge stWait">取引記録未印刷</span>':''}${retWait?` <span class="badge stDo">返送待ち ${retWait}枚</span>`:''}${unread?' <span class="badge stDo">新着返信あり</span>':''}<br>
     <span class="compactSub">${fmtDate(a.createdAt)} ｜ ${a.method==='store'?'店頭':'郵送'}${a.channel==='admin-store'?'（店頭受付）':''} ｜ ${qty}枚${a.memberNumber?` ｜ 会員 ${esc(a.memberNumber)}`:''}</span></span>
     <span class="compactAmt">${yen(appRowAmount(a))}</span>
     <span class="compactChev">${open?'▲ 閉じる':'▼ 詳細'}</span></div>
@@ -2456,7 +2543,9 @@ function renderAdminApps(){
   if(!adminData)return;
   const base=adminData.applications.filter(a=>a.status!=='支払い完了');
   renderAppTabs(base);
-  const list=base.filter(a=>appInTab(a,appTab)&&appMatchesSearch(a,appSearch));
+  updateRecordFilterCounts('aAppRecordFilter',base,appRecordFilter);
+  const list=base.filter(a=>appInTab(a,appTab)&&appMatchesSearch(a,appSearch)&&recordFilterMatch(a,appRecordFilter));
+  appDisplayedIds=list.map(a=>a.id);
   $('#aApps').innerHTML=list.length? list.map(a=>adminAppRowHtml(a,'app')).join('')
     : `<p class="mut">${appSearch?'検索・タブに合う申込はありません。':'このタブの申込はありません。'}</p>`;
 }
@@ -2464,10 +2553,29 @@ function renderAdminApps(){
 function renderAdminHistory(){
   if(!adminData)return;
   const base=adminData.applications.filter(a=>a.status==='支払い完了');
-  const list=base.filter(a=>appMatchesSearch(a,historySearch));
+  updateRecordFilterCounts('aHistoryRecordFilter',base,historyRecordFilter);
+  const list=base.filter(a=>appMatchesSearch(a,historySearch)&&recordFilterMatch(a,historyRecordFilter));
+  historyDisplayedIds=list.map(a=>a.id);
+  updateHistoryRecordPrintBtn();
   $('#aHistory').innerHTML=list.length? list.map(a=>adminAppRowHtml(a,'history')).join('')
     : `<p class="mut">${historySearch?'検索に合う申込はありません。':'支払い完了の申込はまだありません。'}</p>`;
 }
+function updateHistoryRecordPrintBtn(){
+  const b=$('#aHistoryRecordPrintBtn');
+  if(b)b.textContent=`選択した取引記録を印刷（${historyRecordSelectedIds.size}件）`;
+}
+window.toggleHistoryRecordSelection=(aid,on)=>{
+  if(on)historyRecordSelectedIds.add(aid); else historyRecordSelectedIds.delete(aid);
+  updateHistoryRecordPrintBtn();
+};
+window.selectDisplayedHistoryRecords=()=>{
+  historyDisplayedIds.forEach(id=>historyRecordSelectedIds.add(id));
+  renderAdminHistory();
+};
+window.clearHistoryRecordSelection=()=>{
+  historyRecordSelectedIds.clear();
+  renderAdminHistory();
+};
 /* 返送対象の明細（1枚単位）を取り出す。_i は明細のインデックス */
 function returnItemsOf(a){return (a.assessmentItems||[]).map((x,i)=>({...x,_i:i})).filter(x=>x.returnStatus);}
 /* 返送対象を「カード名（状態）× n枚」でまとめた表示文字列 */
@@ -2782,6 +2890,7 @@ function scanAppHtml(a){
       ${a.totalAmount!=null?`<button type="button" class="btn" onclick="printReceipt('${a.id}')">査定明細レシート印刷</button><button type="button" class="btn" onclick="sendAssessmentToPrinter('${a.id}')">プリンターへ送信</button>`:''}
     </div>
     ${slipButtonsHtml(a)}
+    <div class="row" style="margin-top:6px;align-items:center"><span class="mut">取引記録：</span><label style="margin:0"><input type="checkbox" id="recIdImg-scan-${a.id}" checked style="width:auto"> 本人確認画像も含める</label><button type="button" class="btn primary" onclick="printTransactionRecord('${a.id}','recIdImg-scan-${a.id}')">取引記録を一括印刷</button></div>
     <div class="row" style="margin-top:6px">
       ${['成立・振込待ち','振込手続き中','承諾済み'].includes(a.status)?`<button type="button" class="btn" onclick="showAdminSec('aSecPayments')">振込待ち一覧へ</button>`:''}
     </div>
@@ -3178,6 +3287,243 @@ window.printCustomerSlip=number=>{
   msg('印刷ダイアログでは用紙A4・倍率100%（実際のサイズ）・余白なしにしてください。切り取って段ボールの外側に貼ってください',1);
   window.print();
 };
+/* 保護者同意書（A4・未成年者の買取申込用）。app があれば受付番号と未成年者の
+   氏名・住所・電話を差し込む（生年月日はサイトで収集していないため空欄）。
+   承諾書ではなく「保護者同意書」表記、対象は18歳未満（成人年齢18歳） */
+function consentFormHtml(shopName,app){
+  const c=(app&&app.customer)||{};
+  const blank=v=>v?esc(v):'<span class="csBlank">&nbsp;</span>';
+  return `<div class="consentBox"><h1>買取申込に関する保護者同意書</h1>`+
+    `<div class="csShop">${esc(shopName||'カードショップ')} 御中</div>`+
+    (app&&app.number?`<p class="csLead">受付番号：<b>${esc(app.number)}</b></p>`:'')+
+    `<p class="csLead">私は、下記の未成年者が貴店へ物品（トレーディングカード等）を売却すること、および買取代金を受領することに同意します。あわせて、売却する物品が未成年者本人の所有物であることを確認します。</p>`+
+    `<h2>未成年者（申込者）</h2><table>`+
+    `<tr><th>氏名</th><td>${blank(c.name)}</td></tr>`+
+    `<tr><th>生年月日</th><td><span class="csBlank">&nbsp;</span> 年 <span class="csBlank" style="min-width:18mm">&nbsp;</span> 月 <span class="csBlank" style="min-width:18mm">&nbsp;</span> 日（満 <span class="csBlank" style="min-width:14mm">&nbsp;</span> 歳）</td></tr>`+
+    `<tr><th>住所</th><td>${blank(c.address)}</td></tr>`+
+    `<tr><th>電話番号</th><td>${blank(c.phone)}</td></tr></table>`+
+    `<h2>保護者</h2><table>`+
+    `<tr><th>氏名</th><td><span class="csBlank">&nbsp;</span>（続柄：<span class="csBlank" style="min-width:30mm">&nbsp;</span>）</td></tr>`+
+    `<tr><th>住所</th><td><span class="csBlank">&nbsp;</span></td></tr>`+
+    `<tr><th>電話番号</th><td><span class="csBlank">&nbsp;</span></td></tr></table>`+
+    `<h2>同意内容</h2>`+
+    `<p>1. 未成年者が貴店に物品を売却し、査定額に承諾することに同意します。<br>`+
+    `2. 買取代金は、未成年者本人名義の口座への振込（店頭買取の場合は本人への現金手渡しを含む）により受領することに同意します。<br>`+
+    `3. 本同意書の内容に虚偽があった場合、買取契約が取り消されることがあることを了承します。</p>`+
+    `<div class="csSign">記入日：<span class="csBlank" style="min-width:22mm">&nbsp;</span> 年 <span class="csBlank" style="min-width:14mm">&nbsp;</span> 月 <span class="csBlank" style="min-width:14mm">&nbsp;</span> 日<br>`+
+    `保護者署名：<span class="csBlank">&nbsp;</span> 印</div>`+
+    `<div class="csNote"><b>ご提出方法</b><ul>`+
+    `<li>郵送買取の場合：本同意書（原本）と、未成年者本人・保護者それぞれの本人確認書類（運転免許証・健康保険証・学生証等）のコピーを、お品物に同封してください。</li>`+
+    `<li>店頭買取の場合：本同意書と、未成年者本人・保護者それぞれの本人確認書類の原本をご来店時に持参してください。</li>`+
+    `<li>同意書等の確認ができない場合、買取をお断りすることがあります。</li></ul></div></div>`;
+}
+/* お客様側：引数なし＝空欄の同意書（申込画面・利用規約）、受付番号あり＝本人の申込を差し込み */
+window.printConsentForm=number=>{
+  const a=number?customerSlipApps[number]:null;
+  if(number&&!a){msg('申込が見つかりません');return;}
+  const area=$('#printArea');
+  area.className='consent';
+  area.innerHTML=consentFormHtml(pub&&pub.shop&&pub.shop.name,a);
+  msg('印刷ダイアログでは用紙A4・倍率100%（実際のサイズ）にしてください。保護者の方に記入・署名してもらってください',1);
+  window.print();
+};
+/* 取引記録の一括印刷（管理画面のみ・保存用A4）。
+   1申込分を recordSheetHtml で組み立て、複数申込は1申込ごとに改ページして1ジョブで印刷する。
+   本人確認画像は管理トークン付き経路（fetchIdImageBlob）で取得した blob URL のみ使う（公開URLでは配信されない） */
+function recordSheetHtml(a,opts){
+  const o=opts||{};
+  const c=a.customer||{};
+  const member=(adminData&&adminData.members||[]).find(m=>m.id===a.memberId)||null;
+  const iv=o.idVerify||null;
+  const idvStatus=a.memberIdVerifyStatus||(iv?'verified':null);
+  const idvText=!a.memberId?'会員申込ではありません':idvStatus==='verified'?'確認済み':idvStatus==='pending'?'確認中（未承認）':'未確認';
+  const kv=rows=>'<table class="kv">'+rows.map(r=>`<tr><th>${esc(r[0])}</th><td>${r[1]}</td></tr>`).join('')+'</table>';
+  const txt=v=>v?esc(v):'―';
+  /* 明細：査定行（1枚ごと）があれば状態・査定額・返送・写真まで、無ければ申込明細を出す */
+  let itemsHtml;
+  if(a.assessmentItems&&a.assessmentItems.length){
+    itemsHtml='<table><tr><th style="width:9mm">No.</th><th>カード名（種類）</th><th style="width:16mm">状態</th><th class="amt" style="width:24mm">掲載価格</th><th class="amt" style="width:24mm">査定額</th><th style="width:20mm">返送</th><th>備考・査定写真</th></tr>'+
+      a.assessmentItems.map((x,i)=>{
+        const it=(a.items||[])[x.itemIndex]||{};
+        return `<tr><td>${i+1}</td><td>${esc(x.name)}${esc(kindLabel(it))}${x.unitIndex!=null?`<br><span style="font-size:8.5pt">${x.unitIndex+1}枚目</span>`:''}</td>`+
+        `<td>${x.grade?esc(x.grade):'未入力'}</td><td class="amt">${it.unitListPrice!=null?yen(it.unitListPrice):'―'}${itemTaxExcl(a,it)?'（税別）':''}</td>`+
+        `<td class="amt">${x.price!=null?yen(x.price):'未査定'}${x.price!=null&&itemTaxExcl(a,it)?'（税別）':''}</td>`+
+        `<td>${x.returnStatus?esc(x.returnStatus):'買取対象'}</td>`+
+        `<td>${x.note?esc(x.note)+'<br>':''}${(x.photos||[]).map(p=>`<img class="rcPhoto" src="${escAttr(p)}" alt="査定写真">`).join('')}</td></tr>`;
+      }).join('')+'</table>';
+  }else{
+    itemsHtml='<table><tr><th style="width:9mm">No.</th><th>カード名（種類）</th><th class="amt" style="width:18mm">数量</th><th class="amt" style="width:26mm">掲載価格</th></tr>'+
+      (a.items||[]).map((it,i)=>`<tr><td>${i+1}</td><td>${esc(it.name)}${esc(kindLabel(it))}</td><td class="amt">${Number(it.qty||0)}枚</td><td class="amt">${yen(it.unitListPrice)}${itemTaxExcl(a,it)?'（税別）':''}</td></tr>`).join('')+'</table>';
+  }
+  const totals=a.totalAmount!=null?appTotalsHtml(a):'<p>査定合計：未確定（査定前）</p>';
+  /* 経過：保存されている日時だけから組み立てる（ステータス履歴テーブルは無い） */
+  const events=[
+    [a.createdAt,'申込受付（'+(a.method==='store'?'店頭買取':'郵送買取')+(a.channel==='admin-store'?'・店頭受付':'')+'）'],
+    [iv&&iv.submittedAt,'本人確認書類の提出'],
+    [iv&&iv.verifiedAt,'本人確認の承認'+(iv.method?'（'+iv.method+'）':'')],
+    [a.acceptedAt,'査定額への承諾（手書きサイン）'],
+    [a.paidAt,'支払い完了'+(a.paidAmount!=null?'（'+yen(a.paidAmount)+'）':'')],
+  ].filter(e=>e[0]).sort((x,y)=>String(x[0]).localeCompare(String(y[0])));
+  const body=
+    `<h2>申込情報</h2>`+kv([
+      ['受付番号',`<b>${esc(a.number)}</b>`],
+      ['申込日時',txt(fmtDate(a.createdAt))],
+      ['区分',(a.method==='store'?'店頭買取':'郵送買取')+(a.channel==='admin-store'?'（店頭受付）':'')],
+      ['現在のステータス',esc(a.status||'―')],
+      ['未成年（18歳未満）',a.minor?'はい（保護者同意書要確認）':'いいえ'],
+      ['会員番号',txt(a.memberNumber||(member&&member.memberNumber))],
+      ['会員ランク',a.memberRank?esc(a.memberRank)+(a.memberRankBonusPercent?`（買取 +${a.memberRankBonusPercent}%）`:''):'―'],
+    ])+
+    `<h2>お客様情報</h2>`+kv([
+      ['氏名',txt(c.name)],
+      ['住所',txt(c.address)],
+      ['電話番号',txt(c.phone)],
+      ['メールアドレス',txt(c.email)],
+      ['振込先',txt(c.bank)],
+      ['備考',txt(c.note)],
+    ])+
+    `<h2>本人確認</h2>`+kv([
+      ['確認状態',esc(idvText)],
+      ['書類種別',txt(iv&&iv.docType)],
+      ['提出日時',txt(iv&&fmtDate(iv.submittedAt))],
+      ['確認日時',txt(iv&&fmtDate(iv.verifiedAt))],
+      ['確認方法',txt(iv&&iv.method)],
+    ])+
+    (o.includeIdImage
+      ? (o.idImageUrl?`<p style="margin:3mm 0 0"><img class="rcIdImg" src="${escAttr(o.idImageUrl)}" alt="本人確認書類"></p>`
+        :'<p style="margin:3mm 0 0">本人確認書類の画像はありません。</p>')
+      :'<p style="margin:3mm 0 0">本人確認書類の画像は含めていません（印刷時の選択）。</p>')+
+    `<h2>申込明細・査定結果</h2>`+itemsHtml+
+    `<div class="rcTotals">${totals}`+
+    (a.paidAmount!=null?`<p><b>お支払い額（支払い完了）：${yen(a.paidAmount)}</b>${a.paymentAmountMemo!=null?` ｜ 振込金額メモ：${yen(a.paymentAmountMemo)}`:''}</p>`:'')+
+    `</div>`+
+    `<h2>承諾サイン</h2>`+
+    (a.signature?`<p>承諾日時：${esc(fmtDate(a.acceptedAt))}</p><p><img class="rcSign" src="${escAttr(a.signature)}" alt="承諾サイン"></p>`
+      :'<p>承諾サインはありません（未承諾）。</p>')+
+    `<h2>支払い・振込証跡</h2>`+kv([
+      ['支払い完了日時',txt(fmtDate(a.paidAt))],
+      ['お支払い額',a.paidAmount!=null?yen(a.paidAmount):'―'],
+      ['振込金額メモ',a.paymentAmountMemo!=null?yen(a.paymentAmountMemo):'―'],
+      ['振込先',txt(c.bank)],
+    ])+
+    ((a.paymentPhotos||[]).length
+      ?`<p style="margin:3mm 0 0">${a.paymentPhotos.map(p=>`<img class="rcPhoto" style="width:52mm;height:52mm" src="${escAttr(p)}" alt="振込証跡写真">`).join('')}</p>`
+      :'<p style="margin:3mm 0 0">振込証跡写真はありません。</p>')+
+    `<h2>経過</h2><table><tr><th style="width:42mm">日時</th><th>内容</th></tr>`+
+    events.map(e=>`<tr><td>${esc(fmtDate(e[0]))}</td><td>${esc(e[1])}</td></tr>`).join('')+'</table>'+
+    `<p class="rcNote">本記録は、古物営業法に基づく本人確認および取引記録の保管のために印刷したものです。個人情報を含むため、取扱いには十分ご注意ください。印刷日時：${esc(o.nowText||'')}</p>`;
+  return `<div class="recordSheet"><table class="recordTable"><thead><tr><th><div class="recordHead">`+
+    `<span class="rhShop">${esc(o.shopName||'カードショップ')}</span><span class="rhTitle">買取取引記録</span>`+
+    `<span class="rhNum">${esc(a.number)}${o.total>1?`（${o.index+1} / ${o.total}件）`:''}</span></div></th></tr></thead>`+
+    `<tbody><tr><td><div class="recordBox">${body}</div></td></tr></tbody></table></div>`;
+}
+/* 取引記録の印刷本体（単体・複数共通）。本人確認の詳細は管理APIから取得し、
+   画像を含める選択のときだけ管理トークン付き経路で blob 化して埋め込む */
+async function printTransactionRecords(ids,includeIdImage){
+  const apps=(ids||[]).map(id=>(adminData&&adminData.applications||[]).find(a=>a.id===id)).filter(Boolean);
+  if(!apps.length){msg('印刷する申込が選択されていません');return;}
+  if(apps.length>100){msg('一度に印刷できる取引記録は100件までです。検索で絞ってから印刷してください');return;}
+  const blobUrls=[];
+  try{
+    let idvByMember={};
+    try{
+      const r=await api('/api/admin/id-verifications',{headers:aHead()});
+      [...(r.pending||[]),...(r.verified||[])].forEach(v=>{idvByMember[v.id]=v;});
+    }catch(e){ /* 本人確認の詳細が取れなくても記録自体は印刷する */ }
+    const idImageByMember={};
+    if(includeIdImage){
+      for(const a of apps){
+        const v=a.memberId?idvByMember[a.memberId]:null;
+        if(v&&v.hasImage&&!(a.memberId in idImageByMember)){
+          try{
+            const url=URL.createObjectURL(await fetchIdImageBlob(a.memberId));
+            blobUrls.push(url); idImageByMember[a.memberId]=url;
+          }catch(e){ idImageByMember[a.memberId]=''; }
+        }
+      }
+    }
+    const nowText=new Date().toLocaleString('ja-JP');
+    const area=$('#printArea');
+    area.className='record';
+    area.innerHTML=apps.map((a,i)=>recordSheetHtml(a,{
+      shopName:adminData.settings&&adminData.settings.shopName,
+      nowText,index:i,total:apps.length,includeIdImage:!!includeIdImage,
+      idVerify:a.memberId?idvByMember[a.memberId]||null:null,
+      idImageUrl:a.memberId?idImageByMember[a.memberId]||'':'',
+    })).join('');
+    /* 画像（サイン・証跡・本人確認）の読み込みを待ってから印刷する（最大5秒） */
+    await Promise.race([
+      Promise.all([...area.querySelectorAll('img')].map(img=>img.complete?Promise.resolve()
+        :new Promise(res=>{img.onload=res;img.onerror=res;}))),
+      new Promise(res=>setTimeout(res,5000)),
+    ]);
+    msg(`取引記録${apps.length}件を印刷します（用紙A4・倍率100%）。個人情報を含むため保管にご注意ください`,1);
+    /* ここでは記録しない。印刷後に確認（askRecordPrinted）でOKのときだけ印刷済みとして記録する */
+    pendingRecordPrint={ids:apps.map(a=>a.id),startedAt:Date.now()};
+    window.print();
+  }catch(e){msg('取引記録の印刷に失敗しました：'+e.message);}
+  finally{
+    if(blobUrls.length){
+      const revoke=()=>blobUrls.forEach(u=>URL.revokeObjectURL(u));
+      window.addEventListener('afterprint',revoke,{once:true});
+      setTimeout(revoke,120000);
+    }
+  }
+}
+window.printTransactionRecord=(aid,checkboxId)=>{
+  const cb=document.getElementById(checkboxId||('recIdImg-'+aid));
+  printTransactionRecords([aid],!cb||cb.checked);
+};
+window.printSelectedHistoryRecords=()=>{
+  const cb=$('#aHistoryRecordIdImg');
+  printTransactionRecords([...historyRecordSelectedIds],!cb||cb.checked);
+};
+window.printDisplayedHistoryRecords=()=>{
+  const cb=$('#aHistoryRecordIdImg');
+  printTransactionRecords(historyDisplayedIds.slice(),!cb||cb.checked);
+};
+/* 表示中（タブ・検索・フィルター適用後）のうち未印刷の申込だけをまとめて印刷する */
+window.printUnprintedDisplayedHistory=()=>{
+  const cb=$('#aHistoryRecordIdImg');
+  const ids=historyDisplayedIds.filter(id=>{
+    const a=(adminData&&adminData.applications||[]).find(x=>x.id===id);
+    return a&&!a.recordPrintedAt;
+  });
+  if(!ids.length){msg('表示中に未印刷の取引記録はありません');return;}
+  printTransactionRecords(ids,!cb||cb.checked);
+};
+window.printUnprintedDisplayedApps=()=>{
+  const ids=appDisplayedIds.filter(id=>{
+    const a=(adminData&&adminData.applications||[]).find(x=>x.id===id);
+    return a&&!a.recordPrintedAt;
+  });
+  if(!ids.length){msg('表示中に未印刷の取引記録はありません');return;}
+  printTransactionRecords(ids,true);
+};
+/* 取引記録の印刷済み記録：印刷ダイアログから戻った後（afterprint／focus）に確認し、
+   OKのときだけサーバーへ記録する（ラベル印刷と同じ方式） */
+let pendingRecordPrint=null;
+function askRecordPrinted(){
+  if(!pendingRecordPrint)return;
+  const ids=pendingRecordPrint.ids; pendingRecordPrint=null;
+  if(!ids.length)return;
+  if(!confirm('取引記録を印刷しましたか？（'+ids.length+'件）\n印刷できた場合は「OK」、キャンセルした・印刷していない場合は「キャンセル」を押してください。OKのときだけ印刷済みとして記録します。')){
+    msg('印刷済みには記録しませんでした'); return;
+  }
+  api('/api/admin/applications/record-printed',{method:'POST',headers:aHead(),body:JSON.stringify({ids})})
+    .then(r=>{
+      (r.updated||[]).forEach(u=>{
+        const a=(adminData&&adminData.applications||[]).find(x=>x.id===u.id);
+        if(a)a.recordPrintedAt=u.recordPrintedAt;
+        historyRecordSelectedIds.delete(u.id);
+      });
+      renderAdminApps(); renderAdminHistory();
+      msg('取引記録を印刷済みとして記録しました（'+(r.updated||[]).length+'件）',1);
+    })
+    .catch(e=>msg('印刷済みの記録に失敗しました：'+e.message));
+}
+window.addEventListener('afterprint',()=>askRecordPrinted());
+window.addEventListener('focus',()=>{if(pendingRecordPrint&&Date.now()-pendingRecordPrint.startedAt>800)askRecordPrinted();});
 /* 受付票をレシートプリンターへ送る（店頭はお客様用＋店用控えの2枚） */
 window.sendSlipToPrinter=async(aid,copies)=>{
   try{
