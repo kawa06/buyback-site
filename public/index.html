@@ -420,7 +420,7 @@ tr.memberHit td{background:var(--acc-soft)}
       <button data-m="mail">郵送買取</button>
     </div>
     <p class="mut">表示価格は選択中の買取方法の価格です。限定バッジのあるカードは、その方法でのみ申し込めます。</p>
-    <div class="viewSeg" id="viewSeg"><span class="lbl">表示</span><button data-v="list">1列</button><button data-v="2">2列</button><button data-v="3">3列</button><button data-v="4">4列</button><button data-v="5">5列</button><button type="button" class="chip" id="newBannerBtn" aria-pressed="false">新着バナー</button><button type="button" class="chip badgeChip" data-badge-filter="boost" aria-pressed="false">強化買取</button><button type="button" class="chip badgeChip" data-badge-filter="storeOnly" aria-pressed="false">店頭限定</button><button type="button" class="chip badgeChip" data-badge-filter="mailOnly" aria-pressed="false">郵送限定</button><button type="button" class="chip badgeChip" data-badge-filter="closed" aria-pressed="false">受付終了</button></div>
+    <div class="viewSeg" id="viewSeg"><span class="lbl">表示</span><button data-v="list">1列</button><button data-v="2">2列</button><button data-v="3">3列</button><button data-v="4">4列</button><button data-v="5">5列</button><select id="badgeSel" aria-label="バナーで絞り込み" style="width:auto;margin:0;padding:8px;font-size:14px;min-height:40px"><option value="">バナー：すべて</option></select></div>
     <div class="cardGrid" id="cardGrid" data-cols="3"></div>
     <h3>店舗情報（特定商取引法に基づく表示）</h3>
     <div class="card" id="shopInfo"></div>
@@ -1271,31 +1271,32 @@ function syncBottomNav(view){
   const key=map[view]||'';
   document.querySelectorAll('.bottomNav button[data-bn]').forEach(b=>b.classList.toggle('on',b.dataset.bn===key));
 }
-let newBannerOnly=false;
-/* バッジフィルタチップ。複数選択はAND（すべてに当てはまるカードだけ）。
+/* バナー絞り込みセレクト（表示切替の横、ドロップダウン1つ）。単一選択で、
+   選択肢は「バナー：すべて」＋各バナー（件数付き）。
    バッジ値は公開APIの c.badge（店頭買取限定／郵送買取限定／強化買取中／期間限定／新着）。
    受付終了は公開カードの soldOut（買取上限に到達）。停止中（active=false）のカードは公開APIに含まれない。 */
-const BADGE_FILTERS={
-  boost:{label:'強化買取',test:c=>c.badge==='強化買取中'},
-  storeOnly:{label:'店頭限定',test:c=>c.badge==='店頭買取限定'},
-  mailOnly:{label:'郵送限定',test:c=>c.badge==='郵送買取限定'},
-  closed:{label:'受付終了',test:c=>!!c.soldOut},
-};
-const badgeFilters=new Set();
+const BADGE_FILTERS=[
+  {key:'new',label:'新着バナー',test:c=>c.badge==='新着'},
+  {key:'boost',label:'強化買取',test:c=>c.badge==='強化買取中'},
+  {key:'storeOnly',label:'店頭限定',test:c=>c.badge==='店頭買取限定'},
+  {key:'mailOnly',label:'郵送限定',test:c=>c.badge==='郵送買取限定'},
+  {key:'closed',label:'受付終了',test:c=>!!c.soldOut},
+];
+function selectedBadgeFilter(){
+  const sel=$('#badgeSel'); if(!sel||!sel.value)return null;
+  return BADGE_FILTERS.find(f=>f.key===sel.value)||null;
+}
 function renderCards(){
   const q=($('#q').value||'').toLowerCase(), cat=$('#catSel').value;
   const grid=$('#cardGrid'); grid.innerHTML='';
-  /* チップの件数は全チップ共通で、検索・カテゴリ適用後／バッジフィルタ（新着バナー含む）適用前の母数で数える */
+  /* 選択肢の件数は、検索・カテゴリ適用後／バナー絞り込み適用前の母数で数える */
   const base=pub.cards.filter(c=>(!q||c.name.toLowerCase().includes(q))&&(!cat||c.category===cat));
-  const nbBtn=$('#newBannerBtn');
-  if(nbBtn){const n=base.filter(c=>c.badge==='新着').length;nbBtn.textContent='新着バナー（'+n+'）';nbBtn.classList.toggle('on',newBannerOnly);nbBtn.setAttribute('aria-pressed',newBannerOnly?'true':'false');}
-  document.querySelectorAll('#viewSeg .badgeChip').forEach(b=>{
-    const f=BADGE_FILTERS[b.dataset.badgeFilter]; if(!f)return;
-    const on=badgeFilters.has(b.dataset.badgeFilter);
-    b.textContent=f.label+'（'+base.filter(f.test).length+'）';
-    b.classList.toggle('on',on); b.setAttribute('aria-pressed',on?'true':'false');
-  });
-  base.filter(c=>(!newBannerOnly||c.badge==='新着')&&[...badgeFilters].every(k=>BADGE_FILTERS[k].test(c))).forEach(c=>{
+  {const sel=$('#badgeSel');
+   if(sel){const cur=sel.value;
+     sel.innerHTML='<option value="">バナー：すべて（'+base.length+'）</option>'+BADGE_FILTERS.map(f=>'<option value="'+f.key+'">'+f.label+'（'+base.filter(f.test).length+'）</option>').join('');
+     sel.value=BADGE_FILTERS.some(f=>f.key===cur)?cur:'';}}
+  const badgeF=selectedBadgeFilter();
+  base.filter(c=>!badgeF||badgeF.test(c)).forEach(c=>{
     const blocked=(method==='mail'&&c.badge==='店頭買取限定')||(method==='store'&&c.badge==='郵送買取限定');
     const extraKinds=KIND_DEFS.filter(k=>k.key!=='raw'&&kindConfigured(c,k.key));
     const d=document.createElement('div'); d.className='card'+(c.soldOut?' soldout':'');
@@ -1310,16 +1311,9 @@ function renderCards(){
     d.querySelector('button').onclick=()=>{const qv=Math.max(1,parseInt($('#qty-'+c.id).value)||1); const kind=$('#kind-'+c.id).value; const key=c.id+'|'+kind; cart[key]=(cart[key]||0)+qv; updateCartCount(); msg('カートに入れました（'+kindDefOf(kind).label+'）',1);};
     grid.appendChild(d);
   });
-  if(!grid.children.length) grid.innerHTML='<p class="mut">'+((q||cat||newBannerOnly||badgeFilters.size)?'条件に合うカードはありません。':'該当するカードがありません。')+'</p>';
+  if(!grid.children.length) grid.innerHTML='<p class="mut">'+((q||cat||badgeF)?'条件に合うカードはありません。':'該当するカードがありません。')+'</p>';
 }
-$('#q').oninput=renderCards; $('#catSel').onchange=renderCards;
-$('#newBannerBtn').onclick=()=>{newBannerOnly=!newBannerOnly;renderCards();};
-/* バッジチップは data-v を持たないので表示切替（button[data-v]）とは競合しない */
-document.querySelectorAll('#viewSeg .badgeChip').forEach(b=>b.onclick=()=>{
-  const k=b.dataset.badgeFilter;
-  if(badgeFilters.has(k))badgeFilters.delete(k); else badgeFilters.add(k);
-  renderCards();
-});
+$('#q').oninput=renderCards; $('#catSel').onchange=renderCards; $('#badgeSel').onchange=renderCards;
 /* 買取リストの表示切替（リスト／2列／3列／4列／5列）。デフォルトは3列。選択は保存して次回も維持する */
 let cardView=localStorage.getItem('cardView')||'3';
 if(!['2','3','4','5','list'].includes(cardView))cardView='3';
