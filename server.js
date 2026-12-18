@@ -6,6 +6,7 @@ const https = require('https');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const zlib = require('zlib');
 
 const PORT = process.env.PORT || 3000;
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
@@ -685,10 +686,47 @@ function needMember(req, res) {
 }
 
 /* ---- HTTP helpers ---- */
+/* gzip 圧縮（HTML / JSON のみ。画像などバイナリは対象外）。
+   Accept-Encoding: gzip（q=0 は除く）で 1KB 以上のときだけ圧縮し、
+   既に Content-Encoding が付いた応答は二重圧縮しない */
+const GZIP_MIN_BYTES = 1024;
+function acceptsGzip(req) {
+  const ae = String((req && req.headers && req.headers['accept-encoding']) || '');
+  return ae.split(',').some((part) => {
+    const segs = part.trim().split(';');
+    if (segs[0].trim().toLowerCase() !== 'gzip') return false;
+    const q = segs.slice(1).map((s) => s.trim()).find((s) => s.startsWith('q='));
+    return !q || parseFloat(q.slice(2)) > 0;
+  });
+}
+function sendBody(req, res, code, headers, body) {
+  const outHeaders = { ...headers, Vary: 'Accept-Encoding' };
+  let out = body;
+  if (body.length >= GZIP_MIN_BYTES && acceptsGzip(req) && !outHeaders['Content-Encoding']) {
+    out = zlib.gzipSync(body, { level: 6 });
+    outHeaders['Content-Encoding'] = 'gzip';
+  }
+  outHeaders['Content-Length'] = out.length;
+  res.writeHead(code, outHeaders);
+  res.end(req && req.method === 'HEAD' ? undefined : out);
+}
+/* 弱い ETag（gzip / 無圧縮で同じ値を使える）。If-None-Match との照合用 */
+function weakEtag(size, mtimeMs) {
+  return 'W/"' + size.toString(16) + '-' + Math.floor(mtimeMs).toString(16) + '"';
+}
+function ifNoneMatch(req, etag) {
+  const inm = req && req.headers && req.headers['if-none-match'];
+  if (!inm) return false;
+  return String(inm).split(',').some((t) => {
+    const v = t.trim().replace(/^W\//, '');
+    return v === '*' || v === etag.replace(/^W\//, '');
+  });
+}
 function send(res, code, obj) {
-  const body = JSON.stringify(obj);
-  res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' });
-  res.end(body);
+  /* API 応答は会員・管理データを含むため公開キャッシュ禁止（no-store） */
+  sendBody(res.req, res, code,
+    { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+    Buffer.from(JSON.stringify(obj), 'utf8'));
 }
 function readBody(req) {
   return new Promise((resolve, reject) => {
@@ -2501,6 +2539,139 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   saveNow();
   send(res, 200, { ok: true, wiped: wipe });
 });
+/* ---- データを選択して削除（選択削除） ----
+   店舗情報・メール設定・ランク設定・その他の店舗設定には一切触れず、選んだ
+   カテゴリだけを削除する。譲渡用リセット（全消去）とは別機能で、そちらは無変更。
+   安全策は譲渡用リセットと同等：管理ログイン＋現在のパスワード再入力が必須で、
+   画面側でも同意チェック＋対象と件数の確認ダイアログを挟む。
+   連番（申込番号・会員番号・商品バーコード等）は戻さない（番号の再利用防止）。 */
+function selectiveDeleteCounts() {
+  const finished = db.applications.filter((a) => FINISHED_STATUSES.includes(a.status)).length;
+  const inactiveCards = db.cards.filter((c) => !c.active || (c.limitQuantity > 0 && appliedCount(c.id) >= c.limitQuantity)).length;
+  return [
+    { key: 'applicationsFinished', label: '申込履歴（完了した申込だけ）', note: '支払い完了・辞退（返送）・キャンセル・返送済みの申込。メッセージは残ります', count: finished },
+    { key: 'applicationsAll', label: '申込履歴（全申込）', note: '進行中の申込も含む全ての申込。メッセージは残ります', count: db.applications.length },
+    { key: 'cardsInactive', label: 'カード（受付終了・停止中だけ）', note: '公開停止中、または買取上限に達したカード', count: inactiveCards },
+    { key: 'cardsAll', label: 'カード（全カード）', note: '公開中のカードも含む全てのカード', count: db.cards.length },
+    { key: 'idImages', label: '本人確認画像', note: '画像のある会員は本人確認が未確認に戻ります（会員自体は残ります）', count: db.members.filter((m) => m.idImage).length },
+    { key: 'messages', label: 'メッセージ・問い合わせ', note: 'お問い合わせと店舗発信メッセージの全スレッド', count: db.inquiries.length },
+    { key: 'labelHistory', label: 'ラベル印刷履歴', note: '印刷済み記録のあるカードを未印刷に戻し、「一つ戻る」の履歴も消します', count: db.cards.filter((c) => c.labelPrintedAt).length },
+    { key: 'notices', label: 'お知らせ', note: '公開中・下書きを含む全てのお知らせ', count: db.notices.length },
+    { key: 'emailLog', label: 'メール送信ログ', note: '送信ログだけを消します（メール設定は残ります）', count: (db.emailLog || []).length },
+    { key: 'members', label: '会員（お客様）', note: '退会済み記録・仮登録・ポイント台帳も含みます。残る申込・メッセージの連絡先は匿名化されます', count: db.members.length },
+  ];
+}
+/* 削除対象レコードが参照していたアップロード画像のうち、残りのデータのどこからも
+   参照されなくなったファイルだけを消す（申込明細の画像スナップショット等で
+   まだ使われている画像を消さないため）。参照判定はDB全体のJSONにURLが残るかで行う */
+function deleteUnreferencedUploads(urls) {
+  const uniq = [...new Set((urls || []).filter((u) => typeof u === 'string' && u.startsWith('/uploads/')))];
+  if (!uniq.length) return;
+  const rest = JSON.stringify(db);
+  for (const u of uniq) if (!rest.includes(u)) deleteUploadFile(u);
+}
+function applicationUploadUrls(a) {
+  const urls = [a.signature, ...(a.paymentPhotos || [])];
+  for (const x of a.assessmentItems || []) urls.push(...(x.photos || []));
+  return urls;
+}
+route('GET', '/api/admin/selective-delete', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  send(res, 200, { ok: true, categories: selectiveDeleteCounts() });
+});
+route('POST', '/api/admin/selective-delete', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const b = await readBody(req);
+  if (!verifyPassword(b.currentPassword || '', db.settings.adminPassHash)) return send(res, 401, { ok: false, error: '現在のパスワードが違います' });
+  const defs = selectiveDeleteCounts();
+  const known = new Set(defs.map((d) => d.key));
+  if (!Array.isArray(b.categories) || !b.categories.length) return send(res, 400, { ok: false, error: '削除する項目を1つ以上選んでください' });
+  const selected = [...new Set(b.categories)];
+  const unknown = selected.filter((k) => typeof k !== 'string' || !known.has(k));
+  if (unknown.length) return send(res, 400, { ok: false, error: '不正な削除項目が含まれています：' + unknown.join('、') });
+  const deleted = {};
+  /* 実行順：ラベル履歴→カード→申込→本人確認画像→メッセージ→お知らせ→メールログ→会員。
+     カードの受付終了判定は申込の上限集計に依存するため申込より先に、
+     会員は申込・メッセージの匿名化対象を確定させるため最後に処理する */
+  const order = ['labelHistory', 'cardsInactive', 'cardsAll', 'applicationsFinished', 'applicationsAll', 'idImages', 'messages', 'notices', 'emailLog', 'members'];
+  for (const key of order) {
+    if (!selected.includes(key)) continue;
+    if (key === 'labelHistory') {
+      let n = 0;
+      for (const c of db.cards) if (c.labelPrintedAt || c.labelPrintedPrice != null) { c.labelPrintedAt = null; c.labelPrintedPrice = null; n++; }
+      db.labelHistory = [];
+      deleted[key] = n;
+    } else if (key === 'cardsInactive' || key === 'cardsAll') {
+      const targets = key === 'cardsAll' ? db.cards
+        : db.cards.filter((c) => !c.active || (c.limitQuantity > 0 && appliedCount(c.id) >= c.limitQuantity));
+      const ids = new Set(targets.map((c) => c.id));
+      const urls = targets.map((c) => c.image);
+      db.cards = db.cards.filter((c) => !ids.has(c.id));
+      // ラベル「一つ戻る」履歴に消えたカードの記録が残らないようにする
+      if (Array.isArray(db.labelHistory)) {
+        db.labelHistory = db.labelHistory
+          .map((h) => ({ ...h, items: (h.items || []).filter((it) => !ids.has(it.id)) }))
+          .filter((h) => h.items.length);
+      }
+      deleteUnreferencedUploads(urls);
+      deleted[key] = targets.length;
+    } else if (key === 'applicationsFinished' || key === 'applicationsAll') {
+      const targets = key === 'applicationsAll' ? db.applications
+        : db.applications.filter((a) => FINISHED_STATUSES.includes(a.status));
+      const ids = new Set(targets.map((a) => a.id));
+      const urls = targets.flatMap(applicationUploadUrls);
+      db.applications = db.applications.filter((a) => !ids.has(a.id));
+      deleteUnreferencedUploads(urls);
+      deleted[key] = targets.length;
+    } else if (key === 'idImages') {
+      let n = 0;
+      for (const m of db.members) {
+        if (!m.idImage) continue;
+        deleteIdImage(m);
+        m.idVerify = defaultIdVerify(); // 画像を消したら確認ステータスも未確認に戻す
+        n++;
+      }
+      deleted[key] = n;
+    } else if (key === 'messages') {
+      deleted[key] = db.inquiries.length;
+      db.inquiries = [];
+    } else if (key === 'notices') {
+      deleted[key] = db.notices.length;
+      db.notices = [];
+    } else if (key === 'emailLog') {
+      deleted[key] = (db.emailLog || []).length;
+      db.emailLog = [];
+    } else if (key === 'members') {
+      /* 退会処理と同じ匿名化を、残る申込・メッセージへ適用してから会員を消す。
+         セッション・仮登録・本人確認画像・口座情報・ポイント台帳も一緒に消す */
+      const memberIds = new Set(db.members.map((m) => m.id));
+      const emails = new Set(db.members.map((m) => linkEmailKey(m.email)).filter(Boolean));
+      const urls = [];
+      for (const a of db.applications) {
+        if (!memberIds.has(a.memberId)) continue;
+        a.customer = { name: WITHDRAWN_NAME, phone: '', email: '', address: '', bank: '', note: '' };
+        if (a.signature) { urls.push(a.signature); a.signature = null; }
+      }
+      for (const t of db.inquiries) {
+        if (!memberIds.has(t.memberId)) continue;
+        t.name = WITHDRAWN_NAME; t.email = ''; t.phone = '';
+        t.customerUnread = false; t.adminUnread = false;
+      }
+      for (const m of db.members) deleteIdImage(m);
+      deleted[key] = db.members.length;
+      db.members = [];
+      db.sessions = db.sessions.filter((s) => s.kind !== 'member');
+      db.pendingRegistrations = [];
+      if (Array.isArray(db.pointLedger)) db.pointLedger = db.pointLedger.filter((e) => !memberIds.has(e.memberId) && !emails.has(linkEmailKey(e.email)));
+      if (Array.isArray(db.linkActivity)) db.linkActivity = db.linkActivity.filter((e) => !emails.has(linkEmailKey(e.email)));
+      deleteUnreferencedUploads(urls);
+    }
+  }
+  saveNow();
+  // 結果は画面の表示順（定義順）で返す
+  const results = defs.filter((d) => selected.includes(d.key)).map((d) => ({ key: d.key, label: d.label, deleted: deleted[d.key] || 0 }));
+  send(res, 200, { ok: true, results, categories: selectiveDeleteCounts() });
+});
 function needAdmin(req, res) {
   if (!getSession(req, 'admin')) { send(res, 401, { ok: false, error: '管理ログインが必要です' }); return false; }
   return true;
@@ -3929,6 +4100,7 @@ route('GET', '/api/admin/analytics/buyback.csv', async (req, res) => {
   res.writeHead(200, {
     'Content-Type': 'text/csv; charset=utf-8',
     'Content-Disposition': 'attachment; filename="buyback-' + result.from + '_' + result.to + '.csv"',
+    'Cache-Control': 'no-store',
   });
   res.end(csv);
 });
@@ -3936,6 +4108,39 @@ route('GET', '/api/admin/analytics/buyback.csv', async (req, res) => {
 
 /* ---- 静的配信・アップロード ---- */
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' };
+/* index.html はメモリに保持し、mtime/size が変わったときだけ読み直す。
+   gzip 済み本体も一度だけ作って使い回す（毎リクエスト圧縮しない）。
+   配信は Cache-Control: no-cache ＋ ETag で、未変更なら 304 を返す
+   （デプロイ後は新しい ETag になるので古い画面が残らない） */
+let indexCache = null;
+function getIndex() {
+  const f = path.join(PUBLIC_DIR, 'index.html');
+  const st = fs.statSync(f);
+  if (indexCache && indexCache.mtimeMs === st.mtimeMs && indexCache.size === st.size) return indexCache;
+  const body = fs.readFileSync(f);
+  indexCache = {
+    mtimeMs: st.mtimeMs, size: st.size, body,
+    gzip: zlib.gzipSync(body, { level: 9 }),
+    etag: weakEtag(st.size, st.mtimeMs),
+  };
+  return indexCache;
+}
+function serveIndex(req, res) {
+  const idx = getIndex();
+  const headers = {
+    'Content-Type': 'text/html; charset=utf-8',
+    'Cache-Control': 'no-cache',
+    ETag: idx.etag,
+    Vary: 'Accept-Encoding',
+  };
+  if (ifNoneMatch(req, idx.etag)) { res.writeHead(304, headers); res.end(); return; }
+  const gz = acceptsGzip(req);
+  const out = gz ? idx.gzip : idx.body;
+  if (gz) headers['Content-Encoding'] = 'gzip';
+  headers['Content-Length'] = out.length;
+  res.writeHead(200, headers);
+  res.end(req.method === 'HEAD' ? undefined : out);
+}
 const server = http.createServer(async (req, res) => {
   try {
     emailCaptureOrigin(req);
@@ -3947,19 +4152,52 @@ const server = http.createServer(async (req, res) => {
       if (m) { const params = {}; r.keys.forEach((k, i) => { params[k] = m[i + 1]; }); await r.handler(req, res, params); return; }
     }
     if (pathname.startsWith('/uploads/')) {
+      /* アップロード画像のキャッシュ方針を分ける：
+         - 公開画像（カード画像 card-／店舗アイコン shop-icon-／ランクアイコン rank-icon-）は
+           ファイル名が毎回一意（日時＋ランダム）で中身が変わらないため1年 immutable キャッシュ可
+         - それ以外（署名 sign-、申込ID接頭辞の査定写真・振込証明写真、未知のファイル）は
+           お客様に関わる画像として private, no-store（共有キャッシュ・ブラウザ保存禁止）。
+           査定・振込写真は保存前にアップロードされるため、DB参照が無くても既定で機密扱いにする。
+           公開接頭辞でもDB上で署名・振込写真・査定写真として参照されていれば機密扱いを優先する。
+         本人確認書類は専用ディレクトリ＋認証付き配信で、ここには来ない。バイナリなので gzip はしない */
       const f = path.join(UPLOAD_DIR, path.basename(pathname));
-      if (fs.existsSync(f)) { res.writeHead(200, { 'Content-Type': MIME[path.extname(f)] || 'application/octet-stream' }); fs.createReadStream(f).pipe(res); return; }
+      let st = null;
+      try { st = fs.statSync(f); } catch {}
+      if (st && st.isFile()) {
+        const base = path.basename(pathname);
+        let isPublic = /^(card-|shop-icon-|rank-icon-)/.test(base);
+        if (isPublic) {
+          const url = '/uploads/' + base;
+          for (const a of db.applications || []) {
+            if (a.signature === url || (a.paymentPhotos || []).includes(url) ||
+                (a.assessmentItems || []).some((x) => (x.photos || []).includes(url))) { isPublic = false; break; }
+          }
+        }
+        const headers = {
+          'Content-Type': MIME[path.extname(f).toLowerCase()] || 'application/octet-stream',
+          'Cache-Control': isPublic ? 'public, max-age=31536000, immutable' : 'private, no-store',
+        };
+        if (isPublic) {
+          const etag = weakEtag(st.size, st.mtimeMs);
+          headers.ETag = etag;
+          if (ifNoneMatch(req, etag)) { res.writeHead(304, headers); res.end(); return; }
+        }
+        headers['Content-Length'] = st.size;
+        res.writeHead(200, headers);
+        if (req.method === 'HEAD') { res.end(); return; }
+        fs.createReadStream(f).pipe(res); return;
+      }
       return send(res, 404, { ok: false, error: 'not found' });
     }
     let rel = pathname === '/' ? 'index.html' : pathname.slice(1);
     const f = path.join(PUBLIC_DIR, rel);
     if (f.startsWith(PUBLIC_DIR) && fs.existsSync(f) && fs.statSync(f).isFile()) {
+      if (rel === 'index.html') { serveIndex(req, res); return; }
       res.writeHead(200, { 'Content-Type': MIME[path.extname(f)] || 'application/octet-stream' });
       fs.createReadStream(f).pipe(res); return;
     }
     // SPA フォールバック
-    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-    fs.createReadStream(path.join(PUBLIC_DIR, 'index.html')).pipe(res);
+    serveIndex(req, res);
   } catch (e) {
     try { send(res, (e && e.status) || 500, { ok: false, error: String(e && e.message || e) }); } catch {}
   }
