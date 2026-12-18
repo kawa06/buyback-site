@@ -217,6 +217,7 @@ function defaultDB() {
     },
     rankTiers: JSON.parse(JSON.stringify(DEFAULT_RANK_TIERS)),
     cards: [], applications: [], members: [], sessions: [], mailCodes: [], inquiries: [], notices: [], printJobs: [],
+    favorites: [], // 会員のいいね（お気に入り）: [{memberId, cardId, createdAt}]。ゲストのいいねは端末内（localStorage）のみでサーバーには保存しない
     pointLedger: [], linkOutbox: [], linkInboxIds: [], linkSentIds: [], linkActivity: [], linkStockMirror: [], linkSsoTokens: [], // 会員統合SSOのワンタイムトークン（ハッシュのみ・60秒）
     labelHistory: [], // ラベル印刷記録の変更履歴（「一つ戻る」用・直近20件。店舗管理のみ）
  emailLog: [], // メール通知の送信ログ（直近20件。店舗管理のみ）
@@ -304,6 +305,26 @@ function loadDB() {
       // ランク実績の繰り越し（複製用リセット）は後から追加した項目。旧会員・不正値は0で補完する
       if (m.rankCarryCount !== rankCarryValue(m.rankCarryCount)) { m.rankCarryCount = rankCarryValue(m.rankCarryCount); migrated = true; }
       if (m.rankCarryAmount !== rankCarryValue(m.rankCarryAmount)) { m.rankCarryAmount = rankCarryValue(m.rankCarryAmount); migrated = true; }
+    }
+    // いいね（お気に入り）は後から追加したコレクション。旧データには無いので空で補完し、
+    // 形の不正・重複・存在しない／退会済み会員の分は落とす。カードが消えた分はここでは落とさない
+    // （複製用リセットの会員引き継ぎONではカード消去後も会員のいいねを保持する仕様のため。
+    //  表示・件数集計では存在するカードの分だけが効く）
+    if (!Array.isArray(db.favorites)) { db.favorites = []; migrated = true; }
+    {
+      const liveMemberIds = new Set(db.members.filter((m) => !m.withdrawn).map((m) => m.id));
+      const seenFav = new Set();
+      const beforeFav = db.favorites.length;
+      db.favorites = db.favorites.filter((f) => {
+        if (!f || typeof f.memberId !== 'string' || typeof f.cardId !== 'string' || !f.cardId) return false;
+        if (!liveMemberIds.has(f.memberId)) return false;
+        const key = f.memberId + '\u0000' + f.cardId;
+        if (seenFav.has(key)) return false;
+        seenFav.add(key);
+        if (typeof f.createdAt !== 'string') f.createdAt = '';
+        return true;
+      });
+      if (db.favorites.length !== beforeFav) migrated = true;
     }
     // 会員番号は後から追加した項目。旧会員には起動時に連番で補完する。
     // 正規形式で重複していない既存番号はそのまま保持し（再起動しても変わらない）、
@@ -630,11 +651,28 @@ function newBadgeExpiresAt(c) {
   const t = Date.parse(c.newBadgeAt || '');
   return c.badge === '新着' && Number.isFinite(t) && t > 0 ? new Date(t + NEW_BADGE_TTL_MS).toISOString() : null;
 }
+/* いいね（お気に入り）：会員分だけをサーバーに保存する（db.favorites）。
+   件数は集計値だけを公開し、誰がいいねしたかは公開API・管理画面のどちらにも出さない。
+   退会・会員削除時はその会員のいいねを消すため、ここでは単純に数えればよい */
+function ensureFavorites() { if (!Array.isArray(db.favorites)) db.favorites = []; return db.favorites; }
+function likeCountOf(cardId) { return ensureFavorites().filter((f) => f.cardId === cardId).length; }
+function memberFavoriteIds(memberId) {
+  return ensureFavorites().filter((f) => f.memberId === memberId)
+    .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+    .map((f) => f.cardId);
+}
+function pruneFavoritesForCards(cardIds) {
+  const ids = cardIds instanceof Set ? cardIds : new Set(cardIds || []);
+  if (ids.size) db.favorites = ensureFavorites().filter((f) => !ids.has(f.cardId));
+}
+function pruneFavoritesForMember(memberId) {
+  db.favorites = ensureFavorites().filter((f) => f.memberId !== memberId);
+}
 function publicCard(c, forAdmin) {
   const applied = appliedCount(c.id);
   const limit = c.limitQuantity || 0;
   const remaining = limit > 0 ? Math.max(0, limit - applied) : null;
-  const out = { ...c, taxMode: cardTaxModeOf(c.taxMode), appliedCount: applied, remainingCount: remaining, soldOut: remaining === 0,
+  const out = { ...c, taxMode: cardTaxModeOf(c.taxMode), appliedCount: applied, remainingCount: remaining, soldOut: remaining === 0, likeCount: likeCountOf(c.id),
     badge: c.badge === '新着' && !newBadgeEffective(c) ? '' : (c.badge || ''),
     newBadgeExpiresAt: newBadgeExpiresAt(c) };
   if (!forAdmin) { delete out.barcodeNumber; delete out.labelPrintedAt; delete out.labelPrintedPrice; }
@@ -2589,6 +2627,7 @@ function anonymizeWithdrawnMember(m, originalEmail) {
   m.name = WITHDRAWN_NAME;
   m.nickname = ''; m.rankingOptOut = false;
   m.rankCarryCount = 0; m.rankCarryAmount = 0; // ランク繰り越しも個人の実績のため退会で消す
+  pruneFavoritesForMember(m.id); // いいねも個人の嗜好情報のため退会で消す（件数にも残らない）
   m.email = `withdrawn-${m.id}@withdrawn.invalid`;
   m.phone = ''; m.address = ''; m.bank = '';
   if ('postal' in m) m.postal = '';
@@ -2661,7 +2700,39 @@ route('GET', '/api/member/me', async (req, res) => {
       c.messages = threadsForApplication(a).map(inquiryView);
       return c;
     });
-  send(res, 200, { ok: true, member: memberPublic(m), rank: rankFor(m.id), applications: apps, unreadMessageCount: db.inquiries.filter((t) => t.memberId === m.id && t.customerUnread).length, points: { balance: pointBalanceOf(m.id), history: pointHistoryOf(m.id) } });
+  send(res, 200, { ok: true, member: memberPublic(m), rank: rankFor(m.id), applications: apps, unreadMessageCount: db.inquiries.filter((t) => t.memberId === m.id && t.customerUnread).length, points: { balance: pointBalanceOf(m.id), history: pointHistoryOf(m.id) }, favoriteCardIds: memberFavoriteIds(m.id) });
+});
+/* いいね（お気に入り）API：会員本人の分だけを読み書きする。
+   一覧は公開中カードの表示情報＋ID一覧（新しい順）。停止中・削除済みカードのIDは
+   一覧のカードには出さないが、ID自体は保持し再公開されれば戻る */
+route('GET', '/api/member/favorites', async (req, res) => {
+  const m = needMember(req, res);
+  if (!m) return;
+  const ids = memberFavoriteIds(m.id);
+  const byId = new Map(db.cards.filter((c) => c.active).map((c) => [c.id, c]));
+  send(res, 200, { ok: true, favoriteCardIds: ids, cards: ids.filter((id) => byId.has(id)).map((id) => publicCard(byId.get(id))) });
+});
+/* いいねの付け外し：{cardId, liked} の冪等な設定（連打・再送でも二重に数えない）。
+   付ける場合は公開中カードだけを対象にし、外す場合はカードが消えていても受け付ける（掃除用） */
+route('POST', '/api/member/favorites', async (req, res) => {
+  const m = needMember(req, res);
+  if (!m) return;
+  const b = await readBody(req);
+  const cardId = typeof b.cardId === 'string' ? b.cardId : '';
+  if (!cardId || typeof b.liked !== 'boolean') return send(res, 400, { ok: false, error: 'cardId と liked が必要です' });
+  if (b.liked) {
+    const card = db.cards.find((c) => c.id === cardId && c.active);
+    if (!card) return send(res, 404, { ok: false, error: 'カードが見つかりません' });
+    if (!ensureFavorites().some((f) => f.memberId === m.id && f.cardId === cardId)) {
+      db.favorites.push({ memberId: m.id, cardId, createdAt: new Date().toISOString() });
+      saveDB();
+    }
+  } else {
+    const before = ensureFavorites().length;
+    db.favorites = db.favorites.filter((f) => !(f.memberId === m.id && f.cardId === cardId));
+    if (db.favorites.length !== before) saveDB();
+  }
+  send(res, 200, { ok: true, cardId, liked: b.liked, likeCount: likeCountOf(cardId), favoriteCardIds: memberFavoriteIds(m.id) });
 });
 route('POST', '/api/applications', async (req, res) => {
   // 買取申込は会員ログイン必須
@@ -3112,7 +3183,7 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   db.rankTiers = normalizeRankTiers(db.rankTiers).map((t) => ({ ...t, icon: '' }));
   if (wipe) {
     // お問い合わせ・店舗発信メッセージ（db.inquiries）も全消去する（譲渡先にお客様とのやり取りを渡さない）
-    db.cards = []; db.applications = []; db.members = []; db.inquiries = []; db.notices = []; db.pointLedger = []; db.linkActivity = []; db.linkStockMirror = [];
+    db.cards = []; db.applications = []; db.members = []; db.inquiries = []; db.notices = []; db.pointLedger = []; db.linkActivity = []; db.linkStockMirror = []; db.favorites = []; // いいねも会員・カードと一緒に全消去（データ保持モードでは会員・カードと一緒に残る）
     db.rankTiers = JSON.parse(JSON.stringify(DEFAULT_RANK_TIERS));
     // 会員・カードも全消去されるため、会員番号・商品バーコードの連番も最初に戻す
     // （データ保持モードでは番号・連番とも保持する）
@@ -3251,12 +3322,19 @@ route('POST', '/api/admin/duplicate-reset', async (req, res) => {
       if ('prefecture' in m) kept.prefecture = typeof m.prefecture === 'string' ? m.prefecture : '';
       return kept;
     });
+    // いいねは引き継ぐ会員の分を保持する（カードは消去されるため表示・件数には出ないが、
+    // 会員データの一部として引き継ぐ。退会済み会員の分は残さない）
+    {
+      const keptIds = new Set(db.members.filter((m) => !m.withdrawn).map((m) => m.id));
+      db.favorites = ensureFavorites().filter((f) => keptIds.has(f.memberId));
+    }
     db.pointLedger = carryover; // ポイント履歴は消し、残高だけ引き継ぎ1件に集約
     // 会員番号は保持するため連番も戻さない（番号の再利用防止）
     const maxSeq = db.members.reduce((mx, m) => Math.max(mx, parseMemberNumber(m.memberNumber) || 0), 0);
     if (!Number.isInteger(db.settings.memberSeq) || db.settings.memberSeq < maxSeq) db.settings.memberSeq = maxSeq;
   } else {
     db.members = [];
+    db.favorites = []; // 会員を引き継がない場合はいいねも全て消去する
     db.pointLedger = [];
     db.settings.memberSeq = 0;
   }
@@ -3293,7 +3371,7 @@ function selectiveDeleteCounts() {
     { key: 'recordPrintHistory', label: '取引記録の印刷履歴', note: '印刷済み記録のある申込を未印刷に戻します（申込自体は残ります）', count: db.applications.filter((a) => a.recordPrintedAt).length },
     { key: 'notices', label: 'お知らせ', note: '公開中・下書きを含む全てのお知らせ', count: db.notices.length },
     { key: 'emailLog', label: 'メール送信ログ', note: '送信ログだけを消します（メール設定は残ります）', count: (db.emailLog || []).length },
-    { key: 'members', label: '会員（お客様）', note: '退会済み記録・仮登録・ポイント台帳も含みます。残る申込・メッセージの連絡先は匿名化されます', count: db.members.length },
+    { key: 'members', label: '会員（お客様）', note: '退会済み記録・仮登録・ポイント台帳・いいねも含みます。残る申込・メッセージの連絡先は匿名化されます', count: db.members.length },
   ];
 }
 /* 削除対象レコードが参照していたアップロード画像のうち、残りのデータのどこからも
@@ -3346,6 +3424,7 @@ route('POST', '/api/admin/selective-delete', async (req, res) => {
       const ids = new Set(targets.map((c) => c.id));
       const urls = targets.map((c) => c.image);
       db.cards = db.cards.filter((c) => !ids.has(c.id));
+      pruneFavoritesForCards(ids); // 消えたカードへのいいねも一緒に消す
       // ラベル「一つ戻る」履歴に消えたカードの記録が残らないようにする
       if (Array.isArray(db.labelHistory)) {
         db.labelHistory = db.labelHistory
@@ -3399,6 +3478,7 @@ route('POST', '/api/admin/selective-delete', async (req, res) => {
       for (const m of db.members) deleteIdImage(m);
       deleted[key] = db.members.length;
       db.members = [];
+      db.favorites = []; // 会員を消す場合はいいねも全て消す
       db.linkSsoTokens = [];
       db.sessions = db.sessions.filter((s) => s.kind !== 'member');
       db.pendingRegistrations = [];
@@ -3773,7 +3853,7 @@ route('POST', '/api/admin/cards', async (req, res) => {
   const card = {
     id: uid(), name: b.name, category: b.category || '', storePrice: yen(b.storePrice), mailPrice: yen(b.mailPrice),
     bonusPercent: yen(b.bonusPercent), badge: BADGES.includes(b.badge) ? b.badge : '', newBadgeAt: b.badge === '新着' ? new Date().toISOString() : null, limitQuantity: Math.max(0, parseInt(b.limitQuantity, 10) || 0),
-    active: b.active !== false, image: imageUrlOrEmpty(b.image), taxMode: cardTaxModeOf(b.taxMode),
+    active: b.active !== false, image: imageUrlOrEmpty(b.image), taxMode: cardTaxModeOf(b.taxMode), createdAt: new Date().toISOString(), // 関連カードの新着順判定用
   };
   // 種類別価格（PSA10／PSA9／PSA8以下／BOX／パック／未開封）：未指定・空欄は受付なし(null)
   for (const f of KIND_PRICE_FIELDS) card[f] = optPriceOrNull(b[f]);
@@ -3843,7 +3923,7 @@ route('POST', '/api/admin/cards/bulk', async (req, res) => {
       ...kindPrices,
       bonusPercent: bonus.value || 0, badge, newBadgeAt: badge === '新着' ? new Date().toISOString() : null,
       limitQuantity: limit.value ? Math.floor(limit.value) : 0,
-      active: item.active !== false, image: '', taxMode: cardTaxModeOf(item.taxMode),
+      active: item.active !== false, image: '', taxMode: cardTaxModeOf(item.taxMode), createdAt: new Date().toISOString(),
       // 一括登録でも商品バーコード番号を1件ずつ自動発行する
       barcodeNumber: nextCardBarcodeNumber(),
     };
@@ -3903,7 +3983,9 @@ route('DELETE', '/api/admin/cards/:id', async (req, res, p) => {
   if (!needAdmin(req, res)) return;
   const card = db.cards.find((c) => c.id === p.id);
   if (card) deleteUploadFile(card.image);
-  db.cards = db.cards.filter((c) => c.id !== p.id); saveDB();
+  db.cards = db.cards.filter((c) => c.id !== p.id);
+  pruneFavoritesForCards([p.id]); // 消えたカードへのいいねも一緒に消す
+  saveDB();
   send(res, 200, { ok: true });
 });
 /* カード画像のアップロード（査定写真と同じ base64 方式） */
