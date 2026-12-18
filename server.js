@@ -1560,6 +1560,7 @@ event: 'applicationReceived', to: applicationCustomerEmail(app),
 subject: '\u3010' + shop + '\u3011買取申込を受け付けました（' + app.number + '）',
 text: '買取申込ありがとうございます。\n\n受付番号：' + app.number + '\n'
 + applicationItemsText(app)
++ (app.method === 'mail' ? '\n\nお品物をお送りの際は、受付票を印刷して、段ボールの外側に貼ってください。受付票はマイページの申込詳細（受付番号＋電話番号の状況確認でも可）の「受付票を印刷」ボタンから印刷できます。受付票が貼られていない場合、確認に時間がかかり査定が遅れる場合があります。印刷できない場合は受付番号「' + app.number + '」を大きく書いて貼ってください。' : '')
 + '\n\n査定が終わりましたら、あらためてお知らせいたします。申込状況はサイトのマイページ、または受付番号＋電話番号の状況確認からご確認いただけます。',
 });
 queueAdminEmail('applicationReceived', '新しい買取申込 ' + app.number,
@@ -3821,6 +3822,26 @@ function buildAssessmentSlip(app) {
   parts.push({ text: 'ありがとうございました' });
   return buildStarPrnt(parts);
 }
+/* 受付票スリップ（レシートプリンター用）：店名・受付番号・バーコード（受付番号）・日時・区分・お名前・枚数合計。
+   copyLabel は「お客様用」「店用控え」等の表記（空なら表記なし） */
+function buildReceptionSlip(app, copyLabel) {
+  const member = app.memberId ? db.members.find((m) => m.id === app.memberId) : null;
+  const memberName = (member && !member.withdrawn && member.name) || (app.customer && app.customer.name) || '';
+  const qty = (app.items || []).reduce((n, i) => n + Number(i.qty || 0), 0);
+  return buildStarPrnt([
+    { align: 1 }, { bold: true }, { text: db.settings.shopName || 'カードショップ' },
+    { text: '買取受付票' + (copyLabel ? `（${copyLabel}）` : '') }, { bold: false },
+    { align: 0 }, { text: '-'.repeat(48) },
+    { text: `受付日時：${cpJstDateTime(app.createdAt ? new Date(app.createdAt) : new Date())}` },
+    { text: `区分：${app.method === 'store' ? '店頭買取' : '郵送買取'}${app.channel === 'admin-store' ? '（店頭受付）' : ''}` },
+    ...(memberName ? [{ text: `お名前：${memberName} 様` }] : []),
+    { text: `枚数：合計 ${qty} 枚` },
+    { text: '-'.repeat(48) },
+    { align: 1 }, { bold: true }, { text: app.number }, { bold: false },
+    { barcode: app.number }, { text: app.number },
+    { text: app.method === 'store' ? '査定が終わるまでこの票をお持ちください' : 'この票を荷物に貼るか同封してください' },
+  ]);
+}
 /* 商品バーコードラベル1枚分（ラベルプリンター用）：カード名・店頭買取価格・バーコード・番号 */
 function buildCardLabel(card) {
   const taxExcl = effectiveCardTaxMode(card) === 'excl';
@@ -4001,6 +4022,19 @@ route('POST', '/api/admin/cloudprnt/print-assessment', async (req, res) => {
   const { buf, preview } = buildAssessmentSlip(app);
   const job = enqueuePrintJob('receipt', 'assessment', `査定明細 ${app.number}`, buf, preview);
   send(res, 200, { ok: true, job: publicPrintJob(job), queued: 1 });
+});
+/* 受付票をレシートプリンターへ送る。copies=2 のときはお客様用＋店用控えの2ジョブ */
+route('POST', '/api/admin/cloudprnt/print-slip', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const b = await readBody(req);
+  const app = db.applications.find((a) => a.id === b.applicationId);
+  if (!app) return send(res, 404, { ok: false, error: '申込が見つかりません' });
+  const labels = b.copies === 2 ? ['お客様用', '店用控え'] : [''];
+  const jobs = labels.map((label) => {
+    const { buf, preview } = buildReceptionSlip(app, label);
+    return enqueuePrintJob('receipt', 'slip', `受付票 ${app.number}${label ? `（${label}）` : ''}`, buf, preview);
+  });
+  send(res, 200, { ok: true, queued: jobs.length, jobs: jobs.map(publicPrintJob) });
 });
 /* 商品バーコードラベルをラベルプリンターへ送る（1カード=1ジョブ・最大200件） */
 route('POST', '/api/admin/cloudprnt/print-labels', async (req, res) => {
