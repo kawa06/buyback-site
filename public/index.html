@@ -164,6 +164,16 @@ img.thumb-s{width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px
 .receiptBox .rcTotal,.receiptBox .rcMeta{font-variant-numeric:tabular-nums}
 .receiptBox .rcTotal{font-size:13pt;font-weight:800;text-align:right;margin-top:3mm}
 .receiptBox .rcNote{font-size:9.5pt;margin-top:3mm}
+/* 受付票（A4の1/16・4列×4段面付け。1枚52.5×74.25mm、切取線は破線） */
+.slipSheet{display:grid;grid-template-columns:repeat(4,52.5mm);grid-template-rows:repeat(4,74.25mm);width:210mm;height:297mm}
+.slipCell{border:.3mm dashed #999;padding:3mm 2.5mm;text-align:center;color:#000;background:#fff;overflow:hidden;box-sizing:border-box}
+.slipCell .slShop{font-size:9pt;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.slipCell .slTitle{font-size:13pt;font-weight:800;margin:.5mm 0}
+.slipCell .slCopy{display:inline-block;border:.4mm solid #000;border-radius:1mm;padding:0 2mm;font-size:9pt;font-weight:700;margin-bottom:1mm}
+.slipCell .slNumber{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:16pt;font-weight:800;letter-spacing:.06em;white-space:nowrap}
+.slipCell svg{display:block;width:100%;height:15mm;background:#fff;margin:1mm 0}
+.slipCell .slMeta{font-size:8.5pt;line-height:1.45;text-align:left;overflow-wrap:anywhere}
+.slipCell .slNote{font-size:7.5pt;margin-top:1mm;text-align:left}
 .idprint h1{font-size:22px;text-align:center;margin:0 0 16px}
 .idprint table{width:100%;border-collapse:collapse;margin:0 0 16px}
 .idprint th,.idprint td{border:1px solid #999;padding:8px;font-size:14px;text-align:left}
@@ -176,6 +186,7 @@ img.thumb-s{width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px
 @page labels-ql62x100{size:62mm 100mm;margin:3mm}
 @page labels-aone72295{size:A4 portrait;margin:0}
 @page receipt{size:80mm auto;margin:4mm}
+@page slip16{size:A4 portrait;margin:0}
 @media print{
   /* 管理画面などのUIは印刷せず、ラベル／レシート（または本人確認書類）だけを印刷する */
   body>*:not(#idDocPrint):not(#printArea){display:none!important}
@@ -187,6 +198,7 @@ img.thumb-s{width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px
   #printArea.labels-aone72295{page:labels-aone72295}
   /* レシートは80mmロール用紙。A4プリンタでは中央に寄せてそのまま印刷できる */
   #printArea.receipt{page:receipt}
+  #printArea.slip16{page:slip16}
 }
 h2{margin:18px 0 8px}h3{margin:14px 0 6px}
 footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-size:13px}
@@ -701,13 +713,13 @@ tr.memberHit td{background:var(--acc-soft)}
       <!-- 会員／商品バーコードの共通読み取り欄：M始まり=会員（詳細・店頭査定へ）、C始まり=商品（カード編集へ）。
            USB／Bluetoothバーコードリーダーはキーボード入力＋Enterとして届く -->
       <div class="card hidden" id="aScanPanel">
-        <label>会員／商品バーコード読み取り</label>
+        <label>会員／商品／受付番号バーコード読み取り</label>
         <div class="row">
-          <input id="aScanInput" placeholder="例：M000001（会員証）／ C0000019（商品ラベル）" autocomplete="off" style="flex:1;min-width:220px;margin:0">
+          <input id="aScanInput" placeholder="例：M000001（会員証）／ C0000019（商品ラベル）／ KB-000001（受付票）" autocomplete="off" style="flex:1;min-width:220px;margin:0">
           <button type="button" class="btn primary" id="aScanBtn">読み取る</button>
           <button type="button" class="btn hidden" id="aCameraScanBtn">カメラで読み取る</button>
         </div>
-        <p class="mut">会員証（M始まり）を読み取ると会員の登録情報・申込履歴が開き、その場で店頭査定を開始できます。商品ラベル（C始まり）を読み取ると、そのカードの編集・価格・上限確認が開きます。手入力してEnterでも同じです。</p>
+        <p class="mut">会員証（M始まり）を読み取ると会員の登録情報・申込履歴が開き、その場で店頭査定を開始できます。商品ラベル（C始まり）を読み取ると、そのカードの編集・価格・上限確認が開きます。受付票（KB始まり）を読み取ると、その申込の査定画面が直接開きます。手入力してEnterでも同じです（KB000001のようにハイフンなしでも可）。</p>
         <div id="aScanMsg"></div>
         <div id="aCameraScan" class="hidden">
           <video id="scanVideo" playsinline muted></video>
@@ -1065,6 +1077,8 @@ tr.memberHit td{background:var(--acc-soft)}
 <script>
 const $=s=>document.querySelector(s);
 let pub=null, method='store', cart={}, freeItems=[];
+/* お客様側の受付票印刷用：画面に表示された本人の申込だけを保持する（管理APIは使わない） */
+const customerSlipApps={};
 /* カートは保存して、更新ボタン（再読み込み）でも消えないようにする */
 try{cart=JSON.parse(localStorage.getItem('buybackCart')||'{}')||{};}catch(e){cart={};}
 try{freeItems=JSON.parse(localStorage.getItem('buybackFreeItems')||'[]')||[];}catch(e){freeItems=[];}
@@ -1409,7 +1423,8 @@ $('#submitApp').onclick=async()=>{
     const body={method,items:cartEntries().map(e=>({cardId:e.card.id,kind:e.kind,qty:e.qty})),freeItems,customer:{name:$('#cName').value,phone:$('#cPhone').value,email:$('#cEmail').value,address:$('#cAddress').value,bank:$('#cBank').value,note:$('#cNote').value}};
     const opts={method:'POST',headers:mHead(),body:JSON.stringify(body)};
     const r=await api('/api/applications',opts);
-    $('#appResult').innerHTML=`<div class="ok">申込を受け付けました。受付番号：<b>${r.number}</b>（電話番号と合わせて状況確認ができます）</div>`;
+    if(r.application)customerSlipApps[r.application.number]=r.application;
+    $('#appResult').innerHTML=`<div class="ok">申込を受け付けました。受付番号：<b>${r.number}</b>（電話番号と合わせて状況確認ができます）${method==='mail'?`<br><b>受付票を印刷して、段ボールの外側に貼ってください。</b>受付票が貼られていない場合、確認に時間がかかり査定が遅れる場合があります。<br><span class="mut">印刷できない場合は受付番号を大きく書いて貼ってください。</span><div class="row" style="margin-top:8px"><button type="button" class="btn primary" onclick="printCustomerSlip('${r.number}')">受付票を印刷</button></div>`:`<br>店頭へお越しの際は、この受付番号をお伝えください。`}</div>`;
     myMember=null; /* 住所・振込先がプロフィールに自動保存された場合に備え、次回は最新情報を読み直す */
     cart={}; freeItems=[]; updateCartCount(); renderCart(); loadPublic();
   }catch(e){$('#appResult').innerHTML=`<div class="err">${e.message}</div>`;}
@@ -1432,7 +1447,10 @@ function assessmentHtml(a){
     memberReturnBoxHtml(a);
 }
 function appHtml(a,respond){
+  customerSlipApps[a.number]=a;
   return `<div class="card"><b>${a.number}</b> ｜ ${a.method==='store'?'店頭買取':'郵送買取'}${a.channel==='admin-store'?'（店頭で受付）':''} ｜ 状態：${a.status}<br>
+  ${a.method==='mail'&&['受付済み','査定中'].includes(a.status)?`<div style="background:#fff7e6;border:1px solid #e5c07b;border-radius:8px;padding:10px;margin:6px 0"><b>受付票を印刷して、段ボールの外側に貼ってください。</b><br><span class="mut">受付票が貼られていない場合、確認に時間がかかり査定が遅れる場合があります。<br>印刷できない場合は受付番号を大きく書いて貼ってください。</span><div class="row" style="margin-top:8px"><button type="button" class="btn primary" onclick="printCustomerSlip('${escAttr(a.number)}')">受付票を印刷</button></div></div>`:''}
+  <div data-barcode-zoom="${escAttr(a.number)}" data-barcode-label="受付番号" role="button" tabindex="0" aria-label="受付番号バーコードを大きく表示" style="max-width:240px;margin:6px 0;cursor:pointer">${code128Svg(a.number)}<div class="mut" style="text-align:center;font-size:12px">${esc(a.number)}（タップで拡大）</div></div>
   ${a.items.map(i=>`${i.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${i.image}" alt=""> `:''}${i.name}${kindLabel(i)} × ${i.qty}${itemTaxExcl(a,i)?'<span class="mut" style="font-size:11px">（税別）</span>':''}`).join('、')}${assessmentHtml(a)}
   ${a.signature?`<div class="row" style="margin-top:8px"><span class="mut">承諾サイン：</span><img class="photo" loading="lazy" decoding="async" src="${a.signature}"><span class="mut">承諾日時：${fmtDate(a.acceptedAt)}</span></div>`:''}
   ${a.status==='支払い完了'&&a.paidAt?`<div class="ok" style="margin-top:8px">お支払いが完了しました（振込完了日時：${fmtDate(a.paidAt)}${a.paidAmount!=null?` ｜ お支払い金額：${yen(a.paidAmount)}`:''}）</div>`:''}
@@ -2330,6 +2348,7 @@ function adminAppCardHtml(a,interactive){
     <br>${a.items.map(i=>`${i.name}${kindLabel(i)} × ${i.qty}（掲載 ${yen(i.unitListPrice)}${itemTaxExcl(a,i)?'・税別':''}）`).join('、')}${returnBadgeHtml(a)}
     ${a.signature?`<div class="row" style="margin-top:6px"><span class="mut">承諾サイン：</span><img class="photo" loading="lazy" decoding="async" src="${a.signature}"><span class="mut">承諾日時：${fmtDate(a.acceptedAt)}</span></div>`:''}
     ${a.status==='支払い完了'?`<div style="margin-top:6px"><span class="mut">振込完了日時：${fmtDate(a.paidAt)}${a.paidAmount!=null?` ｜ お支払い額：${yen(a.paidAmount)}`:''}${a.paymentAmountMemo!=null?` ｜ 振込金額メモ：${yen(a.paymentAmountMemo)}`:''}</span><br>${(a.paymentPhotos||[]).map(p=>`<img class="photo" loading="lazy" decoding="async" src="${p}">`).join('')}</div>`:''}
+    ${slipButtonsHtml(a)}
     ${adminAppMessageHtml(a)}
     ${interactive?`<div class="row"><select id="st-${a.id}" style="width:auto">${adminData.statuses.filter(s=>s!=='支払い完了'||s===a.status).map(s=>`<option ${s===a.status?'selected':''}>${s}</option>`).join('')}</select>
     <button class="btn" onclick="setStatus('${a.id}')">ステータス変更</button>
@@ -2528,9 +2547,17 @@ function renderAdminMembers(){
    M始まり・数字のみ（会員番号の手入力）は会員、C始まりは商品、それ以外は null */
 function scanRouteKind(raw){
   const s=String(raw==null?'':raw).trim().toUpperCase().replace(/[\s-]/g,'');
+  if(/^KB\d+$/.test(s))return 'application';
   if(/^C\d+$/.test(s))return 'card';
   if(/^M\d+$/.test(s)||/^\d+$/.test(s))return 'member';
   return null;
+}
+/* 受付番号の表記ゆれをそろえる（KB-000001／KB000001／kb-1 → KB-000001）。形式が違えば null */
+function normalizeAppNumber(raw){
+  const s=String(raw==null?'':raw).trim().toUpperCase().replace(/[\s-]/g,'');
+  const m=s.match(/^KB(\d+)$/);
+  if(!m)return null;
+  return 'KB-'+m[1].padStart(6,'0');
 }
 /* SCAN-ROUTE-END */
 let scanMember=null; /* 開いている会員詳細（adminMemberDetail の戻り値） */
@@ -2541,11 +2568,36 @@ function scanMsg(t,ok){
 }
 async function routeScanInput(raw){
   const kind=scanRouteKind(raw);
+  if(kind==='application')return lookupApplicationByNumber(raw);
   if(kind==='card')return lookupCardByBarcode(raw);
   if(kind==='member')return lookupMemberByNumber(raw);
-  scanMsg('バーコード番号の形式が正しくありません（会員証はM始まり、商品ラベルはC始まりです）');
+  scanMsg('バーコード番号の形式が正しくありません（会員証はM始まり、商品ラベルはC始まり、受付票はKB始まりです）');
   return false;
 }
+/* 受付票バーコード／受付番号で申込の査定画面へ直接ジャンプする。
+   支払い完了は履歴、それ以外は申込一覧（タブ・検索を解除して必ず見える状態にする）で
+   詳細と査定入力を開いてスクロールする */
+async function lookupApplicationByNumber(raw){
+  const number=normalizeAppNumber(raw);
+  if(!number){scanMsg('受付番号の形式が正しくありません（例：KB-000001）');return false;}
+  let a=adminData&&(adminData.applications||[]).find(x=>x.number===number);
+  if(!a){try{await loadAdmin();}catch(e){/* 下の未発見メッセージに進む */}
+    a=adminData&&(adminData.applications||[]).find(x=>x.number===number);}
+  if(!a){scanMsg(`受付番号 ${number} の申込が見つかりません`);return false;}
+  if(a.status==='支払い完了'){
+    openHistoryIds.add(a.id); showAdminSec('aSecHistory'); renderAdminHistory();
+  }else{
+    appTab='all'; appSearch='';
+    const se=$('#aAppSearch'); if(se)se.value='';
+    openAppIds.add(a.id); openAssessIds.add(a.id);
+    showAdminSec('aSecApps'); renderAdminApps();
+  }
+  const row=document.getElementById('cr-'+(a.status==='支払い完了'?'history':'app')+'-'+a.id);
+  if(row)row.scrollIntoView({behavior:'smooth',block:'start'});
+  scanMsg(`受付番号 ${number}（${a.customer?a.customer.name:''} 様・${a.status}）の査定画面を開きました`,true);
+  return true;
+}
+window.lookupApplicationByNumber=lookupApplicationByNumber;
 /* 会員番号で会員詳細を開く。focusAppId を渡すと、その申込の査定入力を開いた状態にする */
 async function lookupMemberByNumber(raw,focusAppId,opts){
   const number=normalizeMemberNumberInput(raw);
@@ -2689,6 +2741,9 @@ function scanAppHtml(a){
     <div class="row" style="margin-top:8px">
       ${canAssess?`<button type="button" class="btn" onclick="toggleScanAssess('${a.id}')">査定入力</button>`:''}
       ${a.totalAmount!=null?`<button type="button" class="btn" onclick="printReceipt('${a.id}')">査定明細レシート印刷</button><button type="button" class="btn" onclick="sendAssessmentToPrinter('${a.id}')">プリンターへ送信</button>`:''}
+    </div>
+    ${slipButtonsHtml(a)}
+    <div class="row" style="margin-top:6px">
       ${['成立・振込待ち','振込手続き中','承諾済み'].includes(a.status)?`<button type="button" class="btn" onclick="showAdminSec('aSecPayments')">振込待ち一覧へ</button>`:''}
     </div>
     <div id="scan-as-${a.id}" class="hidden"></div>
@@ -2771,7 +2826,7 @@ window.startStoreAssessment=async()=>{
     const r=await api(`/api/admin/members/${scanMember.id}/applications`,{method:'POST',headers:aHead(),
       body:JSON.stringify({items:scanItems,freeItems:scanFreeItems,note:($('#scanNote')||{}).value||''})});
     scanItems=[]; scanFreeItems=[];
-    msg(`店頭査定を開始しました（受付番号：${r.number}）`,1);
+    msg(`店頭査定を開始しました（受付番号：${r.number}）。受付票2枚（お客様用・店用控え）は申込詳細の「受付票2枚」ボタンから印刷できます`,1);
     await loadAdmin(); loadPublic();
     await lookupMemberByNumber(scanMember.memberNumber,r.application.id);
     const detail=$('#aMemberDetail');
@@ -2982,6 +3037,30 @@ function receiptHtml(app,member,shopName,nowText){
     `${app.status==='支払い完了'&&app.paidAt?`<div class="rcNote">振込完了日時：${esc(fmtDate(app.paidAt))}</div>`:''}`+
     `<p class="rcNote">査定内容はマイページの申込履歴でもご確認いただけます。ありがとうございました。</p></div>`;
 }
+/* 受付票1枚分（A4の1/16・52.5×74.25mm）：店名・受付番号・バーコード（受付番号そのもの）・日時・郵送/店頭・お客様名・枚数合計。
+   copyLabel は「お客様用」「店用控え」等の表記（空なら表記なし） */
+function slipHtml(app,shopName,copyLabel,nowText){
+  const qty=(app.items||[]).reduce((n,i)=>n+Number(i.qty||0),0);
+  const name=(app.customer&&app.customer.name)||'';
+  return `<div class="slipCell"><div class="slShop">${esc(shopName||'カードショップ')}</div>`+
+    `<div class="slTitle">買取受付票</div>`+
+    (copyLabel?`<div class="slCopy">${esc(copyLabel)}</div>`:'')+
+    `<div class="slNumber">${esc(app.number)}</div>`+
+    code128Svg(app.number)+
+    `<div class="slMeta">受付日時：${esc(nowText||fmtDate(app.createdAt))}<br>`+
+    `区分：${app.method==='store'?'店頭買取':'郵送買取'}${app.channel==='admin-store'?'（店頭受付）':''}<br>`+
+    (name?`お名前：${esc(name)} 様<br>`:'')+
+    `枚数：合計 ${qty} 枚</div>`+
+    `<div class="slNote">${app.method==='store'?'査定が終わるまでこの票をお持ちください。':'この票を段ボールの外側に貼ってください。'}</div></div>`;
+}
+/* 受付票シート全体。mode: sheet16=A4に16面同じ票／single=1枚だけ左上／pair=お客様用＋店用控えの2枚 */
+function slipSheetHtml(app,shopName,mode,nowText){
+  let cells;
+  if(mode==='pair')cells=[slipHtml(app,shopName,'お客様用',nowText),slipHtml(app,shopName,'店用控え',nowText)];
+  else if(mode==='single')cells=[slipHtml(app,shopName,'',nowText)];
+  else cells=Array.from({length:16},()=>slipHtml(app,shopName,'',nowText));
+  return `<div class="slipSheet">${cells.join('')}</div>`;
+}
 /* PRINT-END */
 function printLabels(cards,size){
   /* 同じカードは1枚だけ（在庫・申込数分は印刷しない）。一度に最大200枚 */
@@ -3030,6 +3109,43 @@ window.printReceipt=aid=>{
   area.className='receipt';
   area.innerHTML=receiptHtml(a,member,adminData.settings&&adminData.settings.shopName,new Date().toLocaleString('ja-JP'));
   window.print();
+};
+/* 受付票の印刷ボタン群（申込詳細・会員詳細の申込カード共通）。
+   郵送は16面付け／1枚を荷物に貼る・同封する用、店頭は2枚（お客様用・店用控え）が基本 */
+function slipButtonsHtml(a){
+  return `<div class="row" style="margin-top:8px;align-items:center"><span class="mut">受付票：</span>`+
+    `<button type="button" class="btn" onclick="printSlip('${a.id}','sheet16')">16面付け印刷</button>`+
+    `<button type="button" class="btn" onclick="printSlip('${a.id}','single')">1枚だけ印刷</button>`+
+    `<button type="button" class="btn" onclick="printSlip('${a.id}','pair')">2枚（お客様用・店用）</button>`+
+    `<button type="button" class="btn" onclick="sendSlipToPrinter('${a.id}',${a.method==='store'?2:1})">プリンターへ送信${a.method==='store'?'（2枚）':''}</button></div>`;
+}
+window.printSlip=(aid,mode)=>{
+  const a=adminData&&(adminData.applications||[]).find(x=>x.id===aid);
+  if(!a){msg('申込が見つかりません');return;}
+  const area=$('#printArea');
+  area.className='slip16';
+  area.innerHTML=slipSheetHtml(a,adminData.settings&&adminData.settings.shopName,mode,new Date().toLocaleString('ja-JP'));
+  msg('印刷ダイアログでは用紙A4・倍率100%（実際のサイズ）・余白なしにしてください（1枚がA4の1/16サイズになります）',1);
+  window.print();
+};
+/* お客様側の受付票印刷：本人の画面に表示された申込（customerSlipApps）のみ。
+   A4の1/16サイズ1枚を左上に印刷し、切り取って段ボールの外側に貼ってもらう */
+window.printCustomerSlip=number=>{
+  const a=customerSlipApps[number];
+  if(!a){msg('申込が見つかりません');return;}
+  const area=$('#printArea');
+  area.className='slip16';
+  area.innerHTML=slipSheetHtml(a,pub&&pub.shop&&pub.shop.name,'single',new Date().toLocaleString('ja-JP'));
+  msg('印刷ダイアログでは用紙A4・倍率100%（実際のサイズ）・余白なしにしてください。切り取って段ボールの外側に貼ってください',1);
+  window.print();
+};
+/* 受付票をレシートプリンターへ送る（店頭はお客様用＋店用控えの2枚） */
+window.sendSlipToPrinter=async(aid,copies)=>{
+  try{
+    const r=await api('/api/admin/cloudprnt/print-slip',{method:'POST',headers:aHead(),body:JSON.stringify({applicationId:aid,copies:copies===2?2:1})});
+    msg(`受付票${r.queued}枚をプリンターへ送信しました（プリンターが次に問い合わせたときに印刷されます）`,1);
+    loadCloudPrnt();
+  }catch(e){msg(e.message);}
 };
 bindAone72295Adj('labelSize');
 (function bindLabelPrint(){
