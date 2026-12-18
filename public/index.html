@@ -245,6 +245,7 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--ink);box
 .chipRow::-webkit-scrollbar{display:none}
 .chip{flex:none;min-height:40px;padding:8px 18px;border:1px solid var(--line);border-radius:4px;background:#fff;color:var(--ink);font-size:14px;cursor:pointer}
 .chip.on{background:#333;border-color:#333;color:#fff;font-weight:700}
+#viewSeg .chip{padding:8px 10px;font-size:13px}
 /* 売上集計・買取集計（店舗管理のみ・図で集計。外部ライブラリなしの自前SVG） */
 .kpiGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:10px 0}
 .kpiCard{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px}
@@ -309,6 +310,17 @@ footer{padding-bottom:8px}
 .memberCard .mcBarcode svg{display:block;width:100%;height:96px;background:#fff}
 .memberCard .mcNumber{text-align:center;font-size:20px;font-weight:700;letter-spacing:3px;margin-top:8px;font-variant-numeric:tabular-nums;color:#000}
 .memberCard .mcNote{font-size:12px;color:var(--mc-sub,var(--mut));margin-top:10px;line-height:1.5}
+/* バーコード拡大表示（タップで全画面・白背景） */
+[data-barcode-zoom]{cursor:pointer}
+.barcodeZoomOverlay{position:fixed;inset:0;z-index:9999;background:#fff;color:#000;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:56px 12px 24px;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+.barcodeZoomOverlay .bzLabel{font-size:15px;font-weight:700;margin:0 0 14px;text-align:center;overflow-wrap:anywhere}
+.barcodeZoomOverlay .bzCode{width:100%;background:#fff}
+.barcodeZoomOverlay .bzCode svg{display:block;width:100%;height:min(46vh,420px);shape-rendering:crispEdges}
+.barcodeZoomOverlay .bzNumber{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:clamp(24px,7vw,40px);font-weight:700;letter-spacing:.18em;margin-top:16px;text-align:center}
+.barcodeZoomOverlay .bzHint{font-size:13px;color:#444;margin:18px 0 0;text-align:center;line-height:1.6}
+.barcodeZoomOverlay .bzClose{position:absolute;top:calc(10px + env(safe-area-inset-top));right:14px;width:44px;height:44px;border:1px solid #ccc;border-radius:50%;background:#fff;color:#000;font-size:22px;line-height:1;cursor:pointer}
+@media (orientation:landscape){.barcodeZoomOverlay .bzCode svg{height:min(58vh,420px)}}
+
 /* ランク別会員証デザイン（常時有効・管理設定なし）：ランクの相対位置で柄が変わる。
    バーコード自体は読み取りのため白地に黒のまま（クワイエットゾーン含む）で、
    柄はカードの背景・枠・ランクバッジだけに付ける。文字色は柄ごとに固定し、
@@ -408,7 +420,7 @@ tr.memberHit td{background:var(--acc-soft)}
       <button data-m="mail">郵送買取</button>
     </div>
     <p class="mut">表示価格は選択中の買取方法の価格です。限定バッジのあるカードは、その方法でのみ申し込めます。</p>
-    <div class="viewSeg" id="viewSeg"><span class="lbl">表示</span><button data-v="list">1列</button><button data-v="2">2列</button><button data-v="3">3列</button><button data-v="4">4列</button><button data-v="5">5列</button><button type="button" class="chip" id="newBannerBtn" aria-pressed="false">新着バナー</button></div>
+    <div class="viewSeg" id="viewSeg"><span class="lbl">表示</span><button data-v="list">1列</button><button data-v="2">2列</button><button data-v="3">3列</button><button data-v="4">4列</button><button data-v="5">5列</button><button type="button" class="chip" id="newBannerBtn" aria-pressed="false">新着バナー</button><button type="button" class="chip badgeChip" data-badge-filter="boost" aria-pressed="false">強化買取</button><button type="button" class="chip badgeChip" data-badge-filter="storeOnly" aria-pressed="false">店頭限定</button><button type="button" class="chip badgeChip" data-badge-filter="mailOnly" aria-pressed="false">郵送限定</button><button type="button" class="chip badgeChip" data-badge-filter="closed" aria-pressed="false">受付終了</button></div>
     <div class="cardGrid" id="cardGrid" data-cols="3"></div>
     <h3>店舗情報（特定商取引法に基づく表示）</h3>
     <div class="card" id="shopInfo"></div>
@@ -1260,12 +1272,30 @@ function syncBottomNav(view){
   document.querySelectorAll('.bottomNav button[data-bn]').forEach(b=>b.classList.toggle('on',b.dataset.bn===key));
 }
 let newBannerOnly=false;
+/* バッジフィルタチップ。複数選択はAND（すべてに当てはまるカードだけ）。
+   バッジ値は公開APIの c.badge（店頭買取限定／郵送買取限定／強化買取中／期間限定／新着）。
+   受付終了は公開カードの soldOut（買取上限に到達）。停止中（active=false）のカードは公開APIに含まれない。 */
+const BADGE_FILTERS={
+  boost:{label:'強化買取',test:c=>c.badge==='強化買取中'},
+  storeOnly:{label:'店頭限定',test:c=>c.badge==='店頭買取限定'},
+  mailOnly:{label:'郵送限定',test:c=>c.badge==='郵送買取限定'},
+  closed:{label:'受付終了',test:c=>!!c.soldOut},
+};
+const badgeFilters=new Set();
 function renderCards(){
   const q=($('#q').value||'').toLowerCase(), cat=$('#catSel').value;
   const grid=$('#cardGrid'); grid.innerHTML='';
+  /* チップの件数は全チップ共通で、検索・カテゴリ適用後／バッジフィルタ（新着バナー含む）適用前の母数で数える */
+  const base=pub.cards.filter(c=>(!q||c.name.toLowerCase().includes(q))&&(!cat||c.category===cat));
   const nbBtn=$('#newBannerBtn');
-  if(nbBtn){const n=pub.cards.filter(c=>c.badge==='新着').length;nbBtn.textContent='新着バナー'+(n?'（'+n+'）':'');nbBtn.classList.toggle('on',newBannerOnly);nbBtn.setAttribute('aria-pressed',newBannerOnly?'true':'false');}
-  pub.cards.filter(c=>(!q||c.name.toLowerCase().includes(q))&&(!cat||c.category===cat)&&(!newBannerOnly||c.badge==='新着')).forEach(c=>{
+  if(nbBtn){const n=base.filter(c=>c.badge==='新着').length;nbBtn.textContent='新着バナー（'+n+'）';nbBtn.classList.toggle('on',newBannerOnly);nbBtn.setAttribute('aria-pressed',newBannerOnly?'true':'false');}
+  document.querySelectorAll('#viewSeg .badgeChip').forEach(b=>{
+    const f=BADGE_FILTERS[b.dataset.badgeFilter]; if(!f)return;
+    const on=badgeFilters.has(b.dataset.badgeFilter);
+    b.textContent=f.label+'（'+base.filter(f.test).length+'）';
+    b.classList.toggle('on',on); b.setAttribute('aria-pressed',on?'true':'false');
+  });
+  base.filter(c=>(!newBannerOnly||c.badge==='新着')&&[...badgeFilters].every(k=>BADGE_FILTERS[k].test(c))).forEach(c=>{
     const blocked=(method==='mail'&&c.badge==='店頭買取限定')||(method==='store'&&c.badge==='郵送買取限定');
     const extraKinds=KIND_DEFS.filter(k=>k.key!=='raw'&&kindConfigured(c,k.key));
     const d=document.createElement('div'); d.className='card'+(c.soldOut?' soldout':'');
@@ -1280,10 +1310,16 @@ function renderCards(){
     d.querySelector('button').onclick=()=>{const qv=Math.max(1,parseInt($('#qty-'+c.id).value)||1); const kind=$('#kind-'+c.id).value; const key=c.id+'|'+kind; cart[key]=(cart[key]||0)+qv; updateCartCount(); msg('カートに入れました（'+kindDefOf(kind).label+'）',1);};
     grid.appendChild(d);
   });
-  if(!grid.children.length) grid.innerHTML='<p class="mut">'+(newBannerOnly?'新着バナーのカードはありません。':'該当するカードがありません。')+'</p>';
+  if(!grid.children.length) grid.innerHTML='<p class="mut">'+((q||cat||newBannerOnly||badgeFilters.size)?'条件に合うカードはありません。':'該当するカードがありません。')+'</p>';
 }
 $('#q').oninput=renderCards; $('#catSel').onchange=renderCards;
 $('#newBannerBtn').onclick=()=>{newBannerOnly=!newBannerOnly;renderCards();};
+/* バッジチップは data-v を持たないので表示切替（button[data-v]）とは競合しない */
+document.querySelectorAll('#viewSeg .badgeChip').forEach(b=>b.onclick=()=>{
+  const k=b.dataset.badgeFilter;
+  if(badgeFilters.has(k))badgeFilters.delete(k); else badgeFilters.add(k);
+  renderCards();
+});
 /* 買取リストの表示切替（リスト／2列／3列／4列／5列）。デフォルトは3列。選択は保存して次回も維持する */
 let cardView=localStorage.getItem('cardView')||'3';
 if(!['2','3','4','5','list'].includes(cardView))cardView='3';
@@ -1742,6 +1778,50 @@ function code128Svg(text){
   return `<svg viewBox="0 0 ${total} 64" preserveAspectRatio="none" role="img" aria-label="会員番号バーコード ${escAttr(text)}"><rect x="0" y="0" width="${total}" height="64" fill="#fff"/>${rects}</svg>`;
 }
 /* RANK_CARD_DESIGN_START */
+/* バーコード拡大表示：タップで全画面オーバーレイ（白背景・最大サイズ）。
+   Webからは端末の明るさ自体は上げられないため、白背景＋黒バーの最大コントラストで代替し、
+   表示中は Wake Lock（対応端末のみ）で画面が消えないようにする */
+let barcodeZoomWakeLock=null,barcodeZoomPrevOverflow='';
+function closeBarcodeZoom(){
+  const ov=document.getElementById('barcodeZoomOverlay');
+  if(ov)ov.remove();
+  document.body.style.overflow=barcodeZoomPrevOverflow;
+  if(barcodeZoomWakeLock){try{barcodeZoomWakeLock.release();}catch(e){} barcodeZoomWakeLock=null;}
+  if(document.fullscreenElement&&document.exitFullscreen){try{document.exitFullscreen();}catch(e){}}
+  document.removeEventListener('keydown',barcodeZoomKeydown);
+}
+function barcodeZoomKeydown(e){if(e.key==='Escape')closeBarcodeZoom();}
+function openBarcodeZoom(code,label){
+  code=String(code||'').trim(); if(!code)return;
+  closeBarcodeZoom();
+  const ov=document.createElement('div');
+  ov.id='barcodeZoomOverlay'; ov.className='barcodeZoomOverlay';
+  ov.setAttribute('role','dialog'); ov.setAttribute('aria-label',(label||'バーコード')+'拡大表示');
+  ov.innerHTML='<button type="button" class="bzClose" aria-label="閉じる">✕</button>'
+    +(label?'<p class="bzLabel">'+esc(label)+'</p>':'')
+    +'<div class="bzCode">'+code128Svg(code)+'</div>'
+    +'<div class="bzNumber">'+esc(code)+'</div>'
+    +'<p class="bzHint">画面をタップすると閉じます<br>横向きにするとさらに大きく表示されます</p>';
+  ov.addEventListener('click',closeBarcodeZoom);
+  document.body.appendChild(ov);
+  barcodeZoomPrevOverflow=document.body.style.overflow;
+  document.body.style.overflow='hidden';
+  document.addEventListener('keydown',barcodeZoomKeydown);
+  if(navigator.wakeLock&&navigator.wakeLock.request){
+    navigator.wakeLock.request('screen').then(function(wl){barcodeZoomWakeLock=wl;}).catch(function(){});
+  }
+  if(ov.requestFullscreen){try{const p=ov.requestFullscreen(); if(p&&p.catch)p.catch(function(){});}catch(e){}}
+}
+document.addEventListener('click',function(e){
+  const t=e.target.closest?e.target.closest('[data-barcode-zoom]'):null;
+  if(t)openBarcodeZoom(t.getAttribute('data-barcode-zoom'),t.getAttribute('data-barcode-label')||'');
+});
+document.addEventListener('keydown',function(e){
+  if(e.key!=='Enter'&&e.key!==' ')return;
+  const t=e.target&&e.target.closest?e.target.closest('[data-barcode-zoom]'):null;
+  if(t){e.preventDefault();openBarcodeZoom(t.getAttribute('data-barcode-zoom'),t.getAttribute('data-barcode-label')||'');}
+});
+
 /* ランク別会員証デザイン：ランクの相対位置（0=一番下 … count-1=一番上）を
    10段階パレット（0シンプル／1淡ブロンズ／2ブロンズ／3銀ブロンズ／4シルバー／
    5ゴールド／6濃ゴールド／7プラチナ濃グラデーション／8プリズム濃／9ダイヤモンド）
@@ -1771,8 +1851,8 @@ function memberCardHtml(member,shop,rank){
     <div class="memberCardHead">${icon?`<img class="shopIcon" src="${escAttr(icon)}" alt="">`:''}<span class="mcShop">${esc(shopName)}</span><span class="mcLabel">会員証</span></div>
     <div class="mcName">${esc(member.name||'')} さん</div>
     ${rankName?`<div class="mcRank">現在のランク：${rankIconHtml(rank.tier)}<b>${esc(rankName)}</b>${bonus!=null?`（買取 +${esc(bonus)}%）`:''}</div>`:''}
-    <div class="mcBarcode">${code128Svg(member.memberNumber)}<div class="mcNumber">${esc(member.memberNumber)}</div></div>
-    <p class="mcNote">店頭でこの画面をご提示ください。バーコードを読み取ると、店舗で登録情報の確認と査定ができます。会員番号はログインには使えません。</p>
+    <div class="mcBarcode" data-barcode-zoom="${escAttr(member.memberNumber)}" data-barcode-label="会員番号" role="button" tabindex="0" aria-label="バーコードを大きく表示">${code128Svg(member.memberNumber)}<div class="mcNumber">${esc(member.memberNumber)}</div></div>
+    <p class="mcNote">店頭でこの画面をご提示ください。バーコードをタップすると大きく表示されます。バーコードを読み取ると、店舗で登録情報の確認と査定ができます。会員番号はログインには使えません。</p>
   </div>`;
 }
 /* 店舗側の会員番号入力（バーコード読み取り・手入力）を正規形式（例 M000001）にそろえる。
@@ -3430,7 +3510,7 @@ window.editCard=cid=>{
   if(!c){msg('カードが見つかりません');return;}
   editingCardId=cid;
   $('#eBarcode').innerHTML=c.barcodeNumber
-    ? `<div style="max-width:360px;background:#fff;border:1px solid var(--line);border-radius:4px;padding:10px">${code128Svg(c.barcodeNumber)}<div style="text-align:center;font-weight:700;letter-spacing:2px;margin-top:4px">${esc(c.barcodeNumber)}</div></div>`
+    ? `<div data-barcode-zoom="${escAttr(c.barcodeNumber)}" data-barcode-label="${escAttr(c.name)}" role="button" tabindex="0" title="タップで大きく表示" style="max-width:360px;background:#fff;border:1px solid var(--line);border-radius:4px;padding:10px">${code128Svg(c.barcodeNumber)}<div style="text-align:center;font-weight:700;letter-spacing:2px;margin-top:4px">${esc(c.barcodeNumber)}</div></div>`
     : '<span class="mut">未発行</span>';
   $('#eBadge').innerHTML='<option value="">なし</option>'+adminData.badges.map(b=>`<option ${b===c.badge?'selected':''}>${b}</option>`).join('');
   $('#eName').value=c.name||''; $('#eCat').value=c.category||'';
