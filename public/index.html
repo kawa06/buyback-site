@@ -990,6 +990,9 @@ tr.memberHit td{background:var(--acc-soft)}
             <button type="button" class="btn" id="linkRetry">未送信を再送</button>
           </div>
           <div class="row" style="margin-top:10px"><button type="button" class="btn" id="linkImportRanks">相手サイトのランク設定を取り込む</button></div>
+          <div class="row" style="margin-top:10px"><button type="button" class="btn" id="linkSyncMembers">既存会員を今すぐ同期</button></div>
+          <p class="mut">既存会員は通常、ログインしたときに相手サイトへ自動で作成・同期されます。ログインしていない会員も含めて今すぐそろえたいときは、このボタンで全会員（退会済みを除く）を一括送信してください。相手サイトに無い会員は作成され、既にある会員はプロフィールだけ更新されて<b>パスワードは上書きされません</b>（相手サイトの現行パスワードが保持されます）。会員連携ONのときだけ使えます。</p>
+          <div id="linkSyncResult"></div>
           <p class="mut">ランク設定の取り込みは自動では行われません。ボタンを押したときだけ、相手サイトのランクの段数・名前・条件（件数・累計金額）とアイコンをこちらへ合わせます。買取アップ率・特典は現在の設定を段ごとに保持します。相手サイトURL・連携トークンの設定と会員連携ONが必要です。</p>
           <p class="mut" id="linkStatus">読み込み中…</p>
           <div id="linkExtra"></div>
@@ -1011,6 +1014,17 @@ tr.memberHit td{background:var(--acc-soft)}
         <label><input type="checkbox" id="sdAgree" style="width:auto"> 上記の内容を理解し、選んだ項目を削除することに同意します</label>
         <p><button class="btn danger" id="sdDelete">選んだ項目を削除</button></p>
         <div id="sdResult"></div>
+      </div>
+      <h3>複製用リセット（設定を残して個人・店舗データを消去）</h3>
+      <div class="card dangerbox">
+        <p>このサイトを複製して別の店舗へ渡す前に実行してください。<b>店舗設定の型は残し、個人データと店舗固有情報だけを消去</b>します。実行後は管理パスワードが初期化され、次に管理画面（#shop-admin）を開いた方が自分のパスワードを新規設定できる状態になります。実行後は自動的にログアウトします。</p>
+        <p><b>残る設定：</b>ランク設定（段階・名前・条件・買取アップ率・特典・アイコン）、ポイント付与設定、推奨価格の倍率、価格表示（消費税）、ランキング表示、メール通知のイベントON/OFFと登録時メール認証のON/OFF、ラベル印刷の位置調整、利用規約等の固定文</p>
+        <p><b>消えるもの：</b>買取カード、申込、メッセージ・お問い合わせ、お知らせ、本人確認画像、口座情報、サイン・振込証明・査定写真、アップロード画像（ランクアイコンを除く）、管理パスワード、ResendのAPIキー・送信元・店舗宛て通知先・サイトURL、店名・住所・古物商許可番号・店舗アイコン、サイト連携の相手URL・トークン（連携はOFFになります）、プリンター登録・印刷ジョブ、メール送信ログ、仮登録、各種連番</p>
+        <label><input type="checkbox" id="dupInheritMembers" style="width:auto"> 会員を引き継ぐ（会員アカウント・ポイント残高・ランクを残す）</label>
+        <p class="mut"><b>「会員を引き継ぐ」をONにすると、会員の氏名・メールアドレス・電話番号・住所・ニックネーム・パスワード・会員番号・ポイント残高・ランクが複製先に渡ります。</b>これは個人情報の第三者提供にあたる場合があるため、プライバシーポリシーへの記載や会員への事前告知・同意など、法令上必要な手続きを済ませてから実行してください。ONでも申込履歴・メッセージ・本人確認画像・口座情報・ポイント履歴は消去されますが、ランク実績（支払い完了件数・累計金額）は繰り越されてランクが維持され、複製後の申込実績がその上に積み上がります（ランキングには繰り越し分は含まれません）。OFFの場合は会員も全て消去されます。</p>
+        <label>現在のパスワード（確認のため再入力）</label><input id="dupPass" type="password">
+        <label><input type="checkbox" id="dupAgree" style="width:auto"> 上記の内容を理解し、複製用リセットを実行することに同意します</label>
+        <p><button class="btn danger" id="aDuplicateReset">複製用リセットを実行</button></p>
       </div>
       <h3>サイト譲渡用リセット</h3>
       <div class="card dangerbox">
@@ -2714,7 +2728,7 @@ function renderScanMemberDetail(m,focusAppId){
       <tr><th>住所</th><td colspan="3">${esc(m.address||'未登録')}</td></tr>
       <tr><th>振込先</th><td colspan="3">${m.bankRegistered?esc(scanBankText(m)):'<span class="mut">未登録（マイページから登録をご案内ください）</span>'}</td></tr>
       <tr><th>本人確認</th><td colspan="3">${idvBadge(iv.status)}${iv.docType?` ｜ 書類：${esc(iv.docType)}`:''}${iv.submittedAt?` ｜ 提出：${fmtDate(iv.submittedAt)}`:''}${iv.verifiedAt?` ｜ 確認：${fmtDate(iv.verifiedAt)}`:''}${iv.status==='rejected'&&iv.rejectNote?` ｜ 却下理由：${esc(iv.rejectNote)}`:''}${m.hasIdImage?` <button type="button" class="btn" onclick="viewIdImage('${m.id}')">書類画像を見る</button>`:''}</td></tr>
-      <tr><th>ランク</th><td colspan="3">${rk.tier?`<span class="rankDesignBadge ${rankCardClass(rankLevelOf(rk),rankTierCount())}">${rankIconHtml(rk.tier)}<b>${esc(rk.tier.name)}</b></span>（買取 +${rk.tier.bonusPercent}%）`:'-'} ｜ 支払い完了 ${rk.count||0} 件 ／ 累計 ${yen(rk.amount||0)}${rk.nextTier?` ｜ 次のランク「${rankIconHtml(rk.nextTier,'rankIconSm')}${esc(rk.nextTier.name)}」まであと ${Math.max(0,rk.nextTier.minCount-(rk.count||0))} 件・${yen(Math.max(0,rk.nextTier.minAmount-(rk.amount||0)))}`:''}</td></tr>
+      <tr><th>ランク</th><td colspan="3">${rk.tier?`<span class="rankDesignBadge ${rankCardClass(rankLevelOf(rk),rankTierCount())}">${rankIconHtml(rk.tier)}<b>${esc(rk.tier.name)}</b></span>（買取 +${rk.tier.bonusPercent}%）`:'-'} ｜ 支払い完了 ${rk.count||0} 件 ／ 累計 ${yen(rk.amount||0)}${(m.rankCarryCount||m.rankCarryAmount)?`（うち複製引き継ぎ分 ${m.rankCarryCount||0} 件・${yen(m.rankCarryAmount||0)}）`:''}${rk.nextTier?` ｜ 次のランク「${rankIconHtml(rk.nextTier,'rankIconSm')}${esc(rk.nextTier.name)}」まであと ${Math.max(0,rk.nextTier.minCount-(rk.count||0))} 件・${yen(Math.max(0,rk.nextTier.minAmount-(rk.amount||0)))}`:''}</td></tr>
       <tr><th>登録日</th><td colspan="3">${m.createdAt?fmtDate(m.createdAt):'-'} ｜ 申込履歴 ${m.appCount} 件（直近${Math.min(20,m.appCount)}件を下に表示）</td></tr>
       <tr><th>メール認証</th><td colspan="3">${m.emailVerified?'<span class="badge">メール認証済み</span>'+(m.emailVerifiedAt?' ｜ '+fmtDate(m.emailVerifiedAt):''):'<span class="badge stop">メール未認証</span>'}</td></tr>
     </table>
@@ -3259,6 +3273,7 @@ function renderLink(){
   if(L.lastError)parts.push(`直近のエラー：${L.lastError}`);
   $('#linkStatus').textContent=parts.join(' ｜ ');
   const imp=$('#linkImportRanks'); if(imp)imp.disabled=!(L.peerUrl&&L.secretSet&&L.memberEnabled);
+  const syncBtn=$('#linkSyncMembers'); if(syncBtn)syncBtn.disabled=!(L.peerUrl&&L.secretSet&&L.memberEnabled);
   renderLinkExtra();
 }
 async function renderLinkExtra(){
@@ -3353,6 +3368,23 @@ window.linkUnpublish=async id=>{
       loadLink(); loadPublic();
     }catch(e){linkMsg(e.message);}
     finally{renderLink();}
+  };
+  const syncMembersBtn=$('#linkSyncMembers');
+  if(syncMembersBtn)syncMembersBtn.onclick=async()=>{
+    if(!confirm('既存会員（退会済みを除く全員）を相手サイトへ一括同期しますか？\n相手サイトに無い会員は作成され、既にある会員はプロフィールだけ更新されます（パスワードは上書きされません）。'))return;
+    syncMembersBtn.disabled=true;
+    const box=$('#linkSyncResult'); if(box)box.innerHTML='<p class="mut">同期中…</p>';
+    try{
+      const r=await api('/api/admin/link/sync-members',{method:'POST',headers:aHead(),body:'{}'});
+      const fails=(r.failures||[]).map(f=>`<br>・${esc(f.email||'（メール未設定）')}：${esc(f.error||'')}`).join('');
+      const summary=`作成${r.created||0}件／更新${r.updated||0}件／失敗${r.failed||0}件（対象${r.total||0}件）`;
+      if(box)box.innerHTML=`<div class="${r.failed?'err':'ok'}">${esc(summary)}${fails}</div>`;
+      linkMsg('既存会員の一括同期が完了しました（'+summary+'）',!r.failed);
+      loadLink();
+    }catch(e){
+      if(box)box.innerHTML=`<div class="err">${esc(e.message)}</div>`;
+      linkMsg(e.message);
+    }finally{renderLink();}
   };
 })();
 
@@ -4171,6 +4203,28 @@ $('#sdDelete').onclick=async()=>{
     $('#sdResult').innerHTML=`<div class="ok">削除しました（${esc(done)}）</div>`;
     msg('選択したデータを削除しました',1);
     loadAdmin(); loadPublic();
+  }catch(e){msg(e.message);}
+};
+$('#aDuplicateReset').onclick=async()=>{
+  const inherit=$('#dupInheritMembers').checked;
+  if(!$('#dupAgree').checked){msg('確認チェックを入れてください');return;}
+  const pw=$('#dupPass').value; if(!pw){msg('現在のパスワードを入力してください');return;}
+  const text=[
+    '複製用リセットを実行します。元に戻せません。本当に実行しますか？',
+    '',
+    '【残る設定】ランク設定（アイコン含む）、ポイント付与設定、推奨価格の倍率、価格表示（消費税）、ランキング表示、メール通知のイベントON/OFFと登録時メール認証のON/OFF、ラベル印刷の位置調整、利用規約等の固定文',
+    '【消えるもの】買取カード、申込、メッセージ・お問い合わせ、お知らせ、本人確認画像、口座情報、サイン・振込証明・査定写真、アップロード画像（ランクアイコンを除く）、管理パスワード、ResendのAPIキー・送信元・店舗宛て通知先・サイトURL、店名・住所・古物商許可番号・店舗アイコン、サイト連携の相手URL・トークン（連携OFF）、プリンター登録・印刷ジョブ、メール送信ログ、仮登録、各種連番',
+    inherit
+      ? '【会員引き継ぎ：ON】会員アカウント（氏名・メール・電話・住所・ニックネーム・パスワード・会員番号）とポイント残高は残ります。申込履歴・メッセージ・本人確認画像・口座情報・ポイント履歴は消去されますが、ランク実績（支払い完了件数・累計金額）は繰り越されてランクが維持されます（ランキングには繰り越し分は含まれません）。個人情報が複製先に渡るため、プライバシーポリシーへの記載や会員への告知・同意など必要な手続きを済ませてください。'
+      : '【会員引き継ぎ：OFF】会員アカウントとポイントも全て消去されます。',
+  ].join('\n');
+  if(!confirm(text))return;
+  try{
+    const r=await api('/api/admin/duplicate-reset',{method:'POST',headers:aHead(),body:JSON.stringify({currentPassword:pw,inheritMembers:inherit})});
+    adminToken=''; localStorage.removeItem('adminToken');
+    $('#dupPass').value=''; $('#dupAgree').checked=false; $('#dupInheritMembers').checked=false;
+    alert('複製用リセットが完了しました。'+(r.inheritMembers?`会員${r.membersKept||0}件を引き継ぎました。`:'')+'次に管理画面を開いた方が、新しい管理パスワードを設定できます。');
+    $('#adminBody').classList.add('hidden'); initAdmin();
   }catch(e){msg(e.message);}
 };
 $('#aTransferReset').onclick=async()=>{
