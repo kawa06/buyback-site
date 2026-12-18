@@ -964,7 +964,8 @@ tr.memberHit td{background:var(--acc-soft)}
       </div>
         <h3>サイト連携（買取⇔販売）</h3>
         <div class="card" id="linkCard">
-          <p class="mut">買取サイトと販売サイトをつなぎます。在庫連携を有効にすると、買取の支払い完了分が販売サイトへ<b>下書き商品（非公開・価格未設定）</b>として自動登録され、販売価格を入力して公開するまでお客様には表示されません。画像は買取側から引き継がず、販売サイトの管理画面で店舗が設定します。会員連携を有効にすると、同じメールアドレスの会員のランク実績とポイント残高が両サイトで合算・共有されます（パスワード・本人確認書類・口座情報は絶対に同期されません）。</p>
+          <p class="mut">買取サイトと販売サイトをつなぎます。在庫連携を有効にすると、買取の支払い完了分が販売サイトへ<b>下書き商品（非公開・価格未設定）</b>として自動登録され、販売価格を入力して公開するまでお客様には表示されません。画像は買取側から引き継がず、販売サイトの管理画面で店舗が設定します。会員連携を有効にすると、同じメールアドレスの会員のランク実績とポイント残高が両サイトで合算・共有されます。</p>
+          <p class="mut"><b>会員統合について：</b>相手サイトのURL・連携トークンを設定して会員連携を有効にすると、会員登録・ログイン・パスワード変更・プロフィール変更・退会が両サイトで同期され、上の切替バー／メニューから相手サイトへ移動すると自動でログインします（同じメールアドレスでパスワードが違う場合は、最後にログイン成功した側のパスワードに統一されます）。<b>本人確認書類と口座情報は絶対に同期されません</b>（買取サイトでは別途提出・登録が必要です）。</p>
           <p class="mut">設定手順：①どちらか一方で「連携トークンを生成」する ②表示されたトークンをもう一方へ貼り付ける ③両サイトに相手サイトのURLを入力し、在庫連携・会員連携を有効にして保存する ④「接続テスト」で確認する。</p>
           <div id="linkMsg"></div>
           <label>相手サイトのURL</label><input id="linkPeerUrl" placeholder="例：https://buyback-site.onrender.com" autocomplete="off">
@@ -974,7 +975,7 @@ tr.memberHit td{background:var(--acc-soft)}
           <div class="row"><button type="button" class="btn" id="linkGenSecret">連携トークンを生成（このサイトに保存）</button></div>
           <div id="linkGenerated"></div>
           <label><input type="checkbox" id="linkInventory" style="width:auto"> 在庫連携を有効にする</label>
-          <label><input type="checkbox" id="linkMember" style="width:auto"> 会員連携（ランク・ポイント）を有効にする</label>
+          <label><input type="checkbox" id="linkMember" style="width:auto"> 会員連携（会員統合・ランク・ポイント）を有効にする</label>
           <div id="linkEcFields">
             <label>推奨販売価格の倍率（買取原価×◯%。下書きの推奨価格に使います）</label>
             <input id="linkMarkup" type="number" min="1" max="10000" step="1">
@@ -988,6 +989,8 @@ tr.memberHit td{background:var(--acc-soft)}
             <button type="button" class="btn" id="linkTest">接続テスト</button>
             <button type="button" class="btn" id="linkRetry">未送信を再送</button>
           </div>
+          <div class="row" style="margin-top:10px"><button type="button" class="btn" id="linkImportRanks">相手サイトのランク設定を取り込む</button></div>
+          <p class="mut">ランク設定の取り込みは自動では行われません。ボタンを押したときだけ、相手サイトのランクの段数・名前・条件（件数・累計金額）とアイコンをこちらへ合わせます。買取アップ率・特典は現在の設定を段ごとに保持します。相手サイトURL・連携トークンの設定と会員連携ONが必要です。</p>
           <p class="mut" id="linkStatus">読み込み中…</p>
           <div id="linkExtra"></div>
         </div>
@@ -1151,12 +1154,34 @@ function sisterSiteUrl(pub){
   if(location.hostname==='buyback-site.onrender.com')return 'https://ec-site-18wo.onrender.com/';
   return '';
 }
+let sisterSwitching=false;
+/* 販売サイトへの切替：ログイン中＋会員統合が有効なら自動ログインURL経由で移動し、
+   失敗したら通常の切替リンク先へそのまま移動する（締め出されない） */
+async function goSisterSite(url){
+  if(sisterSwitching)return;
+  if(!memberToken||!(pub&&pub.shop&&pub.shop.memberLinkEnabled)){location.href=url;return;}
+  sisterSwitching=true;
+  try{
+    const r=await api('/api/member/sso-link',{method:'POST',headers:mHead(),body:'{}'});
+    location.href=(r&&r.url)?r.url:url;
+  }catch(e){location.href=url;}
+}
 function updateSisterSite(pub){
   const url=sisterSiteUrl(pub); if(!url)return;
   const sw=$('#siteSwitch'); if(sw)sw.classList.remove('hidden');
-  const a=$('#sisterSiteLink'); if(a)a.href=url;
-  const d=$('#sisterDrawerLink'); if(d){d.classList.remove('hidden');d.onclick=()=>{location.href=url;};}
+  const a=$('#sisterSiteLink'); if(a){a.href=url;a.onclick=e=>{
+    if(memberToken&&pub&&pub.shop&&pub.shop.memberLinkEnabled){e.preventDefault();goSisterSite(url);}
+  };}
+  const d=$('#sisterDrawerLink'); if(d){d.classList.remove('hidden');d.onclick=()=>{goSisterSite(url);};}
   const ad=$('#sisterAdminLink'); if(ad){ad.classList.remove('hidden');ad.onclick=()=>{location.href=url+'#shop-admin';};}
+}
+/* 会員統合SSOの受け取り：#sso=トークンは履歴に残さず即消し、ワンタイムトークンでログインする */
+async function handleSsoHash(token){
+  try{
+    const r=await api('/api/member/sso-login',{method:'POST',body:JSON.stringify({token})});
+    memberToken=r.token;localStorage.setItem('memberToken',memberToken);myMember=r.member;
+    loadMyInqList();msg('ログインしました',1);
+  }catch(e){msg('自動ログインできませんでした。ログイン画面からログインしてください');}
 }
 $('#shopTitle').onclick=()=>show('list');
 
@@ -3233,6 +3258,7 @@ function renderLink(){
   parts.push(`未送信：${L.pending||0}件`);
   if(L.lastError)parts.push(`直近のエラー：${L.lastError}`);
   $('#linkStatus').textContent=parts.join(' ｜ ');
+  const imp=$('#linkImportRanks'); if(imp)imp.disabled=!(L.peerUrl&&L.secretSet&&L.memberEnabled);
   renderLinkExtra();
 }
 async function renderLinkExtra(){
@@ -3313,6 +3339,20 @@ window.linkUnpublish=async id=>{
       const r=await api('/api/admin/link/retry',{method:'POST',headers:aHead(),body:'{}'});
       linkState=r.link; renderLink(); linkMsg(`再送しました（未送信 ${r.link.pending}件）`,1);
     }catch(e){linkMsg(e.message);}
+  };
+  const impBtn=$('#linkImportRanks');
+  if(impBtn)impBtn.onclick=async()=>{
+    if(!confirm('相手サイトのランク設定を取り込みますか？\nこのサイトのランクの段数・名前・条件（件数・累計金額）が相手サイトに合わせて上書きされます。\n買取アップ率・特典は現在の設定を段ごとに保持します（新しい段はアップ率0%・特典なしになります）。'))return;
+    impBtn.disabled=true;
+    try{
+      const r=await api('/api/admin/link/import-ranks',{method:'POST',headers:aHead(),body:JSON.stringify({confirm:true})});
+      if(r.rankTiers&&adminData)adminData.rankTiers=r.rankTiers;
+      if(typeof renderRankRows==='function')renderRankRows();
+      const warns=(r.warnings||[]).filter(Boolean);
+      linkMsg('相手サイトのランク設定を取り込みました'+(warns.length?'（注意：'+warns.join('／')+'）':''),1);
+      loadLink(); loadPublic();
+    }catch(e){linkMsg(e.message);}
+    finally{renderLink();}
   };
 })();
 
@@ -4171,7 +4211,13 @@ document.querySelectorAll('#adminNav button[data-t]').forEach(b=>b.onclick=()=>{
 
 updateCartCount();
 if(memberToken)loadMyInqList();
-loadPublic().then(()=>{ if(location.hash==='#shop-admin') show('admin'); else show('list'); });
+const ssoHashMatch=/^#sso=([0-9a-f]{64})$/.exec(location.hash||'');
+if(ssoHashMatch){try{history.replaceState(null,'',location.pathname+location.search);}catch(e){}}
+loadPublic().then(async()=>{
+  if(!ssoHashMatch&&location.hash==='#shop-admin'){show('admin');return;}
+  show('list');
+  if(ssoHashMatch)await handleSsoHash(ssoHashMatch[1]);
+});
 window.addEventListener('hashchange',()=>{ if(location.hash==='#shop-admin') show('admin'); });
 </script>
 </body>
