@@ -217,7 +217,7 @@ function defaultDB() {
     },
     rankTiers: JSON.parse(JSON.stringify(DEFAULT_RANK_TIERS)),
     cards: [], applications: [], members: [], sessions: [], mailCodes: [], inquiries: [], notices: [], printJobs: [],
-    pointLedger: [], linkOutbox: [], linkInboxIds: [], linkSentIds: [], linkActivity: [], linkStockMirror: [],
+    pointLedger: [], linkOutbox: [], linkInboxIds: [], linkSentIds: [], linkActivity: [], linkStockMirror: [], linkSsoTokens: [], // 会員統合SSOのワンタイムトークン（ハッシュのみ・60秒）
     labelHistory: [], // ラベル印刷記録の変更履歴（「一つ戻る」用・直近20件。店舗管理のみ）
  emailLog: [], // メール通知の送信ログ（直近20件。店舗管理のみ）
  pendingRegistrations: [], // 会員登録の仮登録（認証コード待ち。パスワードはハッシュのみ・30分で失効）
@@ -1606,7 +1606,9 @@ text: shop + ' からメッセージが届いています。\n\n' + String(body 
    相手サイトと共有秘密トークンで認証し、イベントを送り合う。
    送信は永続アウトボックス経由で、相手が落ちていても業務（会計・査定・支払い）は止まらず、
    復旧後に自動再送される。受信はイベントIDで冪等化し、二重在庫・二重ポイント・二重実績を防ぐ。
-   パスワード・本人確認書類・口座情報は絶対に同期しない。 */
+   会員連携（memberEnabled）有効時は会員統合のためパスワードハッシュ（平文ではない）も
+   アウトボックス／SSO発行リクエスト内だけで相手サイトへ送る。本人確認書類・口座情報は
+   絶対に同期しない（買取側では会員ごとに別途提出・登録が必要）。 */
 const LINK_SITE = 'buyback';
 function defaultLinkSettings() {
   return {
@@ -1634,6 +1636,7 @@ function ensureLink() {
   if (!Array.isArray(db.linkSentIds)) db.linkSentIds = [];
   if (!Array.isArray(db.linkActivity)) db.linkActivity = [];
   if (!Array.isArray(db.linkStockMirror)) db.linkStockMirror = [];
+  if (!Array.isArray(db.linkSsoTokens)) db.linkSsoTokens = [];
   if (!Array.isArray(db.pointLedger)) db.pointLedger = [];
   return L;
 }
@@ -1663,7 +1666,7 @@ function linkAdminView() {
     stockMirror: LINK_SITE === 'buyback' ? db.linkStockMirror : undefined,
   };
 }
-const LINK_MEMBER_TYPES = ['activity', 'points', 'profile', 'withdrawn'];
+const LINK_MEMBER_TYPES = ['activity', 'points', 'profile', 'withdrawn', 'member-upsert'];
 const LINK_INVENTORY_TYPES = ['inventory-in', 'inventory-reversal', 'stock-update'];
 function linkTypeEnabled(type) {
   const L = linkSettings();
@@ -1774,16 +1777,97 @@ function linkEnqueueActivity(member, countDelta, amountDelta, refId) {
   enqueueLinkEvent('activity', { email: member.email, countDelta, amountDelta, source: LINK_SITE, refId },
     LINK_SITE + '-activity-' + refId + (countDelta < 0 ? '-reversal' : ''));
 }
-function linkEnqueueProfile(member) {
-  if (!member || !member.email || member.withdrawn) return;
-  enqueueLinkEvent('profile', {
-    email: member.email, name: member.name || '', phone: member.phone || '',
-    address: member.address || '', postal: member.postal || '', prefecture: member.prefecture || '',
-  }, LINK_SITE + '-profile-' + member.id + '-' + Date.now());
-}
+/* 旧 profile イベントの送信は member-upsert（下記）に統合した。受信側の profile 処理は
+   旧バージョンから送られたイベント互換のため残している */
 function linkEnqueueWithdrawn(email) {
   if (!email) return;
   enqueueLinkEvent('withdrawn', { email }, LINK_SITE + '-withdrawn-' + sha256(linkEmailKey(email)).slice(0, 24) + '-' + Date.now());
+}
+/* ---- 会員統合（member-upsert / SSO） ----
+   買取側の会員レコードには郵便番号・都道府県の個別フィールドが無く住所は1文字列のため、
+   送信ペイロードにも含めない（相手側の郵便番号・都道府県を空文字で消さないため）。
+   受信時も郵便番号・都道府県は保存しない。本人確認（idVerify/idImage）・口座（bank/bankDetail）は
+   送信ペイロードに含めず、受信側でも一切触らない。 */
+const LINK_PASSHASH_RE = /^[0-9a-f]{32}:[0-9a-f]{128}$/i; // salt16バイトhex + ':' + scrypt64バイトhex（hashPassword と同形式）
+function linkMemberPayload(member, reason) {
+  return {
+    email: member.email, passHash: member.passHash,
+    name: member.name || '', phone: member.phone || '', address: member.address || '',
+    nickname: member.nickname || '', emailVerified: true,
+    reason, updatedAt: new Date().toISOString(),
+  };
+}
+function linkEnqueueMemberUpsert(member, reason) {
+  if (!member || member.withdrawn || !member.email || !member.passHash) return null;
+  if (!linkConfigured() || !linkSettings().memberEnabled) return null;
+  const ev = enqueueLinkEvent('member-upsert', linkMemberPayload(member, reason),
+    LINK_SITE + '-member-upsert-' + member.id + '-' + Date.now() + '-' + uid());
+  if (ev) { member.linkSyncHash = member.passHash; saveDB(); }
+  return ev;
+}
+function linkActiveMemberByEmail(email) {
+  const key = linkEmailKey(email);
+  return db.members.find((m) => !m.withdrawn && linkEmailKey(m.email) === key) || null;
+}
+/* 退会済み会員の痕跡（tombstone）：退会時に元のメールは匿名化されるため、
+   元メールのハッシュで照合して「退会後の遅延upsert／SSOで会員が復活」しないようにする。
+   同じメールで再登録した有効な会員がいる場合はそちらが優先される（upsert受信側で判定） */
+function linkWithdrawnTombstone(email) {
+  const key = linkEmailKey(email);
+  if (!key) return null;
+  const hash = sha256(key);
+  return db.members.find((m) => m.withdrawn
+    && (linkEmailKey(m.email) === key || m.linkWithdrawnEmailHash === hash)) || null;
+}
+function linkPruneSsoTokens() {
+  ensureLink();
+  const now = Date.now();
+  db.linkSsoTokens = db.linkSsoTokens.filter((t) => t && typeof t.tokenHash === 'string' && Number(t.expiresAt) > now);
+  return db.linkSsoTokens;
+}
+function linkDeleteSsoTokensForEmail(email) {
+  ensureLink();
+  const key = linkEmailKey(email);
+  db.linkSsoTokens = db.linkSsoTokens.filter((t) => linkEmailKey(t && t.email) !== key);
+}
+/* member-upsert 受信（SSO発行でも共用）。本人確認・口座情報には一切触らない。
+   戻り値 {applied, created?, reason?}。不正なメール／パスワードハッシュは例外（400） */
+function linkApplyMemberUpsert(payload) {
+  const p = (payload && typeof payload === 'object') ? payload : {};
+  const emailRaw = String(p.email || '').trim();
+  const email = linkEmailKey(emailRaw);
+  if (!email || email.length > 200 || !emailAddrOk(emailRaw)) throw new Error('メールアドレスが不正です');
+  if (typeof p.passHash !== 'string' || !LINK_PASSHASH_RE.test(p.passHash)) throw new Error('会員連携データが不正です');
+  const updatedAt = (typeof p.updatedAt === 'string' && Number.isFinite(Date.parse(p.updatedAt))) ? p.updatedAt : null;
+  const cap = (v, n) => String(v == null ? '' : v).slice(0, n);
+  const nick = [...cap(p.nickname, 100).replace(/[\u0000-\u001F\u007F]/g, '').trim()].slice(0, 20).join('');
+  const member = linkActiveMemberByEmail(email);
+  if (!member) {
+    if (linkWithdrawnTombstone(email)) return { applied: false, reason: 'withdrawn' };
+    const now = new Date().toISOString();
+    const created = {
+      id: uid(), memberNumber: nextMemberNumber(),
+      name: cap(p.name, 100), nickname: nick, rankingOptOut: false,
+      email: emailRaw, phone: cap(p.phone, 50), address: cap(p.address, 300),
+      bank: '', bankDetail: defaultBankDetail(), idVerify: defaultIdVerify(), idImage: '',
+      passHash: p.passHash, createdAt: now, agreedAt: now,
+      emailVerifiedAt: p.emailVerified === true ? now : null,
+      linkCreated: true, linkUpdatedAt: updatedAt || now, linkSyncHash: p.passHash,
+    };
+    db.members.push(created);
+    return { applied: true, created: true, member: created };
+  }
+  if (updatedAt && member.linkUpdatedAt && updatedAt < member.linkUpdatedAt) {
+    return { applied: false, reason: 'stale', member };
+  }
+  if (p.name !== undefined && String(p.name).trim()) member.name = cap(p.name, 100);
+  if (p.phone !== undefined && String(p.phone).trim()) member.phone = cap(p.phone, 50);
+  if (p.address !== undefined) member.address = cap(p.address, 300);
+  if (p.nickname !== undefined) member.nickname = nick;
+  member.passHash = p.passHash;
+  member.linkUpdatedAt = updatedAt || new Date().toISOString();
+  member.linkSyncHash = member.passHash;
+  return { applied: true, created: false, member };
 }
 function linkApplyMemberEvent(type, payload) {
   const email = linkEmailKey(payload && payload.email);
@@ -1821,9 +1905,19 @@ function linkApplyMemberEvent(type, payload) {
     if (payload.prefecture !== undefined && 'prefecture' in member) member.prefecture = String(payload.prefecture || '').slice(0, 20);
     return { applied: true };
   }
+  if (type === 'member-upsert') {
+    const r = linkApplyMemberUpsert(payload);
+    return { applied: r.applied, created: !!r.created, ...(r.reason ? { reason: r.reason } : {}) };
+  }
   if (type === 'withdrawn') {
-    if (member) { member.linkWithdrawnPeer = true; member.linkWithdrawnPeerAt = new Date().toISOString(); }
-    return { applied: !!member };
+    // 相手サイトで退会したらこちらも同じ匿名化を適用する（申込・メッセージ履歴の匿名化、
+    // 本人確認画像の削除、口座情報の消去、セッション無効化、SSOトークン削除を含む）。
+    // 進行中の申込がある場合の退会ブロックは本人の退会手続き側だけの判定で、連携受信では適用しない
+    linkDeleteSsoTokensForEmail(email);
+    if (!member) return { applied: false };
+    member.linkWithdrawnPeer = true; member.linkWithdrawnPeerAt = new Date().toISOString();
+    anonymizeWithdrawnMember(member, email);
+    return { applied: true };
   }
   throw new Error('不明な連携イベントです');
 }
@@ -1856,6 +1950,111 @@ route('POST', '/api/link/event', async (req, res) => {
     send(res, 400, { ok: false, error: String(e && e.message || e).slice(0, 300) });
   }
 });
+/* 会員統合SSO：相手サイトからの一回限りトークン発行（連携認証必須）。
+   本体は member-upsert と同じ会員ペイロード。会員が無ければ作成し、退会済みなら発行しない */
+route('POST', '/api/link/sso-issue', async (req, res) => {
+  if (!linkAuth(req, res)) return;
+  if (!linkSettings().memberEnabled) return send(res, 400, { ok: false, error: '会員連携が無効です' });
+  const b = await readBody(req);
+  let r;
+  try { r = linkApplyMemberUpsert(b || {}); }
+  catch (e) { return send(res, 400, { ok: false, error: String(e && e.message || e).slice(0, 300) }); }
+  if (!r.member || r.member.withdrawn || r.reason === 'withdrawn') {
+    return send(res, 400, { ok: false, error: 'この会員では自動ログインできません' });
+  }
+  linkPruneSsoTokens();
+  const token = crypto.randomBytes(32).toString('hex');
+  db.linkSsoTokens.push({ tokenHash: sha256(token), email: linkEmailKey(r.member.email), expiresAt: Date.now() + 60000, used: false });
+  if (db.linkSsoTokens.length > 1000) db.linkSsoTokens = db.linkSsoTokens.slice(-1000);
+  saveDB();
+  send(res, 200, { ok: true, token });
+});
+/* 会員統合SSO：ログイン中の会員が相手サイトへの自動ログインURLを受け取る。
+   相手サイトに接続できない場合は502を返し、画面側は通常の切替リンクへフォールバックする */
+route('POST', '/api/member/sso-link', async (req, res) => {
+  const m = needMember(req, res);
+  if (!m) return;
+  const L = linkSettings();
+  if (!linkConfigured() || !L.memberEnabled) return send(res, 400, { ok: false, error: '会員連携が無効です' });
+  const base = linkPeerUrlValid(L.peerUrl);
+  if (!base) return send(res, 502, { ok: false, error: '相手サイトURLが不正です' });
+  try {
+    const r = await linkHttpPost(base + '/api/link/sso-issue', L.secret, linkMemberPayload(m, 'sso'));
+    if (!r || !/^[0-9a-f]{64}$/.test(String(r.token || ''))) throw new Error('相手サイトの応答が不正です');
+    m.linkSyncHash = m.passHash; saveDB();
+    send(res, 200, { ok: true, url: base + '/#sso=' + r.token });
+  } catch (e) {
+    send(res, 502, { ok: false, error: '相手サイトへ接続できませんでした：' + String(e && e.message || e).slice(0, 200) });
+  }
+});
+/* 会員統合SSO：ワンタイムトークンでログインする。失敗理由は会員有無を漏らさないよう一律にする */
+const ssoLoginRate = new Map();
+route('POST', '/api/member/sso-login', async (req, res) => {
+  const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  const ip = fwd || String(req.socket && req.socket.remoteAddress || 'unknown');
+  const now = Date.now();
+  const bucket = ssoLoginRate.get(ip) || { start: now, count: 0 };
+  if (now - bucket.start > 60000) { bucket.start = now; bucket.count = 0; }
+  bucket.count += 1; ssoLoginRate.set(ip, bucket);
+  if (bucket.count > 30) return send(res, 429, { ok: false, error: 'リクエストが多すぎます。時間をおいて再度お試しください' });
+  const fail = () => send(res, 401, { ok: false, error: '自動ログインできませんでした' });
+  if (!linkConfigured() || !linkSettings().memberEnabled) return fail();
+  const b = await readBody(req);
+  const token = String(b.token || '');
+  if (!/^[0-9a-f]{64}$/.test(token)) return fail();
+  linkPruneSsoTokens();
+  const given = Buffer.from(sha256(token), 'hex');
+  let rec = null;
+  for (const t of db.linkSsoTokens) {
+    const stored = Buffer.from(String(t.tokenHash || ''), 'hex');
+    if (stored.length === given.length && crypto.timingSafeEqual(stored, given)) { rec = t; break; }
+  }
+  if (!rec || rec.used || Number(rec.expiresAt) <= Date.now()) return fail();
+  rec.used = true; // セッション発行より前に使用済みにする（後の失敗でも再利用不可）
+  saveDB();
+  const m = linkActiveMemberByEmail(rec.email);
+  if (!m) return fail();
+  send(res, 200, { ok: true, token: createSession('member', m.id), member: memberPublic(m) });
+});
+/* ランク設定の手動取り込み（自動同期はしない）：相手サイトへ共通項目だけを返す。
+   会員連携（memberEnabled）が有効なときだけ使える。買取固有の bonusPercent/perks は含めない */
+route('POST', '/api/link/rank-settings', async (req, res) => {
+  if (!linkAuth(req, res)) return;
+  if (!linkConfigured() || !linkSettings().memberEnabled) return send(res, 400, { ok: false, error: '会員連携が無効です' });
+  await readBody(req);
+  send(res, 200, {
+    ok: true, site: LINK_SITE,
+    tiers: rankTiersView().map((t) => ({ id: t.id, name: t.name, minCount: t.minCount, minAmount: t.minAmount, icon: t.icon || '' })),
+  });
+});
+/* 相手サイトのランクアイコンをダウンロードする（JPEG/PNG・5MBまで・8秒）。
+   アイコンパスは /uploads/ 配下のファイル名のみ許可し、相手サイト以外へは接続しない */
+function linkDownloadRankIcon(base, iconPath) {
+  return new Promise((resolve, reject) => {
+    if (!/^\/uploads\/[A-Za-z0-9._-]+$/.test(String(iconPath || ''))) return reject(new Error('アイコンのパスが不正です'));
+    let u;
+    try { u = new URL(base + iconPath); } catch (e) { return reject(e); }
+    const lib = u.protocol === 'https:' ? https : http;
+    const req = lib.get(u, { timeout: 8000 }, (resp) => {
+      if (resp.statusCode !== 200) { resp.resume(); return reject(new Error('アイコンを取得できませんでした（' + resp.statusCode + '）')); }
+      const chunks = []; let size = 0;
+      resp.on('data', (c) => {
+        size += c.length;
+        if (size > 5 * 1024 * 1024) { req.destroy(new Error('アイコン画像が大きすぎます（5MBまで）')); return; }
+        chunks.push(c);
+      });
+      resp.on('end', () => {
+        const buf = Buffer.concat(chunks);
+        const isPng = buf.length > 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
+        const isJpeg = buf.length > 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+        if (!isPng && !isJpeg) return reject(new Error('アイコンはJPEG/PNG画像のみ対応しています'));
+        resolve({ buf, ext: isPng ? 'png' : 'jpg' });
+      });
+    });
+    req.on('timeout', () => req.destroy(new Error('アイコン取得がタイムアウトしました')));
+    req.on('error', reject);
+  });
+}
 route('GET', '/api/admin/link', async (req, res) => {
   if (!needAdmin(req, res)) return;
   send(res, 200, { ok: true, link: linkAdminView() });
@@ -1926,11 +2125,92 @@ route('POST', '/api/admin/link/retry', async (req, res) => {
   await processLinkOutbox(true);
   send(res, 200, { ok: true, link: linkAdminView() });
 });
+/* ランク設定の手動取り込み：相手サイトの段数・名前・条件（共通項目）へ合わせる。
+   買取固有の bonusPercent/perks は既存値を保持する（同じIDの段を優先し、無ければ同じ段位置、
+   どちらも無ければ bonus 0 / perks ''。先頭段のアップ率は通常保存と同じく0%固定）。
+   買取側には商品の最低ランク等の参照が無く、申込のランクは査定時点のスナップショット
+   （rankTierId/rankTierName/rankBonusPercent）のため、段の削除で壊れる参照は無い。
+   検証や相手接続に失敗した場合は現在のランク設定を一切変更しない */
+route('POST', '/api/admin/link/import-ranks', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const b = await readBody(req);
+  if (b.confirm !== true) return send(res, 400, { ok: false, error: '取り込みの確認が必要です' });
+  const L = linkSettings();
+  if (!linkConfigured() || !L.memberEnabled) return send(res, 400, { ok: false, error: 'ランク設定の取り込みは、相手サイトURL・連携トークンを設定し、会員連携を有効にすると使えます' });
+  const base = linkPeerUrlValid(L.peerUrl);
+  if (!base) return send(res, 400, { ok: false, error: '相手サイトURLが不正です（httpsのみ。localhostのみhttp可）' });
+  let peer;
+  try {
+    peer = await linkHttpPost(base + '/api/link/rank-settings', L.secret, { source: LINK_SITE });
+  } catch (e) {
+    L.lastError = String(e && e.message || e).slice(0, 300); saveDB();
+    return send(res, 502, { ok: false, error: '相手サイトからランク設定を取得できませんでした：' + L.lastError });
+  }
+  const src = peer && peer.tiers;
+  const invalid = (msg) => send(res, 400, { ok: false, error: '相手サイトのランク設定が不正です：' + msg });
+  if (!Array.isArray(src) || src.length < RANK_TIER_MIN || src.length > RANK_TIER_MAX) {
+    return invalid(`ランクは${RANK_TIER_MIN}〜${RANK_TIER_MAX}段階である必要があります`);
+  }
+  const seenIds = new Set();
+  const validated = [];
+  for (let i = 0; i < src.length; i++) {
+    const t = (src[i] && typeof src[i] === 'object') ? src[i] : {};
+    const id = typeof t.id === 'string' ? t.id.trim() : '';
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) return invalid('ランクIDの形式が不正です');
+    if (seenIds.has(id)) return invalid('ランクIDが重複しています');
+    seenIds.add(id);
+    const name = typeof t.name === 'string' ? t.name.trim() : '';
+    if (!name || name.length > 20) return invalid('ランク名は1〜20文字である必要があります');
+    let minCount = 0, minAmount = 0; // 先頭段は通常保存と同じく 0件／¥0 に固定する
+    if (i > 0) {
+      if (!Number.isInteger(t.minCount) || t.minCount < 0 || t.minCount > RANK_MIN_COUNT_MAX) return invalid(`「${name}」の条件（件数）が不正です`);
+      if (!Number.isInteger(t.minAmount) || t.minAmount < 0 || t.minAmount > RANK_MIN_AMOUNT_MAX) return invalid(`「${name}」の条件（累計金額）が不正です`);
+      minCount = t.minCount; minAmount = t.minAmount;
+      const prev = validated[i - 1];
+      if (minCount < prev.minCount || minAmount < prev.minAmount) return invalid(`「${name}」の条件が下のランク未満です`);
+    }
+    validated.push({ id, name, minCount, minAmount, icon: typeof t.icon === 'string' ? t.icon : '' });
+  }
+  const curTiers = normalizeRankTiers(db.rankTiers);
+  const warnings = [];
+  const iconCache = new Map(); // 同じアイコンパスは1回だけ取得し、段ごとに別ファイルで保存する
+  const tiers = [];
+  for (let i = 0; i < validated.length; i++) {
+    const t = validated[i];
+    const keep = curTiers.find((x) => x.id === t.id) || curTiers[i] || null;
+    let icon = '';
+    if (t.icon) {
+      try {
+        if (!iconCache.has(t.icon)) iconCache.set(t.icon, await linkDownloadRankIcon(base, t.icon));
+        const dl = iconCache.get(t.icon);
+        const fname = `rank-icon-${t.id.replace(/[^A-Za-z0-9_-]/g, '_')}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}.${dl.ext}`;
+        fs.writeFileSync(path.join(UPLOAD_DIR, fname), dl.buf);
+        icon = '/uploads/' + fname;
+      } catch (e) {
+        icon = keep ? (keep.icon || '') : '';
+        warnings.push(`ランク「${t.name}」のアイコンを取り込めませんでした（${String(e && e.message || e).slice(0, 120)}）。${icon ? '既存のアイコンを保持しました' : 'アイコンなしで取り込みました'}`);
+      }
+    }
+    tiers.push({
+      id: t.id, name: t.name, minCount: t.minCount, minAmount: t.minAmount,
+      bonusPercent: i === 0 ? 0 : (keep ? keep.bonusPercent : 0),
+      perks: keep ? keep.perks : '',
+      icon,
+    });
+  }
+  // 使われなくなった旧アイコン画像を掃除する（保持・再利用されたものは消さない）
+  const reusedIcons = new Set(tiers.map((t) => t.icon).filter(Boolean));
+  for (const t of curTiers) if (t.icon && !reusedIcons.has(t.icon)) deleteUploadFile(t.icon);
+  db.rankTiers = tiers;
+  L.lastSyncAt = new Date().toISOString(); L.lastError = '';
+  saveDB();
+  send(res, 200, { ok: true, rankTiers: rankTiersView(), warnings });
+});
 function resetLinkSettings() {
   ensureLink();
   db.settings.link = defaultLinkSettings();
   db.linkOutbox = []; db.linkInboxIds = []; db.linkSentIds = [];
-  db.linkActivity = []; db.linkStockMirror = [];
+  db.linkActivity = []; db.linkStockMirror = []; db.linkSsoTokens = [];
 }
 
 
@@ -2058,7 +2338,7 @@ route('GET', '/api/public', async (req, res) => {
   const s = db.settings;
   send(res, 200, {
     ok: true,
-    shop: { name: s.shopName, icon: imageUrlOrEmpty(s.shopIcon), taxMode: taxModeOf(s.taxMode), address: s.address, hours: s.hours, permitNumber: s.permitNumber, shippingAddress: s.shippingAddress, sisterSiteUrl: linkSettings().peerUrl || '', rankingEnabled: rankingEnabled() },
+    shop: { name: s.shopName, icon: imageUrlOrEmpty(s.shopIcon), taxMode: taxModeOf(s.taxMode), address: s.address, hours: s.hours, permitNumber: s.permitNumber, shippingAddress: s.shippingAddress, sisterSiteUrl: linkSettings().peerUrl || '', memberLinkEnabled: linkConfigured() && linkSettings().memberEnabled, rankingEnabled: rankingEnabled() },
     cards: db.cards.filter((c) => c.active).map((c) => publicCard(c)),
     notices: sortNotices(db.notices.filter((n) => n.published)).map(publicNotice),
     categories: [...new Set(db.cards.map((c) => c.category).filter(Boolean))],
@@ -2089,7 +2369,7 @@ function memberEmailTaken(email) {
 function completeRegistration(profile, emailVerifiedAt) {
   const m = { id: uid(), memberNumber: nextMemberNumber(), name: profile.name, nickname: profile.nickname || '', rankingOptOut: false, email: profile.email, phone: profile.phone, address: profile.address || '', bank: profile.bank || '', bankDetail: defaultBankDetail(), idVerify: defaultIdVerify(), idImage: '', passHash: profile.passHash, createdAt: new Date().toISOString(), agreedAt: profile.agreedAt || new Date().toISOString(), emailVerifiedAt: emailVerifiedAt || null };
   db.members.push(m); saveDB();
-  linkEnqueueProfile(m);
+  linkEnqueueMemberUpsert(m, 'register'); // 会員統合：相手サイトにも同じ会員を作成／更新する
   return m;
 }
 route('POST', '/api/member/register', async (req, res) => {
@@ -2144,7 +2424,7 @@ route('PUT', '/api/member/profile', async (req, res) => {
     m.bank = String(b.bank).trim();
   }
   saveDB();
-  linkEnqueueProfile(m);
+  linkEnqueueMemberUpsert(m, 'profile'); // 口座情報はペイロードに含めない
   send(res, 200, { ok: true, member: memberPublic(m) });
 });
 /* 本人確認書類の提出：会員本人が書類画像をアップロードする。
@@ -2176,6 +2456,47 @@ route('POST', '/api/member/id-verify', async (req, res) => {
    管理画面にも個人情報が残らないようにする。退会したメールアドレスでは再登録できる。 */
 const WITHDRAWN_NAME = '退会済みのお客様';
 const FINISHED_STATUSES = ['支払い完了', '辞退（返送）', 'キャンセル', '返送済み'];
+/* 退会時の匿名化（本人の退会手続きと、相手サイトからの withdrawn 連携受信で共用）。
+   申込・メッセージ履歴の連絡先匿名化、本人確認画像の削除、口座情報・パスワードハッシュの消去、
+   セッション無効化まで行う。会員統合の痕跡として元メールのハッシュだけ残し、
+   遅れて届いた member-upsert／SSO で退会済み会員が復活しないようにする。
+   未送信の member-upsert／profile（パスワードハッシュ入り）・SSOトークン・仮登録も破棄する */
+function anonymizeWithdrawnMember(m, originalEmail) {
+  const emailKey = linkEmailKey(originalEmail || m.email);
+  for (const a of db.applications) {
+    if (a.memberId !== m.id) continue;
+    a.customer = { name: WITHDRAWN_NAME, phone: '', email: '', address: '', bank: '', note: '' };
+    if (a.signature) { deleteUploadFile(a.signature); a.signature = null; }
+  }
+  for (const t of db.inquiries) {
+    if (t.memberId !== m.id) continue;
+    t.name = WITHDRAWN_NAME; t.email = ''; t.phone = '';
+    t.customerUnread = false; t.adminUnread = false;
+  }
+  m.name = WITHDRAWN_NAME;
+  m.nickname = ''; m.rankingOptOut = false;
+  m.email = `withdrawn-${m.id}@withdrawn.invalid`;
+  m.phone = ''; m.address = ''; m.bank = '';
+  if ('postal' in m) m.postal = '';
+  if ('prefecture' in m) m.prefecture = '';
+  m.emailVerifiedAt = null;
+  m.bankDetail = defaultBankDetail();
+  deleteIdImage(m);
+  m.idVerify = defaultIdVerify();
+  m.passHash = null;
+  m.linkSyncHash = ''; m.linkUpdatedAt = '';
+  m.linkWithdrawnEmailHash = emailKey ? sha256(emailKey) : '';
+  m.withdrawn = true;
+  m.withdrawnAt = new Date().toISOString();
+  db.sessions = db.sessions.filter((x) => !(x.kind === 'member' && x.ownerId === m.id));
+  ensureLink();
+  linkDeleteSsoTokensForEmail(emailKey);
+  if (Array.isArray(db.pendingRegistrations)) {
+    db.pendingRegistrations = db.pendingRegistrations.filter((x) => linkEmailKey(x && x.email) !== emailKey);
+  }
+  db.linkOutbox = db.linkOutbox.filter((e) => !((e.type === 'member-upsert' || e.type === 'profile')
+    && e.payload && linkEmailKey(e.payload.email) === emailKey));
+}
 route('POST', '/api/member/withdraw', async (req, res) => {
   const m = needMember(req, res);
   if (!m) return;
@@ -2185,36 +2506,9 @@ route('POST', '/api/member/withdraw', async (req, res) => {
   // 進行中の申込が残っている間は退会できない（完了・辞退・キャンセル・返送済みのみの場合は可）
   const active = db.applications.filter((a) => a.memberId === m.id && !FINISHED_STATUSES.includes(a.status));
   if (active.length) return send(res, 400, { ok: false, error: '進行中の買取申込があるため退会できません。完了後に再度お試しください' });
-  // 申込履歴：お客様情報スナップショットを匿名化し、承諾サイン画像も削除する
-  for (const a of db.applications) {
-    if (a.memberId !== m.id) continue;
-    a.customer = { name: WITHDRAWN_NAME, phone: '', email: '', address: '', bank: '', note: '' };
-    if (a.signature) { deleteUploadFile(a.signature); a.signature = null; }
-  }
-  // お問い合わせ・店舗発信メッセージ：スレッド自体は店舗の記録として残し、連絡先だけ匿名化する。
-  // 電話番号を消すことで、受付番号（TO-／KB-）＋電話番号の照会でも開けなくなる。未読バッジも残さない
-  for (const t of db.inquiries) {
-    if (t.memberId !== m.id) continue;
-    t.name = WITHDRAWN_NAME; t.email = ''; t.phone = '';
-    t.customerUnread = false; t.adminUnread = false;
-  }
-  // 会員レコードの匿名化（レコード自体は残し、お客様一覧で「退会済み」と分かるようにする）
-  m.name = WITHDRAWN_NAME;
-  m.nickname = ''; m.rankingOptOut = false; // ランキング表示名・非表示設定も退会で消す（ランキングからも外れる）
-  m.email = `withdrawn-${m.id}@withdrawn.invalid`; // 元のメールを消すことで、同じメールで再登録できる
-  m.phone = ''; m.address = ''; m.bank = '';
-  m.emailVerifiedAt = null;
-  m.bankDetail = defaultBankDetail();
-  // 本人確認書類の画像は退会時に必ず削除し、確認ステータスも初期化する
-  deleteIdImage(m);
-  m.idVerify = defaultIdVerify();
-  m.passHash = null;
-  // 会員番号は廃番としてレコードに残す（個人情報は消すが、番号自体は再利用せず、
-  // 店頭で古い会員証を読み取ったときに「退会済み」と分かるようにするため）
-  m.withdrawn = true;
-  m.withdrawnAt = new Date().toISOString();
-  // セッションは即時すべて無効化する
-  db.sessions = db.sessions.filter((s) => !(s.kind === 'member' && s.ownerId === m.id));
+  // 匿名化は連携受信（相手サイトでの退会）と共用の anonymizeWithdrawnMember で行う。
+  // 会員番号は廃番としてレコードに残す（再利用しない）
+  anonymizeWithdrawnMember(m, withdrawEmail);
   saveNow();
   linkEnqueueWithdrawn(withdrawEmail);
   send(res, 200, { ok: true });
@@ -2223,6 +2517,8 @@ route('POST', '/api/member/login', async (req, res) => {
   const b = await readBody(req);
   const m = db.members.find((x) => x.email === b.email && !x.withdrawn);
   if (!m || !verifyPassword(b.password || '', m.passHash)) return send(res, 401, { ok: false, error: 'メールアドレスまたはパスワードが違います' });
+  // 会員統合：連携開始前の会員・相手とパスワードが違う会員は、最後にログイン成功した側へ寄せる
+  if (m.linkSyncHash !== m.passHash) linkEnqueueMemberUpsert(m, 'login');
   // 2段階認証は廃止済み。ログインはパスワードのみで完了する
   send(res, 200, { ok: true, token: createSession('member', m.id), member: memberPublic(m) });
 });
@@ -2282,7 +2578,7 @@ emailApplicationReceived(app); // メール通知（申込受付。失敗して�
     if (composeBank(m.bankDetail) !== app.customer.bank) m.bankDetail = defaultBankDetail();
     profileChanged = true;
   }
-  if (profileChanged) saveDB();
+  if (profileChanged) { saveDB(); linkEnqueueMemberUpsert(m, 'profile'); }
   send(res, 200, { ok: true, number: app.number, application: app });
 });
 route('POST', '/api/lookup', async (req, res) => {
@@ -2829,6 +3125,7 @@ route('POST', '/api/admin/selective-delete', async (req, res) => {
       for (const m of db.members) deleteIdImage(m);
       deleted[key] = db.members.length;
       db.members = [];
+      db.linkSsoTokens = [];
       db.sessions = db.sessions.filter((s) => s.kind !== 'member');
       db.pendingRegistrations = [];
       if (Array.isArray(db.pointLedger)) db.pointLedger = db.pointLedger.filter((e) => !memberIds.has(e.memberId) && !emails.has(linkEmailKey(e.email)));
