@@ -333,6 +333,11 @@ tr.memberHit td{background:var(--acc-soft)}
 .scanDetailTable{width:100%}
 .scanDetailTable th{width:150px;color:var(--ink-sub);font-size:13px}
 #scanVideo{width:100%;max-width:480px;background:#000;border-radius:8px}
+.siteSwitch{display:flex;gap:0;margin:10px 0 2px;border:1px solid var(--line);border-radius:999px;overflow:hidden;background:#fff}
+.siteSwitch>*{flex:1;text-align:center;padding:10px 6px;font-size:14px;font-weight:700;text-decoration:none;color:var(--mut)}
+.siteSwitch .on{background:var(--acc,#c8102e);color:#fff}
+.siteSwitch a:active{opacity:.7}
+.siteSwitch.hidden{display:none}
 </style>
 </head>
 <body>
@@ -351,6 +356,7 @@ tr.memberHit td{background:var(--acc-soft)}
     <button id="drawerNotices">お知らせ</button>
     <button data-view="mypage" id="mypageBtn">マイページ <span id="drawerMyBadge"></span></button>
     <button data-view="auth" id="authBtn">会員登録／ログイン</button>
+    <button id="sisterDrawerLink" class="hidden">販売サイトへ移動</button>
     <button data-view="terms">利用規約</button>
     <button data-view="privacy">プライバシーポリシー</button>
     <button id="drawerLogout" class="hidden">ログアウト</button>
@@ -376,6 +382,7 @@ tr.memberHit td{background:var(--acc-soft)}
     <button data-t="aSecNotices">お知らせ</button>
     <button data-t="aSecSettings">ランク・店舗情報</button>
     <button data-t="aSecSecurity">セキュリティ</button>
+    <button id="sisterAdminLink" class="hidden">販売サイトの管理画面へ</button>
     <button id="adminBack">お客様画面に戻る</button>
     <button id="adminLogout2">管理ログアウト</button>
   </nav>
@@ -386,6 +393,7 @@ tr.memberHit td{background:var(--acc-soft)}
   <!-- 買取リスト -->
   <section id="view-list">
     <div class="shopHead"><div class="shopNameWrap" id="shopNameWrap"><div class="shopName" id="topShopName" onclick="show('list')">カードショップ</div></div><button type="button" class="refreshBtn" onclick="location.reload()" aria-label="ページを更新" title="更新"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button></div>
+<div class="siteSwitch hidden" id="siteSwitch"><span class="on">買取サイト</span><a id="sisterSiteLink" href="#">販売サイトへ →</a></div>
     <div class="stickyBar">
       <div class="searchWrap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg><input id="q" placeholder="カード名で検索" aria-label="カード名で検索"></div>
       <div class="chipRow" id="catChips"></div>
@@ -937,7 +945,7 @@ tr.memberHit td{background:var(--acc-soft)}
   <div class="bottomNavInner">
     <button data-bn="list" onclick="show('list')"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7"/><rect x="13" y="4" width="7" height="7"/><rect x="4" y="13" width="7" height="7"/><rect x="13" y="13" width="7" height="7"/></svg><span>リスト</span></button>
     <button data-bn="contact" onclick="show('contact')"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.3a2.6 2.6 0 1 1 3.6 2.4c-.8.35-1.1.8-1.1 1.8"/><circle cx="12" cy="17" r=".6" fill="currentColor"/></svg><span>お問い合わせ</span></button>
-    <button data-bn="cart" onclick="show('cart')"><span class="bnCircle">買<span class="bnCount hidden" id="bnCartCount"></span></span><span>カート</span></button>
+    <button data-bn="cart" onclick="show('cart')"><span class="bnCircle"><svg viewBox="0 0 24 24"><path d="M3 4h2l2.4 12.2a1.6 1.6 0 0 0 1.6 1.3h8.9a1.6 1.6 0 0 0 1.6-1.3L21 8H6"/><circle cx="10" cy="21" r=".8" fill="currentColor"/><circle cx="18" cy="21" r=".8" fill="currentColor"/></svg><span class="bnCount hidden" id="bnCartCount"></span></span><span>カート</span></button>
     <button data-bn="mypage" onclick="show('mypage')"><span class="bnMsgCount hidden" id="bnMyCount"></span><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.6"/><path d="M4.5 20c1.4-3.4 4.2-5 7.5-5s6.1 1.6 7.5 5"/></svg><span>マイページ</span></button>
     <button data-bn="menu" onclick="openDrawer()"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span>メニュー</span></button>
   </div>
@@ -1052,6 +1060,19 @@ function show(view){
 }
 const fmtDate=s=>s?new Date(s).toLocaleString('ja-JP'):'';
 document.querySelectorAll('#custNav button[data-view]').forEach(b=>b.onclick=()=>show(b.dataset.view));
+function sisterSiteUrl(pub){
+  const u=pub&&pub.shop&&pub.shop.sisterSiteUrl;
+  if(u)return u.replace(/\/?$/,'/');
+  if(location.hostname==='buyback-site.onrender.com')return 'https://ec-site-18wo.onrender.com/';
+  return '';
+}
+function updateSisterSite(pub){
+  const url=sisterSiteUrl(pub); if(!url)return;
+  const sw=$('#siteSwitch'); if(sw)sw.classList.remove('hidden');
+  const a=$('#sisterSiteLink'); if(a)a.href=url;
+  const d=$('#sisterDrawerLink'); if(d){d.classList.remove('hidden');d.onclick=()=>{location.href=url;};}
+  const ad=$('#sisterAdminLink'); if(ad){ad.classList.remove('hidden');ad.onclick=()=>{location.href=url+'#shop-admin';};}
+}
 $('#shopTitle').onclick=()=>show('list');
 
 /* お客様用メニューのドロワー（下部ナビの「メニュー」から右側にスライド表示。全画面共通） */
@@ -1111,6 +1132,7 @@ async function loadPublic(){
   $('#shopTitle').textContent=pub.shop.name+' トレカ買取';
   $('#footShop').textContent=pub.shop.name;
   const tsn=$('#topShopName'); if(tsn)tsn.textContent=pub.shop.name;
+  updateSisterSite(pub);
   renderShopIcon(pub.shop.icon||'');
   renderLegal();
   $('#shopInfo').innerHTML=`所在地：${pub.shop.address||'未設定'}<br>営業時間：${pub.shop.hours||'未設定'}<br>古物商許可番号：${pub.shop.permitNumber||'未設定'}<br>宅配送付先：${pub.shop.shippingAddress||'未設定'}`;
