@@ -245,6 +245,25 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--ink);box
 .chipRow::-webkit-scrollbar{display:none}
 .chip{flex:none;min-height:40px;padding:8px 18px;border:1px solid var(--line);border-radius:4px;background:#fff;color:var(--ink);font-size:14px;cursor:pointer}
 .chip.on{background:#333;border-color:#333;color:#fff;font-weight:700}
+/* 管理一覧のコンパクト行（申込・履歴・カード）：1件1行＋タップで詳細開閉、上部タブ＋検索 */
+.compactTabs{display:flex;gap:8px;overflow-x:auto;padding:8px 0 4px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.compactTabs::-webkit-scrollbar{display:none}
+.compactSearch{margin:6px 0}
+.compactRow{display:flex;align-items:center;gap:8px;width:100%;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-bottom:8px;cursor:pointer;font-size:15px;color:var(--ink)}
+.compactRow:active{background:var(--bg-sub)}
+.compactMain{flex:1;min-width:0}
+.compactTitle{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.compactSub{color:var(--mut);font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.compactAmt{font-weight:800;white-space:nowrap;font-variant-numeric:tabular-nums}
+.compactChev{flex:none;color:var(--mut);font-size:13px}
+.compactDetail{margin:-2px 0 10px}
+.compactDetail>.card{margin-bottom:0}
+.badge.stDo{background:var(--acc-soft);color:var(--acc)}
+.badge.stWait{background:var(--badge-bg);color:var(--badge-ink)}
+.badge.stPay{background:#e3ecfd;color:#1d4fa1}
+.badge.stDone{background:#e2f2e9;color:var(--ok)}
+.badge.stEnd{background:#eeeeee;color:var(--mut)}
+.cardThumb{flex:none;width:36px;height:50px;object-fit:cover;border-radius:4px;border:1px solid var(--line);background:var(--bg-sub)}
 #viewSeg .chip{padding:8px 10px;font-size:13px}
 /* 売上集計・買取集計（店舗管理のみ・図で集計。外部ライブラリなしの自前SVG） */
 .kpiGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:10px 0}
@@ -769,6 +788,8 @@ tr.memberHit td{background:var(--acc-soft)}
         </div>
         <p class="mut">各カードには商品バーコード番号（C始まり）が自動発行されています。ラベルにはカード名・店頭買取価格・バーコード・番号が印字されます。バーコードはベクター（SVG）で印字されるため、拡大してもにじみません。Brother QLで印刷する場合は、印刷ダイアログで用紙を62mm幅ラベルに合わせ、倍率は100%（実際のサイズ）にしてください。読み取るとこの管理画面でそのカードが開きます。お客様画面には表示されません。「プリンターへ送信」は、ランク・店舗情報の「Star CloudPRNT プリンター連携」でラベルプリンターを有効化してURLを設定すると、Star mC-Label3 へ直接送れます（1カード=1枚・最大200枚）。同じカードのラベルは在庫・申込数にかかわらず1枚だけ印刷され、件数はカード数で表示されます。ブラウザ印刷では、印刷画面から戻った後に「ラベルを印刷しましたか？」と確認し、OKを押したときだけ印刷済みとして記録されます（印刷画面を開いただけ・キャンセルした場合は記録されません）。プリンターへ送信した場合は送信成功時点で記録されます。印刷時の店頭買取価格も残ります。受付終了・停止中のカードは未印刷・価格変更の件数と一括印刷の対象外です（「すべて」には表示されます）。あとで店頭買取価格を変えると「価格変更あり」に入ります。この記録が始まる前からあるカードは、印刷したかどうか分からないため「未印刷」として表示されます。</p>
       </div>
+      <input class="compactSearch" id="aCardSearch" placeholder="カード名・カテゴリ・商品バーコード番号で検索（ラベル絞り込みと併用できます）" autocomplete="off">
+      <p class="mut">登録済みカードは1枚1行で表示します。行をタップすると詳細（種類別価格・画像差し替え・ラベル印刷・削除）が開きます。左のチェックはラベル印刷の選択です。</p>
       <div id="aCards"></div>
       <div id="aCardEdit" class="hidden">
       <h3>カードを編集</h3>
@@ -798,12 +819,15 @@ tr.memberHit td{background:var(--acc-soft)}
       </div>
       <div id="aSecApps">
       <h3>申込一覧</h3>
-      <div class="row"><label style="margin:0">ステータスで絞り込み</label><select id="aAppFilter" style="width:auto"><option value="">すべて</option></select></div>
+      <p class="mut">1申込1行で表示します。行をタップすると詳細（査定入力・ステータス変更・メッセージ・印刷）が開きます。「要対応」は査定待ち・支払い待ち・返送待ちの申込です（査定額提示済みはお客様の承諾待ちのため含みません）。支払い完了は「履歴」へ移ります。</p>
+      <div class="compactTabs" id="aAppTabs"></div>
+      <input class="compactSearch" id="aAppSearch" placeholder="申込番号・名前・電話番号・メールで検索" autocomplete="off">
       <div id="aApps"></div>
       </div>
       <div id="aSecHistory">
       <h3>履歴（支払い完了）</h3>
-      <p class="mut">支払いが完了した申込は申込一覧からここへ移ります。明細・査定・承諾サイン・振込証跡写真・支払い完了日時・お支払い額を確認できます（データは削除されません）。一部返送の申込も分割されず申込ごとここへ移り、返送分の「返送済み」操作は各申込の査定結果から行えます（返送一覧にも引き続き表示されます）。</p>
+      <p class="mut">支払いが完了した申込は申込一覧からここへ移ります。1申込1行で表示し、行をタップすると明細・査定・承諾サイン・振込証跡写真・支払い完了日時・お支払い額を確認できます（データは削除されません）。一部返送の申込も分割されず申込ごとここへ移り、返送分の「返送済み」操作は各申込の査定結果から行えます（返送一覧にも引き続き表示されます）。</p>
+      <input class="compactSearch" id="aHistorySearch" placeholder="申込番号・名前・電話番号・メールで検索" autocomplete="off">
       <div id="aHistory"></div>
       </div>
       <div id="aSecAnalytics">
@@ -856,6 +880,8 @@ tr.memberHit td{background:var(--acc-soft)}
       <div id="aSecInquiries">
       <h3>お問い合わせ・店舗発信メッセージ</h3>
       <p class="mut">お客様からのお問い合わせがここに届きます。回答もこの画面から行い、お客様はサイト内（受付番号＋電話番号、またはマイページ）で確認できます。メールは使いません。店舗からお客様へメッセージを送る場合は、会員詳細（お客様一覧・店頭査定）または申込詳細の「店舗からメッセージを送る」から送信してください。送信したメッセージとお客様の返信もここに表示されます。お客様がサイトを見た時に表示されます（メールは送信されません）。</p>
+      <div class="compactTabs" id="aInqTabs"></div>
+      <input class="compactSearch" id="aInqSearch" placeholder="受付番号・名前・件名・電話番号で検索" autocomplete="off">
       <div id="aInquiries"></div>
       <div id="aInqThread"></div>
       </div>
@@ -1621,9 +1647,23 @@ async function loadAdminInquiries(){
   if(!adminToken)return;
   try{
     const r=await api('/api/admin/inquiries',{headers:aHead()});
+    adminInquiries=r.inquiries;
     $('#aInqBadge').textContent=r.unreadCount?`(${r.unreadCount})`:'';
-    $('#aInquiries').innerHTML=r.inquiries.length? r.inquiries.map(t=>`<div class="card" style="cursor:pointer" onclick="openAdminInquiry('${t.id}')"><b>${esc(t.number)}</b> ${t.origin==='admin'?'<span class="badge">店舗発信</span>':''}${inqAppBadge(t)} ｜ ${esc(t.name)}${t.subject?` ｜ 件名：${esc(t.subject)}`:''} ｜ ${t.status==='未対応'?'<span class="badge stop">未対応</span>':esc(t.status)}${t.hasNewMessage?' <span class="badge stop">新着あり</span>':''}${t.customerUnread?' <span class="mut">（お客様未読）</span>':''}<br><span class="mut">${esc(t.lastMessage||'')} ｜ 更新：${fmtDate(t.updatedAt)} ｜ 電話：${esc(t.phone)}${t.memberId?' ｜ 会員':''}</span></div>`).join('') : '<p class="mut">お問い合わせ・メッセージはまだありません。</p>';
+    renderAdminInquiries();
   }catch{ /* 管理ログイン切れ時は loadAdmin 側の処理に任せる */ }
+}
+/* 問い合わせ一覧：行は従来どおりコンパクト（タップでスレッドを開く）。
+   ステータスタブ（件数付き・検索適用前の全件基準）と検索を追加 */
+function renderAdminInquiries(){
+  const box=$('#aInquiries'); if(!box||!adminInquiries)return;
+  const tabs=$('#aInqTabs');
+  if(tabs){
+    tabs.innerHTML=INQ_TABS.map(([k,t])=>`<button type="button" class="chip${inqTab===k?' on':''}" data-inq-tab="${k}">${t}（${adminInquiries.filter(x=>inqInTab(x,k)).length}）</button>`).join('');
+    tabs.querySelectorAll('[data-inq-tab]').forEach(b=>b.onclick=()=>{inqTab=b.dataset.inqTab;renderAdminInquiries();});
+  }
+  const list=adminInquiries.filter(t=>inqInTab(t,inqTab)&&inqMatchesSearch(t,inqSearch));
+  box.innerHTML=list.length? list.map(t=>`<div class="card" style="cursor:pointer;margin-bottom:8px" onclick="openAdminInquiry('${t.id}')"><b>${esc(t.number)}</b> ${t.origin==='admin'?'<span class="badge">店舗発信</span>':''}${inqAppBadge(t)} ｜ ${esc(t.name)}${t.subject?` ｜ 件名：${esc(t.subject)}`:''} ｜ ${t.status==='未対応'?'<span class="badge stDo">未対応</span>':t.status==='対応中'?'<span class="badge stWait">対応中</span>':'<span class="badge stEnd">完了</span>'}${t.hasNewMessage?' <span class="badge stDo">新着あり</span>':''}${t.customerUnread?' <span class="mut">（お客様未読）</span>':''}<br><span class="mut">${esc(t.lastMessage||'')} ｜ 更新：${fmtDate(t.updatedAt)} ｜ 電話：${esc(t.phone)}${t.memberId?' ｜ 会員':''}</span></div>`).join('')
+    : `<p class="mut">${adminInquiries.length?'タブ・検索に合うお問い合わせはありません。':'お問い合わせ・メッセージはまだありません。'}</p>`;
 }
 window.openAdminInquiry=async id=>{
   try{
@@ -1984,7 +2024,68 @@ async function initAdmin(){
   if($('#apLogin'))$('#apLogin').onclick=()=>go('/api/admin/login');
   if($('#apSetup'))$('#apSetup').onclick=()=>go('/api/admin/setup');
 }
-let adminData=null, appFilter='';
+let adminData=null;
+/* ---- 管理一覧コンパクト化（申込・履歴・問い合わせ・カード）の状態 ----
+   開閉はIDの集合で保持し、再描画（loadAdmin等）後も開いたままにする。
+   開閉トグル自体は再描画せずDOMの表示切替だけ行う（入力中の査定・メッセージを消さないため） */
+let appTab='todo', appSearch='', historySearch='', cardSearch='', inqTab='all', inqSearch='';
+let adminInquiries=null;
+const openAppIds=new Set(), openHistoryIds=new Set(), openCardIds=new Set(), openAssessIds=new Set();
+/* COMPACT-ADMIN-START */
+/* 申込タブの定義（実ステータス: 受付済み/査定中/査定額提示済み/承諾済み/成立・振込待ち/
+   振込手続き中/支払い完了/辞退（返送）/キャンセル/返送済み。支払い完了は履歴側） */
+const APP_TABS=[['todo','要対応'],['assess','査定待ち'],['accept','承諾待ち'],['pay','支払い待ち'],['return','返送待ち'],['done','終了'],['all','すべて']];
+function appHasReturnWait(a){return (a.assessmentItems||[]).some(x=>x.returnStatus==='返送待ち');}
+function appInTab(a,tab){
+  const s=a.status;
+  if(tab==='assess')return s==='受付済み'||s==='査定中';
+  if(tab==='accept')return s==='査定額提示済み';
+  if(tab==='pay')return s==='承諾済み'||s==='成立・振込待ち'||s==='振込手続き中';
+  if(tab==='return')return appHasReturnWait(a);
+  if(tab==='done')return s==='辞退（返送）'||s==='キャンセル'||s==='返送済み';
+  if(tab==='todo')return appInTab(a,'assess')||appInTab(a,'pay')||appHasReturnWait(a);
+  return true; /* all */
+}
+function compactNorm(s){return String(s==null?'':s).toLowerCase().replace(/[\s\-()（）]/g,'');}
+function appMatchesSearch(a,q){
+  const n=compactNorm(q); if(!n)return true;
+  const c=a.customer||{};
+  return [a.number,c.name,c.phone,c.email,a.memberNumber].some(v=>compactNorm(v).includes(n));
+}
+function appStatusBadgeClass(s){
+  if(s==='受付済み'||s==='査定中')return 'stDo';
+  if(s==='査定額提示済み')return 'stWait';
+  if(s==='承諾済み'||s==='成立・振込待ち'||s==='振込手続き中')return 'stPay';
+  if(s==='支払い完了')return 'stDone';
+  return 'stEnd';
+}
+/* コンパクト行に出す金額: 支払い完了=支払額、査定済み=お支払い額、未査定=掲載価格合計 */
+function appRowAmount(a){
+  if(a.status==='支払い完了'&&a.paidAmount!=null)return a.paidAmount;
+  if(a.payableAmount!=null)return a.payableAmount;
+  if(a.totalAmount!=null)return a.totalAmount;
+  return (a.items||[]).reduce((sum,i)=>sum+Number(i.unitListPrice||0)*Number(i.qty||0),0);
+}
+const INQ_TABS=[['all','すべて'],['未対応','未対応'],['対応中','対応中'],['完了','完了']];
+function inqInTab(t,tab){return tab==='all'||t.status===tab;}
+function inqMatchesSearch(t,q){
+  const n=compactNorm(q); if(!n)return true;
+  return [t.number,t.name,t.subject,t.phone,t.applicationNumber].some(v=>compactNorm(v).includes(n));
+}
+function cardMatchesSearch(c,q){
+  const n=compactNorm(q); if(!n)return true;
+  return [c.name,c.category,c.barcodeNumber].some(v=>compactNorm(v).includes(n));
+}
+/* COMPACT-ADMIN-END */
+window.toggleCompactDetail=(kind,id)=>{
+  const set=kind==='app'?openAppIds:kind==='history'?openHistoryIds:openCardIds;
+  if(set.has(id))set.delete(id); else set.add(id);
+  const d=document.getElementById('cd-'+kind+'-'+id);
+  if(d)d.classList.toggle('hidden',!set.has(id));
+  const r=document.getElementById('cr-'+kind+'-'+id);
+  if(r){r.setAttribute('aria-expanded',set.has(id)?'true':'false');
+    const ch=r.querySelector('.compactChev'); if(ch)ch.textContent=set.has(id)?'▲ 閉じる':'▼ 詳細';}
+};
 /* ラベル印刷状態：未印刷／価格変更あり（印刷時の店頭買取価格と現在が違う）／印刷済み */
 let labelFilter='all';
 const labelSelectedIds=new Set();
@@ -2008,10 +2109,13 @@ function labelBadgeHtml(c){
 function labelFilterList(){
   const list=adminData?adminData.cards||[]:[];
   const countable=list.filter(labelCountable);
-  if(labelFilter==='unprinted')return countable.filter(c=>labelStatusOf(c)==='unprinted');
-  if(labelFilter==='changed')return countable.filter(c=>labelStatusOf(c)==='changed');
-  if(labelFilter==='todo')return countable.filter(c=>labelStatusOf(c)!=='printed');
-  return list;
+  let shown=list;
+  if(labelFilter==='unprinted')shown=countable.filter(c=>labelStatusOf(c)==='unprinted');
+  else if(labelFilter==='changed')shown=countable.filter(c=>labelStatusOf(c)==='changed');
+  else if(labelFilter==='todo')shown=countable.filter(c=>labelStatusOf(c)!=='printed');
+  /* カード検索（名前・カテゴリ・バーコード番号）。「表示中」印刷・選択も検索後の表示分に追随する */
+  if(cardSearch)shown=shown.filter(c=>cardMatchesSearch(c,cardSearch));
+  return shown;
 }
 function renderLabelFilter(){
   const box=$('#aLabelFilter'); if(!box)return;
@@ -2052,9 +2156,27 @@ window.resetLabelRecord=async id=>{
 function renderAdminCards(){
   renderLabelFilter();
   const shown=labelFilterList();
-  $('#aCards').innerHTML=shown.length?('<table><tr><th>ラベル</th><th>カード</th><th>商品バーコード</th><th>画像</th><th>店頭（素体）</th><th>郵送（素体）</th><th>種類別価格（店頭／郵送）</th><th>消費税</th><th>アップ率</th><th>バッジ</th><th>上限</th><th>申込済</th><th>状態</th><th>操作</th></tr>'+
-    shown.map(c=>`<tr><td><input type="checkbox" class="labelSel" value="${c.id}" style="width:auto" aria-label="ラベル印刷に選択" ${labelSelectedIds.has(c.id)?'checked':''}></td><td>${esc(c.name)}<br><span class="mut">${esc(c.category||'')}</span><br>${labelBadgeHtml(c)}</td><td class="memberNumberCell">${esc(c.barcodeNumber||'-')}</td><td>${c.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${c.image}" alt="">`:'<span class="mut">なし</span>'}<br><input type="file" accept="image/jpeg,image/png" id="ci-${c.id}" style="width:180px"><div class="row"><button class="btn" onclick="setCardImage('${c.id}')">${c.image?'差し替え':'設定'}</button>${c.image?`<button class="btn" onclick="delCardImage('${c.id}')">画像を削除</button>`:''}</div></td><td>${yen(c.storePrice)}</td><td>${yen(c.mailPrice)}</td><td>${KIND_DEFS.filter(k=>k.key!=='raw'&&kindConfigured(c,k.key)).map(k=>`${k.label} ${c[k.storeField]!=null?yen(c[k.storeField]):'-'}／${c[k.mailField]!=null?yen(c[k.mailField]):'-'}`).join('<br>')||'<span class="mut">設定なし</span>'}</td><td>${c.taxMode==='excl'?'税別':c.taxMode==='incl'?'税込み':`全体設定に従う（現在：${adminData.settings&&adminData.settings.taxMode==='excl'?'税別':'税込み'}）`}</td><td>+${c.bonusPercent}%</td><td>${c.badge?esc(c.badge)+(c.badge==='新着'&&c.newBadgeExpiresAt?'（'+fmtDate(c.newBadgeExpiresAt)+'まで）':''):''}</td><td>${c.limitQuantity||'無制限'}</td><td>${c.appliedCount}枚${c.soldOut?'（受付終了）':''}</td><td>${c.active?'公開中':'停止'}</td><td><button class="btn" onclick="editCard('${c.id}')">編集</button> <button class="btn" onclick="printCardLabel('${c.id}')">ラベル印刷</button> <button class="btn" onclick="cpPrintCardLabel('${c.id}')">ラベルをプリンターへ送信</button>${c.labelPrintedAt?` <button class="btn danger" onclick="resetLabelRecord('${c.id}')">リセット</button>`:''} <button class="btn danger" onclick="delCard('${c.id}')">カードを削除</button></td></tr>`).join('')+'</table>')
-    :'<p class="mut">この絞り込みに当てはまるカードはありません。</p>';
+  $('#aCards').innerHTML=shown.length? shown.map(c=>{
+    const open=openCardIds.has(c.id);
+    const stateBadge=!c.active?'<span class="badge stEnd">停止中</span>':c.soldOut?'<span class="badge stEnd">受付終了</span>':'<span class="badge stDone">公開中</span>';
+    return `<div class="compactRow" id="cr-card-${c.id}" role="button" tabindex="0" aria-expanded="${open}" onclick="toggleCompactDetail('card','${c.id}')" onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();toggleCompactDetail('card','${c.id}')}">
+      <input type="checkbox" class="labelSel" value="${c.id}" style="width:auto;flex:none" aria-label="ラベル印刷に選択" ${labelSelectedIds.has(c.id)?'checked':''} onclick="event.stopPropagation()">
+      ${c.image?`<img class="cardThumb" loading="lazy" decoding="async" src="${c.image}" alt="">`:''}
+      <span class="compactMain"><span class="compactTitle">${esc(c.name)}</span> ${stateBadge}${c.badge?` <span class="badge">${esc(c.badge)}</span>`:''}<br>
+      <span class="compactSub">${esc(c.category||'')} ｜ 店頭 ${yen(c.storePrice)}／郵送 ${yen(c.mailPrice)} ｜ 申込済 ${c.appliedCount}枚${c.limitQuantity?`／上限 ${c.limitQuantity}枚`:''} ｜ ${esc(c.barcodeNumber||'')}</span></span>
+      <span class="compactChev">${open?'▲ 閉じる':'▼ 詳細'}</span></div>
+    <div class="compactDetail${open?'':' hidden'}" id="cd-card-${c.id}"><div class="card">
+      ${labelBadgeHtml(c)}<br>
+      <span class="mut">商品バーコード：</span><span class="memberNumberCell">${esc(c.barcodeNumber||'-')}</span>
+      ｜ 消費税：${c.taxMode==='excl'?'税別':c.taxMode==='incl'?'税込み':`全体設定に従う（現在：${adminData.settings&&adminData.settings.taxMode==='excl'?'税別':'税込み'}）`}
+      ｜ アップ率：+${c.bonusPercent}% ｜ 上限：${c.limitQuantity||'無制限'} ｜ 申込済：${c.appliedCount}枚${c.soldOut?'（受付終了）':''}
+      ${c.badge?`<br><span class="mut">バッジ：${esc(c.badge)}${c.badge==='新着'&&c.newBadgeExpiresAt?'（'+fmtDate(c.newBadgeExpiresAt)+'まで）':''}</span>`:''}
+      <br><span class="mut">種類別価格（店頭／郵送）：</span>${KIND_DEFS.filter(k=>k.key!=='raw'&&kindConfigured(c,k.key)).map(k=>`${k.label} ${c[k.storeField]!=null?yen(c[k.storeField]):'-'}／${c[k.mailField]!=null?yen(c[k.mailField]):'-'}`).join('、')||'<span class="mut">設定なし</span>'}
+      <div style="margin-top:6px">${c.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${c.image}" alt="">`:'<span class="mut">画像なし</span>'}<br><input type="file" accept="image/jpeg,image/png" id="ci-${c.id}" style="width:180px"><div class="row"><button class="btn" onclick="setCardImage('${c.id}')">${c.image?'差し替え':'設定'}</button>${c.image?`<button class="btn" onclick="delCardImage('${c.id}')">画像を削除</button>`:''}</div></div>
+      <div class="row" style="margin-top:6px"><button class="btn" onclick="editCard('${c.id}')">編集</button> <button class="btn" onclick="printCardLabel('${c.id}')">ラベル印刷</button> <button class="btn" onclick="cpPrintCardLabel('${c.id}')">ラベルをプリンターへ送信</button>${c.labelPrintedAt?` <button class="btn danger" onclick="resetLabelRecord('${c.id}')">リセット</button>`:''} <button class="btn danger" onclick="delCard('${c.id}')">カードを削除</button></div>
+    </div></div>`;
+  }).join('')
+    :'<p class="mut">この絞り込み・検索に当てはまるカードはありません。</p>';
   document.querySelectorAll('.labelSel').forEach(cb=>cb.onchange=()=>{if(cb.checked)labelSelectedIds.add(cb.value);else labelSelectedIds.delete(cb.value);renderLabelDangerButtons();});
 }
 
@@ -2170,9 +2292,6 @@ async function loadAdmin(){
   $('#adminMenuBtn').classList.remove('hidden'); /* ログイン後にだけ管理メニューの3本線ボタンを出す */
   showAdminSec(adminSec); /* タブ切り替え：選択中のセクションだけを表示（再描画でも維持） */
   renderAdminCards();
-  const fsel=$('#aAppFilter');
-  if(appFilter==='支払い完了')appFilter=''; /* 支払い完了は申込一覧に出ない（履歴へ移動）ため絞り込み対象から外す */
-  fsel.innerHTML='<option value="">すべて</option>'+adminData.statuses.filter(s=>s!=='支払い完了').map(s=>`<option value="${s}" ${s===appFilter?'selected':''}>${s}</option>`).join('');
   renderAdminApps();
   renderAdminHistory();
   renderAdminPayments();
@@ -2187,7 +2306,10 @@ async function loadAdmin(){
   renderRankRows();
   const s=adminData.settings; $('#sName').value=s.shopName; renderShopIconAdmin();$('#sAddr').value=s.address;$('#sHours').value=s.hours;$('#sPermit').value=s.permitNumber;$('#sShip').value=s.shippingAddress;$('#sTaxMode').value=s.taxMode==='excl'?'excl':'incl';const sre=$('#sRankingEnabled');if(sre)sre.checked=s.rankingEnabled!==false;updateTaxNotes();
 }
-$('#aAppFilter').onchange=()=>{appFilter=$('#aAppFilter').value;renderAdminApps();};
+$('#aAppSearch').oninput=()=>{appSearch=$('#aAppSearch').value;renderAdminApps();};
+$('#aHistorySearch').oninput=()=>{historySearch=$('#aHistorySearch').value;renderAdminHistory();};
+$('#aCardSearch').oninput=()=>{cardSearch=$('#aCardSearch').value;renderAdminCards();};
+$('#aInqSearch').oninput=()=>{inqSearch=$('#aInqSearch').value;renderAdminInquiries();};
 /* 履歴用：査定結果の読み取り専用表示（明細・状態・査定額・写真・返送状況）。
    一部返送の申込は分割せず申込ごと履歴へ移るため、返送分の操作（返送済みにする等）は履歴の詳細からも行えるようにする */
 function adminAssessReadonlyHtml(a){
@@ -2212,7 +2334,7 @@ function adminAppCardHtml(a,interactive){
     ${interactive?`<div class="row"><select id="st-${a.id}" style="width:auto">${adminData.statuses.filter(s=>s!=='支払い完了'||s===a.status).map(s=>`<option ${s===a.status?'selected':''}>${s}</option>`).join('')}</select>
     <button class="btn" onclick="setStatus('${a.id}')">ステータス変更</button>
     <button class="btn" onclick="toggleAssess('${a.id}')">査定入力</button>${a.totalAmount!=null?`<button class="btn" onclick="printReceipt('${a.id}')">査定明細レシート印刷</button><button class="btn" onclick="sendAssessmentToPrinter('${a.id}')">プリンターへ送信</button>`:''}</div>
-    <div id="as-${a.id}" class="hidden">${assessForm(a)}</div>`:adminAssessReadonlyHtml(a)+(a.totalAmount!=null?`<div class="row" style="margin-top:8px"><button class="btn" onclick="printReceipt('${a.id}')">査定明細レシート印刷</button><button class="btn" onclick="sendAssessmentToPrinter('${a.id}')">プリンターへ送信</button></div>`:'')}</div>`;
+    <div id="as-${a.id}" class="${openAssessIds.has(a.id)?'':'hidden'}">${assessForm(a)}</div>`:adminAssessReadonlyHtml(a)+(a.totalAmount!=null?`<div class="row" style="margin-top:8px"><button class="btn" onclick="printReceipt('${a.id}')">査定明細レシート印刷</button><button class="btn" onclick="sendAssessmentToPrinter('${a.id}')">プリンターへ送信</button></div>`:'')}</div>`;
 }
 /* 申込詳細（申込一覧・履歴）内のメッセージ表示と店舗発信フォーム。
    既存スレッドは要約＋未読バッジで出し、タップでお問い合わせ画面のスレッドを開く */
@@ -2250,17 +2372,43 @@ window.sendAdminAppMessage=async aid=>{
     await loadAdmin();
   }catch(e){if(box)box.innerHTML=`<div class="err">${esc(e.message)}</div>`;}
 };
-/* 申込一覧：支払い完了以外の申込を表示（ステータス絞り込み対応）。支払い完了は「履歴」へ移る */
+/* 申込コンパクト行（申込一覧・履歴共通）：番号・日時・名前・金額・ステータス色バッジ。
+   タップで詳細（adminAppCardHtml）を開閉。開閉状態は openAppIds/openHistoryIds で保持 */
+function adminAppRowHtml(a,kind){
+  const open=(kind==='history'?openHistoryIds:openAppIds).has(a.id);
+  const qty=(a.items||[]).reduce((n,i)=>n+Number(i.qty||0),0);
+  const retWait=(a.assessmentItems||[]).filter(x=>x.returnStatus==='返送待ち').length;
+  const unread=(a.messageThreads||[]).some(t=>t.hasNewMessage);
+  return `<div class="compactRow" id="cr-${kind}-${a.id}" role="button" tabindex="0" aria-expanded="${open}" onclick="toggleCompactDetail('${kind}','${a.id}')" onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();toggleCompactDetail('${kind}','${a.id}')}">
+    <span class="compactMain"><span class="compactTitle">${esc(a.number)} ${esc(a.customer?a.customer.name:'')}</span>
+    <span class="badge ${appStatusBadgeClass(a.status)}">${esc(a.status)}</span>${retWait?` <span class="badge stDo">返送待ち ${retWait}枚</span>`:''}${unread?' <span class="badge stDo">新着返信あり</span>':''}<br>
+    <span class="compactSub">${fmtDate(a.createdAt)} ｜ ${a.method==='store'?'店頭':'郵送'}${a.channel==='admin-store'?'（店頭受付）':''} ｜ ${qty}枚${a.memberNumber?` ｜ 会員 ${esc(a.memberNumber)}`:''}</span></span>
+    <span class="compactAmt">${yen(appRowAmount(a))}</span>
+    <span class="compactChev">${open?'▲ 閉じる':'▼ 詳細'}</span></div>
+  <div class="compactDetail${open?'':' hidden'}" id="cd-${kind}-${a.id}">${adminAppCardHtml(a,kind!=='history')}</div>`;
+}
+function renderAppTabs(base){
+  const box=$('#aAppTabs'); if(!box)return;
+  box.innerHTML=APP_TABS.map(([k,t])=>`<button type="button" class="chip${appTab===k?' on':''}" data-app-tab="${k}">${t}（${base.filter(a=>appInTab(a,k)).length}）</button>`).join('');
+  box.querySelectorAll('[data-app-tab]').forEach(b=>b.onclick=()=>{appTab=b.dataset.appTab;renderAdminApps();});
+}
+/* 申込一覧：支払い完了以外の申込をタブ＋検索で絞り、コンパクト行で表示。支払い完了は「履歴」へ移る。
+   タブ件数は検索適用前（申込一覧の全件）に対する数 */
 function renderAdminApps(){
   if(!adminData)return;
-  const list=adminData.applications.filter(a=>a.status!=='支払い完了'&&(!appFilter||a.status===appFilter));
-  $('#aApps').innerHTML=list.length? list.map(a=>adminAppCardHtml(a,true)).join('') : '<p class="mut">該当する申込はありません。</p>';
+  const base=adminData.applications.filter(a=>a.status!=='支払い完了');
+  renderAppTabs(base);
+  const list=base.filter(a=>appInTab(a,appTab)&&appMatchesSearch(a,appSearch));
+  $('#aApps').innerHTML=list.length? list.map(a=>adminAppRowHtml(a,'app')).join('')
+    : `<p class="mut">${appSearch?'検索・タブに合う申込はありません。':'このタブの申込はありません。'}</p>`;
 }
-/* 履歴：支払い完了の申込だけを集めて表示（データは削除せず表示先だけを移す） */
+/* 履歴：支払い完了の申込だけを検索＋コンパクト行で表示（データは削除せず表示先だけを移す） */
 function renderAdminHistory(){
   if(!adminData)return;
-  const list=adminData.applications.filter(a=>a.status==='支払い完了');
-  $('#aHistory').innerHTML=list.length? list.map(a=>adminAppCardHtml(a,false)).join('') : '<p class="mut">支払い完了の申込はまだありません。</p>';
+  const base=adminData.applications.filter(a=>a.status==='支払い完了');
+  const list=base.filter(a=>appMatchesSearch(a,historySearch));
+  $('#aHistory').innerHTML=list.length? list.map(a=>adminAppRowHtml(a,'history')).join('')
+    : `<p class="mut">${historySearch?'検索に合う申込はありません。':'支払い完了の申込はまだありません。'}</p>`;
 }
 /* 返送対象の明細（1枚単位）を取り出す。_i は明細のインデックス */
 function returnItemsOf(a){return (a.assessmentItems||[]).map((x,i)=>({...x,_i:i})).filter(x=>x.returnStatus);}
@@ -3344,7 +3492,7 @@ function assessForm(a,prefix){
 const grades={}, photoCache={};
 window.setGrade=(aid,i,g,prefix)=>{const p=prefix||'';grades[p+aid+':'+i]=g;$('#grv-'+p+aid+'-'+i).textContent=g;};
 window.fullPrice=(aid,i,prefix)=>{const p=prefix||'';const a=adminData.applications.find(x=>x.id===aid);$('#pr-'+p+aid+'-'+i).value=a.items[a.assessmentItems[i].itemIndex].unitListPrice;};
-window.toggleAssess=aid=>{$('#as-'+aid).classList.toggle('hidden');};
+window.toggleAssess=aid=>{const el=$('#as-'+aid);if(!el)return;el.classList.toggle('hidden');if(el.classList.contains('hidden'))openAssessIds.delete(aid);else openAssessIds.add(aid);};
 window.setStatus=async aid=>{try{await api(`/api/admin/applications/${aid}/status`,{method:'POST',headers:aHead(),body:JSON.stringify({status:$('#st-'+aid).value})});msg('変更しました',1);loadAdmin();loadPublic();}catch(e){msg(e.message);}};
 window.saveAssess=async (aid,prefix)=>{
   const p=prefix||'';
