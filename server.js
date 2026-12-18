@@ -410,6 +410,10 @@ function loadDB() {
       if (!['online', 'admin-store'].includes(a.channel)) { a.channel = 'online'; migrated = true; }
       if (a.signature === undefined) a.signature = null;
       if (a.acceptedAt === undefined) a.acceptedAt = null;
+      // 未成年フラグ（申込時に「18歳未満ですか？」で申告。保護者同意書の要確認表示用）。旧申込は false
+      if (typeof a.minor !== 'boolean') { a.minor = false; migrated = true; }
+      // 取引記録の印刷済み日時（管理画面の一括印刷で記録）。旧申込は未印刷
+      if (a.recordPrintedAt === undefined) { a.recordPrintedAt = null; migrated = true; }
       if (!Array.isArray(a.paymentPhotos)) a.paymentPhotos = [];
       if (a.paidAt === undefined) a.paidAt = null;
       if (a.paymentAmountMemo === undefined) a.paymentAmountMemo = null;
@@ -1044,6 +1048,10 @@ function buildApplication(body, memberId, channel) {
     id: uid(), number, method, channel: channel === 'admin-store' ? 'admin-store' : 'online', memberId: memberId || null,
     customer: { name: cust.name, phone: cust.phone, email: cust.email || '', address: cust.address || '', bank: cust.bank || '', note: cust.note || '' },
     items, assessmentItems, status: '受付済み', totalAmount: null, createdAt: new Date().toISOString(),
+    // 未成年（18歳未満）申告：保護者同意書の同封・持参が必要な申込として管理画面で要確認表示する
+    minor: body.minor === true,
+    // 取引記録（保存用A4）の印刷済み日時。印刷完了を確認してから管理APIで記録する
+    recordPrintedAt: null,
     // 申込時点の税区分をスナップショットとして保存する（明細ごとの taxMode が正）。
     // 申込全体の taxMode は要約：全て税別='excl'／税別なし='incl'／混在='mixed'。
     // 課税対象額（taxableBase）と税額は査定確定後・返送切替時に更新される
@@ -1587,10 +1595,13 @@ subject: '\u3010' + shop + '\u3011買取申込を受け付けました（' + app
 text: '買取申込ありがとうございます。\n\n受付番号：' + app.number + '\n'
 + applicationItemsText(app)
 + (app.method === 'mail' ? '\n\nお品物をお送りの際は、受付票を印刷して、段ボールの外側に貼ってください。受付票はマイページの申込詳細（受付番号＋電話番号の状況確認でも可）の「受付票を印刷」ボタンから印刷できます。受付票が貼られていない場合、確認に時間がかかり査定が遅れる場合があります。印刷できない場合は受付番号「' + app.number + '」を大きく書いて貼ってください。' : '')
++ (app.minor ? (app.method === 'mail'
+  ? '\n\n【18歳未満の方】保護者同意書を印刷して保護者の方に記入・署名してもらい、梱包時にお品物へ同封してください（未成年者本人と保護者の本人確認書類のコピーも同封）。同意書はマイページの申込詳細の「保護者同意書を印刷」ボタンから印刷できます。確認できない場合、買取をお断りすることがあります。'
+  : '\n\n【18歳未満の方】保護者同意書を印刷して保護者の方に記入・署名してもらい、ご来店時に持参してください（未成年者本人と保護者の本人確認書類の原本も持参）。同意書はマイページの申込詳細の「保護者同意書を印刷」ボタンから印刷できます。確認できない場合、買取をお断りすることがあります。') : '')
 + '\n\n査定が終わりましたら、あらためてお知らせいたします。申込状況はサイトのマイページ、または受付番号＋電話番号の状況確認からご確認いただけます。',
 });
 queueAdminEmail('applicationReceived', '新しい買取申込 ' + app.number,
-'新しい買取申込が入りました。\n\n受付番号：' + app.number + '\nお客様：' + ((app.customer && app.customer.name) || '') + ' 様\n'
+'新しい買取申込が入りました。\n\n受付番号：' + app.number + (app.minor ? '（未成年・保護者同意書要確認）' : '') + '\nお客様：' + ((app.customer && app.customer.name) || '') + ' 様\n'
 + applicationItemsText(app) + '\n管理画面でご確認ください。');
 }
 function emailAssessmentReady(app) {
@@ -3279,6 +3290,7 @@ function selectiveDeleteCounts() {
     { key: 'idImages', label: '本人確認画像', note: '画像のある会員は本人確認が未確認に戻ります（会員自体は残ります）', count: db.members.filter((m) => m.idImage).length },
     { key: 'messages', label: 'メッセージ・問い合わせ', note: 'お問い合わせと店舗発信メッセージの全スレッド', count: db.inquiries.length },
     { key: 'labelHistory', label: 'ラベル印刷履歴', note: '印刷済み記録のあるカードを未印刷に戻し、「一つ戻る」の履歴も消します', count: db.cards.filter((c) => c.labelPrintedAt).length },
+    { key: 'recordPrintHistory', label: '取引記録の印刷履歴', note: '印刷済み記録のある申込を未印刷に戻します（申込自体は残ります）', count: db.applications.filter((a) => a.recordPrintedAt).length },
     { key: 'notices', label: 'お知らせ', note: '公開中・下書きを含む全てのお知らせ', count: db.notices.length },
     { key: 'emailLog', label: 'メール送信ログ', note: '送信ログだけを消します（メール設定は残ります）', count: (db.emailLog || []).length },
     { key: 'members', label: '会員（お客様）', note: '退会済み記録・仮登録・ポイント台帳も含みます。残る申込・メッセージの連絡先は匿名化されます', count: db.members.length },
@@ -3316,13 +3328,17 @@ route('POST', '/api/admin/selective-delete', async (req, res) => {
   /* 実行順：ラベル履歴→カード→申込→本人確認画像→メッセージ→お知らせ→メールログ→会員。
      カードの受付終了判定は申込の上限集計に依存するため申込より先に、
      会員は申込・メッセージの匿名化対象を確定させるため最後に処理する */
-  const order = ['labelHistory', 'cardsInactive', 'cardsAll', 'applicationsFinished', 'applicationsAll', 'idImages', 'messages', 'notices', 'emailLog', 'members'];
+  const order = ['labelHistory', 'recordPrintHistory', 'cardsInactive', 'cardsAll', 'applicationsFinished', 'applicationsAll', 'idImages', 'messages', 'notices', 'emailLog', 'members'];
   for (const key of order) {
     if (!selected.includes(key)) continue;
     if (key === 'labelHistory') {
       let n = 0;
       for (const c of db.cards) if (c.labelPrintedAt || c.labelPrintedPrice != null) { c.labelPrintedAt = null; c.labelPrintedPrice = null; n++; }
       db.labelHistory = [];
+      deleted[key] = n;
+    } else if (key === 'recordPrintHistory') {
+      let n = 0;
+      for (const a of db.applications) if (a.recordPrintedAt) { a.recordPrintedAt = null; n++; }
       deleted[key] = n;
     } else if (key === 'cardsInactive' || key === 'cardsAll') {
       const targets = key === 'cardsAll' ? db.cards
@@ -3624,6 +3640,25 @@ route('POST', '/api/admin/applications/:id/decline', async (req, res, p) => {
   applyDecline(app);
   saveDB();
   send(res, 200, { ok: true, application: { ...app, payableAmount: payableAmount(app) } });
+});
+/* 取引記録の印刷済み記録（管理画面のみ）：印刷完了を確認してから呼ばれる想定で、
+   対象申込に recordPrintedAt を記録する。再印刷時は日時が更新される */
+route('POST', '/api/admin/applications/record-printed', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const b = await readBody(req);
+  const ids = Array.isArray(b.ids) ? [...new Set(b.ids.filter((x) => typeof x === 'string'))] : [];
+  if (!ids.length || ids.length > 100) return send(res, 400, { ok: false, error: '対象の申込を1〜100件で指定してください' });
+  const now = new Date().toISOString();
+  const updated = [];
+  for (const id of ids) {
+    const app = db.applications.find((a) => a.id === id);
+    if (!app) continue;
+    app.recordPrintedAt = now;
+    updated.push({ id: app.id, number: app.number, recordPrintedAt: now });
+  }
+  if (!updated.length) return send(res, 404, { ok: false, error: '対象の申込が見つかりません' });
+  saveDB();
+  send(res, 200, { ok: true, updated });
 });
 /* 本人確認の管理：確認待ち／確認済みの一覧（画像自体は含めない。画像は専用エンドポイントで返す） */
 route('GET', '/api/admin/id-verifications', async (req, res) => {
