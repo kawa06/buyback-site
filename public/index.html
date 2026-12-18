@@ -46,6 +46,23 @@ main{max-width:960px;margin:0 auto;padding:16px}
 .viewSeg .lbl{font-size:13px;font-weight:700;color:var(--mut)}
 .viewSeg button{padding:8px 12px;border-radius:10px;border:1px solid var(--line);background:#fff;font-size:14px;cursor:pointer;min-height:40px}
 .viewSeg button.on{background:#222;color:#fff;border-color:#222}
+/* 買取リストのページネーション（件数表示＋ページ番号ボタン。一覧の上下に同じものを出す） */
+.pager{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:10px 0}
+.pager:empty{display:none}
+.pagerCount{font-size:14px;font-weight:700;margin-right:4px}
+.pager button{padding:8px 12px;border-radius:10px;border:1px solid var(--line);background:#fff;font-size:14px;cursor:pointer;min-height:40px;min-width:40px}
+.pager button.on{background:#222;color:#fff;border-color:#222;font-weight:700}
+.pager button:disabled{opacity:.4;cursor:default}
+/* 買取表画像ツール（管理画面）：カード選択行とプレビュー */
+.psRow{display:flex;gap:8px;align-items:center;padding:8px;border:1px solid var(--line);border-radius:8px;margin:6px 0;background:#fff}
+.psRow.on{border-color:var(--acc);background:var(--acc-soft)}
+.psRow img{width:36px;height:50px;object-fit:cover;border-radius:4px;border:1px solid var(--line);flex:none}
+.psRow .psNone{width:36px;height:50px;border-radius:4px;border:1px solid var(--line);background:#f5f5f5;color:var(--mut);display:flex;align-items:center;justify-content:center;font-weight:700;flex:none}
+.psRow .psName{flex:1;min-width:0;overflow-wrap:anywhere}
+.psRow select{width:auto;margin:0;padding:8px 4px;font-size:14px;min-height:40px}
+.psRow input[type=number]{width:104px;margin:0;padding:8px 4px;font-size:15px;min-height:40px}
+.psRow input[type=checkbox]{width:22px;height:22px;flex:none}
+#psCanvas{width:100%;height:auto;border:1px solid var(--line);border-radius:8px;background:#fff;display:block}
 .cardGrid{display:grid;gap:10px}
 .cardGrid>p{grid-column:1/-1}
 .cardGrid[data-cols="2"]{grid-template-columns:repeat(2,1fr)}
@@ -227,6 +244,20 @@ img.thumb-s{width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px
 @page labels-aone72295{size:A4 portrait;margin:0}
 @page receipt{size:80mm auto;margin:4mm}
 @page slip16{size:A4 portrait;margin:0}
+@page pricesheet{size:A4 portrait;margin:10mm}
+/* 買取表（店頭掲示用A4印刷） */
+.psSheet{color:#000;background:#fff}
+.psSheetHead{background:#c8102e;color:#fff;padding:4mm 5mm;display:flex;justify-content:space-between;align-items:center;gap:5mm;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.psSheetHead .psTitle{font-size:24pt;font-weight:800;line-height:1.2;overflow-wrap:anywhere}
+.psSheetHead .psMeta{text-align:right;font-size:11pt;font-weight:700;white-space:nowrap;line-height:1.5}
+.psGrid{display:grid;gap:3mm;margin-top:4mm}
+.psCell{border:.3mm solid #ccc;border-radius:2mm;padding:2mm;text-align:center;break-inside:avoid;overflow:hidden}
+.psCell img{width:100%;object-fit:contain;display:block}
+.psCell .psNoImg{background:#f5f5f5;color:#999;display:flex;align-items:center;justify-content:center;font-size:16pt;font-weight:700}
+.psCell .psCellName{font-weight:700;font-size:10.5pt;line-height:1.3;margin-top:1.5mm;overflow-wrap:anywhere}
+.psCell .psCellKind{color:#666;font-size:9pt}
+.psCell .psCellPrice{color:#c8102e;font-weight:800;font-size:16pt;line-height:1.25;font-variant-numeric:tabular-nums}
+.psSheetNote{margin-top:4mm;font-size:10pt;border-top:.3mm solid #999;padding-top:2mm}
 @media print{
   /* 管理画面などのUIは印刷せず、ラベル／レシート（または本人確認書類）だけを印刷する */
   body>*:not(#idDocPrint):not(#printArea){display:none!important}
@@ -240,6 +271,7 @@ img.thumb-s{width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px
   #printArea.receipt{page:receipt}
   #printArea.slip16{page:slip16}
   #printArea.record{page:record}
+  #printArea.pricesheet{page:pricesheet}
 }
 h2{margin:18px 0 8px}h3{margin:14px 0 6px}
 footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-size:13px}
@@ -422,6 +454,35 @@ tr.memberHit td{background:var(--acc-soft)}
 .siteSwitch .on{background:var(--acc,#c8102e);color:#fff}
 .siteSwitch a:active{opacity:.7}
 .siteSwitch.hidden{display:none}
+/* いいね（お気に入り）：カード右上のハート。バッジは左上・価格は左下のため右上に置く */
+.thumbWrap[data-open-card]{cursor:pointer}
+.likeBtn{position:absolute;top:8px;right:8px;z-index:2;display:inline-flex;align-items:center;gap:3px;min-width:40px;min-height:40px;justify-content:center;padding:4px 9px;border-radius:999px;border:1px solid rgba(0,0,0,.12);background:rgba(255,255,255,.92);color:#b9b9b9;font-size:19px;line-height:1;cursor:pointer}
+.likeBtn .likeCount{font-size:12px;font-weight:700;color:var(--ink-sub)}
+.likeBtn.on{color:var(--acc);border-color:rgba(200,16,46,.4)}
+.likeBtn:disabled{opacity:.5;cursor:default}
+.likeBtnDetail{position:static;min-height:44px;padding:8px 16px;font-size:16px;font-weight:700;color:var(--ink-sub);background:#fff;border:1px solid var(--line)}
+.likeBtnDetail.on{color:var(--acc);border-color:var(--acc)}
+.catLink{background:none;border:none;padding:0;margin:0;font:inherit;color:var(--acc);font-weight:700;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
+.activeFilterBar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:8px 0;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg-sub);font-size:14px}
+.activeFilterBar.hidden{display:none}
+.activeFilterBar .btn{min-height:36px;padding:6px 12px;font-size:13px}
+/* カード詳細モーダル＋関連カード（横スクロール） */
+.cardDetailWrap{position:fixed;inset:0;z-index:80;background:rgba(0,0,0,.5);display:flex;align-items:flex-end;justify-content:center}
+.cardDetailWrap.hidden{display:none}
+.cardDetailPanel{background:#fff;width:min(640px,100%);max-height:92dvh;overflow-y:auto;border-radius:16px 16px 0 0;padding:16px;position:relative}
+@media(min-width:681px){.cardDetailWrap{align-items:center}.cardDetailPanel{border-radius:16px}}
+.cardDetailClose{position:absolute;top:10px;right:10px;width:44px;height:44px;border:1px solid var(--line);border-radius:50%;background:#fff;font-size:22px;line-height:1;cursor:pointer;z-index:3}
+.cardDetailImg{max-width:280px;margin:0 auto}
+.relatedRow{display:flex;gap:10px;overflow-x:auto;padding:4px 2px 10px;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch}
+.relCard{flex:0 0 132px;scroll-snap-align:start;border:1px solid var(--line);border-radius:10px;padding:8px;cursor:pointer;background:#fff}
+.relCard .thumbWrap{margin-bottom:6px}
+.relCard .likeBtn{min-width:34px;min-height:34px;top:5px;right:5px;font-size:16px;padding:2px 7px}
+.relName{font-size:13px;font-weight:700;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.relPrice{font-size:14px;font-weight:700;margin-top:3px}
+.favItem{display:flex;gap:12px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:10px;margin:8px 0;background:#fff}
+.favItem .thumbWrap{flex:0 0 64px;margin:0}
+.favItem .likeBtn{min-width:34px;min-height:34px;top:4px;right:4px;font-size:16px;padding:2px 7px}
+.favMain{flex:1;min-width:0;cursor:pointer}
 </style>
 </head>
 <body>
@@ -435,6 +496,7 @@ tr.memberHit td{background:var(--acc-soft)}
   <nav id="custNav">
     <button data-view="list">買取リスト</button>
     <button data-view="cart">カート <span id="cartCount"></span></button>
+    <button data-view="favorites">いいねしたカード <span id="drawerFavCount"></span></button>
     <button data-view="lookup">申込状況の確認</button>
     <button data-view="ranking" id="rankingBtn" class="hidden">ランキング</button>
     <button data-view="contact">お問い合わせ <span id="drawerInqBadge"></span></button>
@@ -456,6 +518,7 @@ tr.memberHit td{background:var(--acc-soft)}
   </div>
   <nav id="adminNav">
     <button data-t="aSecCards">カード管理</button>
+    <button data-t="aSecPriceSheet">買取表画像</button>
     <button data-t="aSecApps">申込一覧</button>
     <button data-t="aSecHistory">履歴</button>
     <button data-t="aSecAnalytics">買取集計</button>
@@ -492,10 +555,21 @@ tr.memberHit td{background:var(--acc-soft)}
       <button data-m="mail">郵送買取</button>
     </div>
     <p class="mut">表示価格は選択中の買取方法の価格です。限定バッジのあるカードは、その方法でのみ申し込めます。</p>
-    <div class="viewSeg" id="viewSeg"><span class="lbl">表示</span><button data-v="list">1列</button><button data-v="2">2列</button><button data-v="3">3列</button><button data-v="4">4列</button><button data-v="5">5列</button><select id="badgeSel" aria-label="バナーで絞り込み" style="width:auto;margin:0;padding:8px;font-size:14px;min-height:40px"><option value="">バナー：すべて</option></select></div>
+    <div class="viewSeg" id="viewSeg"><span class="lbl">表示</span><button data-v="list">1列</button><button data-v="2">2列</button><button data-v="3">3列</button><button data-v="4">4列</button><button data-v="5">5列</button><select id="badgeSel" aria-label="バナーで絞り込み" style="width:auto;margin:0;padding:8px;font-size:14px;min-height:40px"><option value="">バナー：すべて</option></select><select id="sortSel" aria-label="並び順" style="width:auto;margin:0;padding:8px;font-size:14px;min-height:40px"><option value="">並び順：おすすめ</option><option value="likes">いいね数順</option></select></div>
+    <div class="activeFilterBar hidden" id="activeFilterBar"></div>
+    <div class="pager" id="cardPagerTop"></div>
     <div class="cardGrid" id="cardGrid" data-cols="3"></div>
+    <div class="pager" id="cardPagerBottom"></div>
     <h3>店舗情報（特定商取引法に基づく表示）</h3>
     <div class="card" id="shopInfo"></div>
+  </section>
+
+  <!-- いいねしたカード -->
+  <section id="view-favorites" class="hidden">
+    <div class="listHead"><h2>いいねしたカード</h2></div>
+    <p class="backHome"><a href="#" onclick="show('list');return false;">← 買取リストに戻る</a></p>
+    <p class="mut" id="favNote"></p>
+    <div id="favList"></div>
   </section>
 
   <!-- カート・申込 -->
@@ -623,6 +697,8 @@ tr.memberHit td{background:var(--acc-soft)}
     <p class="backHome"><a href="#" onclick="show('list');return false;">← 買取リストに戻る</a></p>
     <div id="myMemberCard"></div>
     <div id="myInfo"></div>
+    <h3>いいねしたカード</h3>
+    <div id="myFavorites"></div>
     <h3>登録情報の編集</h3>
     <div class="card" id="myProfile"></div>
     <h3>本人確認</h3>
@@ -879,6 +955,53 @@ tr.memberHit td{background:var(--acc-soft)}
       </div>
       </div>
       </div>
+      <div id="aSecPriceSheet">
+      <h3>買取表画像（X投稿・店頭掲示）</h3>
+      <p class="mut">買取中のカードから選ぶだけで、買取価格入りの買取表画像が作れます。X投稿用の画像ダウンロードと、店頭に貼るA4印刷に対応しています。価格は登録済みの買取価格が自動で入り、その場で書き換えることもできます（書き換えても登録価格は変わりません）。選択はこの画面の中だけに保持されます。</p>
+      <div class="card">
+        <label>表示する価格</label>
+        <div class="viewSeg" id="psMethodSeg"><button type="button" data-psmethod="store" class="on">店頭買取価格</button><button type="button" data-psmethod="mail">郵送買取価格</button></div>
+        <label>レイアウト</label>
+        <select id="psLayoutSel">
+          <option value="x169" selected>X投稿用（横長 16:9・最大16件）</option>
+          <option value="xsq">X投稿用（正方形 1:1・最大16件）</option>
+          <option value="a4">店頭掲示用（A4縦・最大40件）</option>
+        </select>
+        <label>タイトル</label><input id="psTitle" value="買取表" maxlength="40">
+        <label>注意書き</label><input id="psNote" value="状態により査定額が変わります。価格は予告なく変更する場合があります。" maxlength="120">
+        <p class="mut">店名と日付は自動で入ります。</p>
+      </div>
+      <div class="card">
+        <label>カードを選ぶ（買取中のカード）</label>
+        <input class="compactSearch" id="psSearch" placeholder="カード名・カテゴリで検索" autocomplete="off">
+        <div class="row" style="margin:6px 0">
+          <button type="button" class="btn" id="psSelectAll">表示中をすべて選択</button>
+          <button type="button" class="btn" id="psClear">選択をすべて解除</button>
+          <span class="mut" id="psCount"></span>
+        </div>
+        <div id="psPicker"></div>
+        <p class="mut">受付終了・停止中のカードは表示されません。種類を変えるとその種類の登録価格に切り替わります。価格欄を書き換えるとその金額で表示されます（空欄にすると登録価格に戻ります）。登録価格が無い種類は「要相談」と表示されます。</p>
+      </div>
+      <div class="card">
+        <label>手入力で追加（登録していないカード用・画像なし）</label>
+        <div class="row" style="align-items:flex-end;flex-wrap:wrap">
+          <div style="flex:2;min-width:160px"><label>カード名</label><input id="psManualName" placeholder="例：ピカチュウex" style="margin:0"></div>
+          <div style="flex:1;min-width:110px"><label>種類</label><select id="psManualKind" style="margin:0"></select></div>
+          <div style="flex:1;min-width:110px"><label>買取価格（円）</label><input id="psManualPrice" type="number" min="0" placeholder="空欄=要相談" style="margin:0"></div>
+          <button type="button" class="btn" id="psManualAdd">追加</button>
+        </div>
+        <div id="psManualList"></div>
+      </div>
+      <div class="card">
+        <label>プレビュー</label>
+        <canvas id="psCanvas" width="1600" height="900"></canvas>
+        <div class="row" style="margin-top:10px;flex-wrap:wrap">
+          <button type="button" class="btn primary" id="psDownloadBtn">画像をダウンロード（PNG）</button>
+          <button type="button" class="btn" id="psPrintBtn">A4で印刷（店頭掲示用）</button>
+        </div>
+        <p class="mut">ダウンロードしたPNGをそのままXに投稿できます。iPhoneでダウンロードが開いてしまう場合は、プレビュー画像を長押しして「写真に追加」で保存してください。印刷はレイアウト選択にかかわらずA4縦で出ます（件数が多い場合は複数ページ）。外部URLから読み込んだカード画像は、画像生成の制約でプレースホルダー表示になる場合があります。</p>
+      </div>
+      </div>
       <div id="aSecApps">
       <h3>申込一覧</h3>
       <p class="mut">1申込1行で表示します。行をタップすると詳細（査定入力・ステータス変更・メッセージ・印刷）が開きます。「要対応」は査定待ち・支払い待ち・返送待ちの申込です（査定額提示済みはお客様の承諾待ちのため含みません）。支払い完了は「履歴」へ移ります。</p>
@@ -1116,6 +1239,14 @@ tr.memberHit td{background:var(--acc-soft)}
 </nav>
 <footer><span id="footShop"></span> ｜ トレカ買取申込サイト ｜ <a href="#" onclick="show('contact');return false;">お問い合わせ</a> ｜ <a href="#" onclick="show('terms');return false;">利用規約</a> ｜ <a href="#" onclick="show('privacy');return false;">プライバシーポリシー</a></footer>
 
+<!-- カード詳細（画像タップで開く。関連カード・カテゴリ絞り込みへの導線付き） -->
+<div id="cardDetailWrap" class="cardDetailWrap hidden" role="dialog" aria-modal="true" aria-label="カード詳細">
+  <div class="cardDetailPanel" id="cardDetailPanel">
+    <button type="button" class="cardDetailClose" id="cardDetailClose" aria-label="閉じる">×</button>
+    <div id="cardDetailBody"></div>
+  </div>
+</div>
+
 <!-- 本人確認書類のA4印刷用エリア（印刷時のみ表示される） -->
 <div id="idDocPrint"></div>
 <!-- 商品バーコードラベル・査定明細レシートの印刷用エリア（印刷時のみ表示される） -->
@@ -1221,7 +1352,8 @@ function show(view){
   const isAdmin=view==='admin';
   if(view==='terms'||view==='privacy')renderLegal();
   if(isAdmin)window.scrollTo(0,0);
-  if(view==='cart')renderCart(); if(view==='mypage')loadMypage(); if(view==='admin')initAdmin(); if(view==='contact')initContact(); if(view==='ranking')loadRanking();
+  closeCardDetail();
+  if(view==='cart')renderCart(); if(view==='mypage')loadMypage(); if(view==='admin')initAdmin(); if(view==='contact')initContact(); if(view==='ranking')loadRanking(); if(view==='favorites')renderFavorites();
   syncBottomNav(view);
 }
 const fmtDate=s=>s?new Date(s).toLocaleString('ja-JP'):'';
@@ -1258,7 +1390,7 @@ async function handleSsoHash(token){
   try{
     const r=await api('/api/member/sso-login',{method:'POST',body:JSON.stringify({token})});
     memberToken=r.token;localStorage.setItem('memberToken',memberToken);myMember=r.member;
-    loadMyInqList();msg('ログインしました',1);
+    loadMyInqList();msg('ログインしました',1);syncFavoritesAfterLogin();
   }catch(e){msg('自動ログインできませんでした。ログイン画面からログインしてください');}
 }
 $('#shopTitle').onclick=()=>show('list');
@@ -1330,6 +1462,7 @@ async function loadPublic(){
   renderCatChips();
   renderNotices();
   renderCards();
+  renderFavorites();
 }
 /* ランキング：種別チップ（買取金額／買取回数／申込回数／最高買取額）×期間（全期間／今月）。
    集計・表示名（ニックネーム／氏名マスク）・非表示設定の適用はサーバー側で行い、
@@ -1429,6 +1562,285 @@ function selectedBadgeFilter(){
   const sel=$('#badgeSel'); if(!sel||!sel.value)return null;
   return BADGE_FILTERS.find(f=>f.key===sel.value)||null;
 }
+/* 買取リストのページネーション：50件/ページ。検索・カテゴリ・バナー絞り込みが変わったら1ページ目に戻し、
+   それ以外の再描画（買取方法切替・カート追加後の再読み込み等）では現在のページを保持する。
+   表示切替（列数）は再描画自体をしないためページはそのまま。管理画面の一覧には適用しない */
+const CARD_PAGE_SIZE=50;
+let cardPage=1;
+let cardFilterKey=null; /* 直近の絞り込み条件（検索・カテゴリ・バナー）の署名。変化したらページを戻す */
+/* ページ番号ボタンの窓：最大5個、現在ページを中心に寄せて両端でクランプする */
+function cardPageWindow(page,totalPages){
+  const size=Math.min(5,totalPages);
+  let start=Math.min(Math.max(1,page-2),Math.max(1,totalPages-size+1));
+  const out=[]; for(let p=start;p<start+size;p++)out.push(p);
+  return out;
+}
+/* 総件数と希望ページから、クランプ済みページ・表示範囲（1始まり、0件は0〜0）・窓を求める純粋関数 */
+function cardPagerInfo(total,page,perPage){
+  const size=perPage||CARD_PAGE_SIZE;
+  const totalPages=Math.max(1,Math.ceil(total/size));
+  const cur=Math.min(Math.max(1,parseInt(page)||1),totalPages);
+  return {total,perPage:size,totalPages,page:cur,
+    start:total?(cur-1)*size+1:0,
+    end:Math.min(total,cur*size),
+    window:cardPageWindow(cur,totalPages)};
+}
+/* 「N件あります［X〜Y件］ 最初 前 1 2 3 4 5 次 最後」。1ページ以下は件数表示のみ、0件は空（空状態の文言はグリッド側） */
+function cardPagerHtml(info){
+  if(!info.total)return '';
+  const count='<span class="pagerCount">'+info.total+'件あります［'+info.start+'〜'+info.end+'件］</span>';
+  if(info.totalPages<=1)return count;
+  const btn=(label,p,opts)=>{opts=opts||{};return '<button type="button" data-page="'+p+'"'+(opts.on?' class="on" aria-current="page"':'')+(opts.disabled?' disabled':'')+'>'+label+'</button>';};
+  return count
+    +btn('最初',1,{disabled:info.page<=1})
+    +btn('前',info.page-1,{disabled:info.page<=1})
+    +info.window.map(p=>btn(String(p),p,{on:p===info.page})).join('')
+    +btn('次',info.page+1,{disabled:info.page>=info.totalPages})
+    +btn('最後',info.totalPages,{disabled:info.page>=info.totalPages});
+}
+function renderCardPagers(info){
+  const html=cardPagerHtml(info);
+  ['#cardPagerTop','#cardPagerBottom'].forEach(sel=>{
+    const el=$(sel); if(!el)return;
+    el.innerHTML=html;
+    el.querySelectorAll('button[data-page]').forEach(b=>b.onclick=()=>goCardPage(parseInt(b.dataset.page)||1));
+  });
+}
+function goCardPage(p){
+  cardPage=p;
+  renderCards();
+  const top=$('#cardPagerTop')||$('#cardGrid');
+  if(top)top.scrollIntoView({behavior:'smooth',block:'start'});
+}
+
+/* ===== いいね（お気に入り）・関連カード・カテゴリ絞り込み =====
+   会員はサーバー保存（端末を変えても残る）、ゲストは localStorage のみ（件数には数えない）。
+   ログイン／登録時にゲスト分のいいねを会員へ引き継ぐ。
+   この買取サイトのカードにはシリーズ／レアリティの項目が無く、分類はカテゴリのみのため、
+   「押したらその値で絞り込む」導線はカテゴリ名リンクで代替する */
+/* FAV-PURE-START */
+/* 保存済みID一覧（JSON文字列）の正規化：文字列だけ・重複なし・新しい順のまま */
+function parseFavoriteIds(raw){
+  try{
+    const a=JSON.parse(raw||'[]');
+    if(!Array.isArray(a))return [];
+    return [...new Set(a.filter(x=>typeof x==='string'&&x))];
+  }catch(e){return [];}
+}
+/* いいねの付け外し（純粋関数）：付けると先頭（新しい順の先頭）へ、外すと除去 */
+function toggleFavoriteIdList(list,id){
+  const cur=Array.isArray(list)?list:[];
+  if(cur.includes(id))return {list:cur.filter(x=>x!==id),liked:false};
+  return {list:[id,...cur],liked:true};
+}
+/* いいね数順（多い順）。同数は元の並び順を保つ */
+function sortByLikeCount(cards){
+  return cards.map((c,i)=>[c,i]).sort((a,b)=>((b[0].likeCount||0)-(a[0].likeCount||0))||(a[1]-b[1])).map(x=>x[0]);
+}
+/* 関連カード：自分を除き、同じカテゴリ優先・不足分は新着で補う。
+   受付終了（soldOut）は後ろへ回す（同カテゴリ受付中＞他カテゴリ受付中＞同カテゴリ受付終了＞他カテゴリ受付終了）。
+   新着判定は createdAt（新しい順）、無い旧カードは一覧の並びの後ろほど新しいものとして扱う */
+function relatedCards(card,cards,limit){
+  const max=limit||12;
+  const idx=new Map(cards.map((c,i)=>[c.id,i]));
+  const tier=c=>{
+    const same=!!(card.category&&c.category===card.category);
+    if(!c.soldOut)return same?0:1;
+    return same?2:3;
+  };
+  const newer=(a,b)=>{
+    const ta=Date.parse(a.createdAt||'')||0, tb=Date.parse(b.createdAt||'')||0;
+    if(ta!==tb)return tb-ta;
+    return (idx.get(b.id)||0)-(idx.get(a.id)||0);
+  };
+  return cards.filter(c=>c.id!==card.id)
+    .sort((a,b)=>(tier(a)-tier(b))||newer(a,b))
+    .slice(0,max);
+}
+/* FAV-PURE-END */
+const GUEST_FAV_KEY='buybackFavoriteCardIds';
+let favoriteIds=memberToken?[]:parseFavoriteIds(localStorage.getItem(GUEST_FAV_KEY));
+const favPending=new Set();
+const isFavorite=id=>favoriteIds.includes(id);
+function saveGuestFavorites(){try{localStorage.setItem(GUEST_FAV_KEY,JSON.stringify(favoriteIds));}catch(e){}}
+function likeBtnHtml(c,detail){
+  const on=isFavorite(c.id), n=c.likeCount||0;
+  return `<button type="button" class="likeBtn${detail?' likeBtnDetail':''}${on?' on':''}" data-like-btn="${escAttr(c.id)}" aria-pressed="${on}" aria-label="${on?'いいねを取り消す':'いいねする'}"><span aria-hidden="true">♥</span>${detail?'<span>いいね</span>':''}<span class="likeCount">${n?n:''}</span></button>`;
+}
+function updateLikeButtons(cardId){
+  const c=pub&&pub.cards.find(x=>x.id===cardId);
+  const on=isFavorite(cardId), n=c?(c.likeCount||0):0;
+  document.querySelectorAll('[data-like-btn="'+CSS.escape(cardId)+'"]').forEach(b=>{
+    b.classList.toggle('on',on);
+    b.setAttribute('aria-pressed',String(on));
+    b.setAttribute('aria-label',on?'いいねを取り消す':'いいねする');
+    const s=b.querySelector('.likeCount'); if(s)s.textContent=n?String(n):'';
+  });
+  updateDrawerFavCount();
+}
+function updateDrawerFavCount(){
+  const el=$('#drawerFavCount'); if(el)el.textContent=favoriteIds.length?'('+favoriteIds.length+')':'';
+}
+async function toggleFavorite(cardId){
+  if(favPending.has(cardId))return;
+  const before=favoriteIds.slice();
+  const r=toggleFavoriteIdList(favoriteIds,cardId);
+  favoriteIds=r.list;
+  const card=pub&&pub.cards.find(x=>x.id===cardId);
+  if(!memberToken){
+    /* ゲストは端末内だけに保存し、公開件数（会員分のみ）は変えない */
+    saveGuestFavorites();
+    updateLikeButtons(cardId); renderFavorites();
+    return;
+  }
+  favPending.add(cardId);
+  if(card)card.likeCount=Math.max(0,(card.likeCount||0)+(r.liked?1:-1));
+  updateLikeButtons(cardId);
+  try{
+    const res=await api('/api/member/favorites',{method:'POST',headers:mHead(),body:JSON.stringify({cardId,liked:r.liked})});
+    if(Array.isArray(res.favoriteCardIds))favoriteIds=res.favoriteCardIds;
+    if(card&&typeof res.likeCount==='number')card.likeCount=res.likeCount;
+  }catch(e){
+    favoriteIds=before;
+    if(card)card.likeCount=Math.max(0,(card.likeCount||0)+(r.liked?-1:1));
+    msg('いいねを保存できませんでした：'+e.message);
+  }finally{
+    favPending.delete(cardId);
+    updateLikeButtons(cardId); renderFavorites();
+  }
+}
+/* 会員のいいねをサーバーから読み直す（ログイン中のみ） */
+async function loadMemberFavorites(){
+  if(!memberToken)return;
+  try{
+    const r=await api('/api/member/favorites',{headers:mHead()});
+    if(Array.isArray(r.favoriteCardIds))favoriteIds=r.favoriteCardIds;
+    updateDrawerFavCount();
+    if(pub)renderCards();
+    renderFavorites();
+  }catch(e){/* 一時的な失敗では表示を壊さない（次回読み込みで回復） */}
+}
+/* ログイン／登録／自動ログイン直後：ゲスト分のいいねを会員へ引き継いでからサーバー分を読み直す */
+async function syncFavoritesAfterLogin(){
+  const guestIds=parseFavoriteIds(localStorage.getItem(GUEST_FAV_KEY));
+  let merged=true;
+  for(const id of guestIds){
+    try{await api('/api/member/favorites',{method:'POST',headers:mHead(),body:JSON.stringify({cardId:id,liked:true})});}
+    catch(e){if(e.status!==404)merged=false;/* 削除・停止中カードは引き継がず落とす */}
+  }
+  if(merged){try{localStorage.removeItem(GUEST_FAV_KEY);}catch(e){}}
+  await loadMemberFavorites();
+}
+/* ログアウト／退会後：ゲスト分（引き継ぎ済みなら空）に戻す */
+function resetFavoritesToGuest(){
+  favoriteIds=parseFavoriteIds(localStorage.getItem(GUEST_FAV_KEY));
+  updateDrawerFavCount();
+  if(pub)renderCards();
+  renderFavorites();
+}
+/* いいね一覧（ドロワー画面とマイページの両方に同じものを出す） */
+function favoriteCardHtml(c){
+  return `<div class="favItem">
+    <div class="thumbWrap" data-open-card="${escAttr(c.id)}">${c.image?`<img class="thumb" loading="lazy" decoding="async" src="${escAttr(c.image)}" alt="">`:`<div class="thumbNone">${esc((c.name||'').slice(0,1))}</div>`}${likeBtnHtml(c)}</div>
+    <div class="favMain" data-open-card="${escAttr(c.id)}">
+      <div class="cname">${esc(c.name)}</div>
+      <div class="mut sub">${c.category?esc(c.category)+' ｜ ':''}${c.soldOut?'受付終了 ｜ ':''}店頭 ${yen(c.storePrice)}／郵送 ${yen(c.mailPrice)}${cardTaxExcl(c)?'（税別）':''}</div>
+    </div>
+  </div>`;
+}
+function renderFavorites(){
+  updateDrawerFavCount();
+  const note=$('#favNote');
+  if(note)note.textContent=memberToken?'会員のいいねはアカウントに保存され、別の端末でも表示されます。':'ゲストのいいねはこの端末にだけ保存されます。会員登録／ログインするとアカウントへ引き継がれます。';
+  /* ゲスト分は消えた・停止中のカードのIDを端末内から掃除する（会員分は再公開で戻るよう保持） */
+  if(pub&&!memberToken){
+    const alive=new Set(pub.cards.map(c=>c.id));
+    const pruned=favoriteIds.filter(id=>alive.has(id));
+    if(pruned.length!==favoriteIds.length){favoriteIds=pruned;saveGuestFavorites();}
+  }
+  const cards=pub?favoriteIds.map(id=>pub.cards.find(c=>c.id===id)).filter(Boolean):[];
+  const html=cards.length?cards.map(favoriteCardHtml).join(''):'<p class="mut">まだいいねしたカードはありません。買取リストのカード右上の♥を押すと、ここに集まります。</p>';
+  ['#favList','#myFavorites'].forEach(sel=>{
+    const el=$(sel); if(!el)return;
+    el.innerHTML=html;
+    bindCardActions(el);
+  });
+}
+/* カテゴリ名タップ：そのカテゴリだけに絞り込んだ一覧へ（検索・バナー絞り込みは併用のまま、1ページ目に戻す） */
+function jumpToCategory(cat){
+  closeCardDetail();
+  const sel=$('#catSel'); if(sel)sel.value=cat||'';
+  renderCatChips();
+  cardPage=1;
+  show('list');
+  renderCards();
+  window.scrollTo({top:0,behavior:'smooth'});
+}
+function renderActiveFilterBar(cat){
+  const bar=$('#activeFilterBar'); if(!bar)return;
+  if(!cat){bar.classList.add('hidden');bar.innerHTML='';return;}
+  bar.classList.remove('hidden');
+  bar.innerHTML=`<span>カテゴリ「<b>${esc(cat)}</b>」で絞り込み中</span><button type="button" class="btn" id="clearCatBtn">絞り込みを解除</button>`;
+  const b=$('#clearCatBtn'); if(b)b.onclick=()=>jumpToCategory('');
+}
+/* いいね・詳細を開く・カテゴリリンクの共通バインド（イベント委譲ではなく要素ごとに付ける） */
+function bindCardActions(root){
+  if(!root)return;
+  root.querySelectorAll('[data-like-btn]').forEach(b=>b.onclick=e=>{e.stopPropagation();toggleFavorite(b.dataset.likeBtn);});
+  root.querySelectorAll('[data-open-card]').forEach(el=>el.onclick=()=>openCardDetail(el.dataset.openCard));
+  root.querySelectorAll('[data-cat-link]').forEach(b=>b.onclick=e=>{e.stopPropagation();jumpToCategory(b.dataset.catLink);});
+}
+/* カード詳細モーダル（従来は詳細画面が無かったため新設）。下部に関連カードを横スクロールで出す */
+function openCardDetail(cardId){
+  const c=pub&&pub.cards.find(x=>x.id===cardId);
+  if(!c)return;
+  const blocked=(method==='mail'&&c.badge==='店頭買取限定')||(method==='store'&&c.badge==='郵送買取限定');
+  const extraKinds=KIND_DEFS.filter(k=>k.key!=='raw'&&kindConfigured(c,k.key));
+  const rel=relatedCards(c,pub.cards,12);
+  $('#cardDetailBody').innerHTML=`
+    <div class="cardDetailImg"><div class="thumbWrap">${c.image?`<img class="thumb" src="${escAttr(c.image)}" alt="">`:`<div class="thumbNone">${esc((c.name||'').slice(0,1))}</div>`}<div class="badgeRow">${c.badge?`<span class="${badgeClass(c.badge)}">${esc(c.badge)}</span>`:''}${c.soldOut?'<span class="badge stop">受付終了（買取上限に到達）</span>':''}</div><span class="pricePill">${method==='store'?'店頭':'郵送'} ${yen(priceOf(c))}${cardTaxExcl(c)?' 税別':''}</span>${likeBtnHtml(c)}</div></div>
+    <h3 style="margin:10px 0 4px">${esc(c.name)}</h3>
+    ${c.category?`<p style="margin:4px 0"><span class="mut">カテゴリ：</span><button type="button" class="catLink" data-cat-link="${escAttr(c.category)}">${esc(c.category)} のカードを見る ›</button></p>`:''}
+    <div class="price">${yen(priceOf(c))}<span class="mut" style="font-size:13px">（素体・${method==='store'?'店頭':'郵送'}）</span>${taxTagFor(c)}</div>
+    <div class="mut sub">店頭 ${yen(c.storePrice)} ／ 郵送 ${yen(c.mailPrice)}${cardTaxExcl(c)?'（税別）':''}${c.remainingCount!=null?` ・ 残り受付 ${c.remainingCount} 枚`:''}${c.bonusPercent?` ／ 買取アップ率 +${c.bonusPercent}%`:''}</div>
+    ${extraKinds.map(k=>{const here=priceOfKind(c,k.key);return `<div class="psabox" style="font-weight:700">${k.label}価格：${here!=null?yen(here):'この方法では受付なし'}${taxTagFor(c)}<br><span class="mut" style="font-weight:400">${k.label} 店頭 ${c[k.storeField]!=null?yen(c[k.storeField]):'受付なし'} ／ 郵送 ${c[k.mailField]!=null?yen(c[k.mailField]):'受付なし'}${cardTaxExcl(c)?'（税別）':''}</span></div>`;}).join('')}
+    <div class="row" style="margin-top:10px">${likeBtnHtml(c,true)}</div>
+    <div class="row"><select id="detail-kind" style="width:auto">${KIND_DEFS.map(k=>{const p=priceOfKind(c,k.key);const dis=k.key!=='raw'&&p==null;return `<option value="${k.key}" ${dis?'disabled':''}>${k.label}${dis?'（受付なし）':''}</option>`;}).join('')}</select><input type="number" min="1" value="1" style="width:80px" id="detail-qty">
+    <button type="button" class="btn primary" id="detailCartBtn" ${blocked||c.soldOut?'disabled':''}>カートに入れる</button></div>
+    ${blocked?'<div class="mut">この買取方法では申込できません</div>':''}
+    ${rel.length?`<h4 style="margin:18px 0 6px">関連カード</h4><div class="relatedRow">${rel.map(r=>`
+      <div class="relCard" data-open-card="${escAttr(r.id)}">
+        <div class="thumbWrap">${r.image?`<img class="thumb" loading="lazy" decoding="async" src="${escAttr(r.image)}" alt="">`:`<div class="thumbNone">${esc((r.name||'').slice(0,1))}</div>`}${r.soldOut?'<div class="badgeRow"><span class="badge stop">受付終了</span></div>':''}${likeBtnHtml(r)}</div>
+        <div class="relName">${esc(r.name)}</div>
+        <div class="mut" style="font-size:11px">${esc(r.category||'')}</div>
+        <div class="relPrice">${yen(priceOf(r))}${cardTaxExcl(r)?'<span class="mut" style="font-size:11px"> 税別</span>':''}</div>
+      </div>`).join('')}</div>`:''}`;
+  const wrap=$('#cardDetailWrap');
+  wrap.classList.remove('hidden');
+  document.body.style.overflow='hidden';
+  const panel=$('#cardDetailPanel'); if(panel)panel.scrollTop=0;
+  bindCardActions($('#cardDetailBody'));
+  const cb=$('#detailCartBtn');
+  if(cb)cb.onclick=()=>{
+    const qv=Math.max(1,parseInt($('#detail-qty').value)||1);
+    const kind=$('#detail-kind').value;
+    const key=c.id+'|'+kind;
+    cart[key]=(cart[key]||0)+qv;
+    updateCartCount();
+    closeCardDetail();
+    msg('カートに入れました（'+kindDefOf(kind).label+'）',1);
+  };
+}
+function closeCardDetail(){
+  const wrap=$('#cardDetailWrap');
+  if(!wrap||wrap.classList.contains('hidden'))return;
+  wrap.classList.add('hidden');
+  document.body.style.overflow='';
+}
+$('#cardDetailClose').onclick=closeCardDetail;
+$('#cardDetailWrap').onclick=e=>{if(e.target.id==='cardDetailWrap')closeCardDetail();};
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeCardDetail();});
+
 function renderCards(){
   const q=($('#q').value||'').toLowerCase(), cat=$('#catSel').value;
   const grid=$('#cardGrid'); grid.innerHTML='';
@@ -1439,24 +1851,38 @@ function renderCards(){
      sel.innerHTML='<option value="">バナー：すべて（'+base.length+'）</option>'+BADGE_FILTERS.map(f=>'<option value="'+f.key+'">'+f.label+'（'+base.filter(f.test).length+'）</option>').join('');
      sel.value=BADGE_FILTERS.some(f=>f.key===cur)?cur:'';}}
   const badgeF=selectedBadgeFilter();
-  base.filter(c=>!badgeF||badgeF.test(c)).forEach(c=>{
+  const sortSel=$('#sortSel');
+  const sortMode=sortSel?sortSel.value:'';
+  let filtered=base.filter(c=>!badgeF||badgeF.test(c));
+  if(sortMode==='likes')filtered=sortByLikeCount(filtered);
+  renderActiveFilterBar(cat);
+  /* 検索・カテゴリ・バナー絞り込み・並び順が前回と変わっていたら1ページ目に戻す（初回はページ1のまま） */
+  const filterKey=q+'\u0000'+cat+'\u0000'+(badgeF?badgeF.key:'')+'\u0000'+sortMode;
+  if(cardFilterKey!==null&&cardFilterKey!==filterKey)cardPage=1;
+  cardFilterKey=filterKey;
+  const pager=cardPagerInfo(filtered.length,cardPage);
+  cardPage=pager.page; /* 件数が減って範囲外になった場合は最終ページに寄せる */
+  renderCardPagers(pager);
+  /* 現在ページの50件だけ描画する（全件描画の負荷回避。カート件数・バッジは対象外で不変） */
+  filtered.slice(pager.start?pager.start-1:0,pager.end).forEach(c=>{
     const blocked=(method==='mail'&&c.badge==='店頭買取限定')||(method==='store'&&c.badge==='郵送買取限定');
     const extraKinds=KIND_DEFS.filter(k=>k.key!=='raw'&&kindConfigured(c,k.key));
     const d=document.createElement('div'); d.className='card'+(c.soldOut?' soldout':'');
-    d.innerHTML=`<div class="thumbWrap">${c.image?`<img class="thumb" loading="lazy" decoding="async" src="${c.image}" alt="">`:`<div class="thumbNone">${esc((c.name||'').slice(0,1))}</div>`}<div class="badgeRow">${c.badge?`<span class="${badgeClass(c.badge)}">${c.badge}</span>`:''}${c.soldOut?'<span class="badge stop">受付終了（買取上限に到達）</span>':''}</div><span class="pricePill">${method==='store'?'店頭':'郵送'} ${yen(priceOf(c))}${cardTaxExcl(c)?' 税別':''}</span></div>
-      <div class="cname">${c.name} <span class="mut">${c.category||''}</span></div>
+    d.innerHTML=`<div class="thumbWrap" data-open-card="${escAttr(c.id)}" title="タップで詳細">${c.image?`<img class="thumb" loading="lazy" decoding="async" src="${c.image}" alt="">`:`<div class="thumbNone">${esc((c.name||'').slice(0,1))}</div>`}<div class="badgeRow">${c.badge?`<span class="${badgeClass(c.badge)}">${c.badge}</span>`:''}${c.soldOut?'<span class="badge stop">受付終了（買取上限に到達）</span>':''}</div><span class="pricePill">${method==='store'?'店頭':'郵送'} ${yen(priceOf(c))}${cardTaxExcl(c)?' 税別':''}</span>${likeBtnHtml(c)}</div>
+      <div class="cname"><span data-open-card="${escAttr(c.id)}" style="cursor:pointer">${esc(c.name)}</span>${c.category?` <button type="button" class="catLink" data-cat-link="${escAttr(c.category)}" style="font-size:12px">${esc(c.category)}</button>`:''}</div>
       <div class="price">${yen(priceOf(c))}<span class="mut" style="font-size:13px">（素体）</span>${taxTagFor(c)}</div>
       <div class="mut sub">${method==='store'?'郵送':'店頭'} ${yen(method==='store'?c.mailPrice:c.storePrice)}${cardTaxExcl(c)?'（税別）':''}${c.remainingCount!=null?` ・ 残り受付 ${c.remainingCount} 枚`:''}${c.bonusPercent?` ／ 買取アップ率 +${c.bonusPercent}%`:''}</div>
       ${extraKinds.map(k=>{const here=priceOfKind(c,k.key);return `<div class="psabox" style="font-weight:700">${k.label}価格：${here!=null?yen(here):'この方法では受付なし'}${taxTagFor(c)}<br><span class="mut" style="font-weight:400">${k.label} 店頭 ${c[k.storeField]!=null?yen(c[k.storeField]):'受付なし'} ／ 郵送 ${c[k.mailField]!=null?yen(c[k.mailField]):'受付なし'}${cardTaxExcl(c)?'（税別）':''}</span></div>`;}).join('')}
       <div class="row"><select id="kind-${c.id}" style="width:auto">${KIND_DEFS.map(k=>{const p=priceOfKind(c,k.key);const dis=k.key!=='raw'&&p==null;return `<option value="${k.key}" ${dis?'disabled':''}>${k.label}${dis?'（受付なし）':''}</option>`;}).join('')}</select><input type="number" min="1" value="1" style="width:80px" id="qty-${c.id}">
-      <button class="btn primary" ${blocked||c.soldOut?'disabled':''}>カートに入れる</button></div>
+      <button class="btn primary cartAddBtn" ${blocked||c.soldOut?'disabled':''}>カートに入れる</button></div>
       ${blocked?'<div class="mut">この買取方法では申込できません</div>':''}`;
-    d.querySelector('button').onclick=()=>{const qv=Math.max(1,parseInt($('#qty-'+c.id).value)||1); const kind=$('#kind-'+c.id).value; const key=c.id+'|'+kind; cart[key]=(cart[key]||0)+qv; updateCartCount(); msg('カートに入れました（'+kindDefOf(kind).label+'）',1);};
+    bindCardActions(d);
+    d.querySelector('.cartAddBtn').onclick=()=>{const qv=Math.max(1,parseInt($('#qty-'+c.id).value)||1); const kind=$('#kind-'+c.id).value; const key=c.id+'|'+kind; cart[key]=(cart[key]||0)+qv; updateCartCount(); msg('カートに入れました（'+kindDefOf(kind).label+'）',1);};
     grid.appendChild(d);
   });
   if(!grid.children.length) grid.innerHTML='<p class="mut">'+((q||cat||badgeF)?'条件に合うカードはありません。':'該当するカードがありません。')+'</p>';
 }
-$('#q').oninput=renderCards; $('#catSel').onchange=renderCards; $('#badgeSel').onchange=renderCards;
+$('#q').oninput=renderCards; $('#catSel').onchange=renderCards; $('#badgeSel').onchange=renderCards; $('#sortSel').onchange=renderCards;
 /* 買取リストの表示切替（リスト／2列／3列／4列／5列）。デフォルトは3列。選択は保存して次回も維持する */
 let cardView=localStorage.getItem('cardView')||'3';
 if(!['2','3','4','5','list'].includes(cardView))cardView='3';
@@ -1847,7 +2273,7 @@ function showRegVerify(email,resendAfterSeconds){
   if(box)box.scrollIntoView({behavior:'smooth',block:'center'});
 }
 function finishRegistration(r){
-  memberToken=r.token;localStorage.setItem('memberToken',memberToken);myMember=r.member;msg('会員登録しました',1);show('mypage');
+  memberToken=r.token;localStorage.setItem('memberToken',memberToken);myMember=r.member;msg('会員登録しました',1);show('mypage');syncFavoritesAfterLogin();
 }
 (function(){
   const vb=$('#regVerifyBtn'), rb=$('#regVerifyResend'), bb=$('#regVerifyBack');
@@ -1875,8 +2301,8 @@ $('#regBtn').onclick=async()=>{
   }catch(e){msg(e.message); if(e.verificationRequired&&e.email)showRegVerify(e.email,e.retryAfterSeconds);}
 };
 $('#loginBtn').onclick=async()=>{try{const r=await api('/api/member/login',{method:'POST',body:JSON.stringify({email:$('#lEmail').value,password:$('#lPass').value})});
-  memberToken=r.token;localStorage.setItem('memberToken',memberToken);myMember=r.member;msg('ログインしました',1);show('mypage');}catch(e){msg(e.message);}};
-$('#logoutBtn').onclick=()=>{memberToken='';myMember=null;localStorage.removeItem('memberToken');setMyUnreadBadges(0);const mc=$('#myMemberCard');if(mc)mc.innerHTML='';show('list');};
+  memberToken=r.token;localStorage.setItem('memberToken',memberToken);myMember=r.member;msg('ログインしました',1);show('mypage');syncFavoritesAfterLogin();}catch(e){msg(e.message);}};
+$('#logoutBtn').onclick=()=>{memberToken='';myMember=null;localStorage.removeItem('memberToken');setMyUnreadBadges(0);const mc=$('#myMemberCard');if(mc)mc.innerHTML='';resetFavoritesToGuest();show('list');};
 /* 退会（アカウント削除）：確認エリアでパスワードを再入力し、サーバー側で本人確認できたら退会する。
    進行中の申込がある場合はサーバーがエラーを返すので、その文言をそのまま表示する */
 $('#withdrawOpenBtn').onclick=()=>{$('#withdrawForm').classList.remove('hidden');$('#withdrawOpenBtn').classList.add('hidden');$('#withdrawMsg').innerHTML='';};
@@ -1887,6 +2313,7 @@ $('#withdrawExecBtn').onclick=async()=>{
   try{
     await api('/api/member/withdraw',{method:'POST',headers:mHead(),body:JSON.stringify({password:pw})});
     memberToken='';myMember=null;localStorage.removeItem('memberToken');
+    resetFavoritesToGuest();
     $('#withdrawPass').value='';$('#withdrawForm').classList.add('hidden');$('#withdrawOpenBtn').classList.remove('hidden');
     show('list');msg('退会が完了しました。ご利用ありがとうございました。',1);
   }catch(e){$('#withdrawMsg').innerHTML=`<div class="err">${e.message}</div>`;}
@@ -2059,6 +2486,8 @@ async function loadMypage(){
     <span class="mut">支払い完了 ${rk.count} 件 ／ 累計 ${yen(rk.amount)}${rk.nextTier?` ｜ 次のランク「${rankIconHtml(rk.nextTier,'rankIconSm')}${esc(rk.nextTier.name)}」まで：あと ${Math.max(0,rk.nextTier.minCount-rk.count)} 件・${yen(Math.max(0,rk.nextTier.minAmount-rk.amount))}`:' ｜ 最高ランクです'}</span></div>`;
     const pts=r.points||{balance:(r.member&&r.member.pointBalance)||0,history:[]};
     $('#myInfo').innerHTML+=`<div class="card"><b>ポイント残高：${pts.balance} pt</b><br><span class="mut">販売サイトと共有される店舗ポイントです（店頭での付与・使用）。</span>${pts.history&&pts.history.length?'<br>'+pts.history.slice(0,10).map(h=>`<span class="mut">${fmtDate(h.createdAt)} ${h.points>0?'+':''}${h.points}pt ${esc(h.memo||'')}（残高 ${h.balanceAfter}pt）</span>`).join('<br>'):''}</div>`;
+    if(Array.isArray(r.favoriteCardIds)){favoriteIds=r.favoriteCardIds;updateDrawerFavCount();}
+    renderFavorites();
     renderMemberProfile(r.member);
     renderIdVerify(r.member);
     loadMyInqList();
@@ -2305,13 +2734,13 @@ function renderAdminCards(){
       <input type="checkbox" class="labelSel" value="${c.id}" style="width:auto;flex:none" aria-label="ラベル印刷に選択" ${labelSelectedIds.has(c.id)?'checked':''} onclick="event.stopPropagation()">
       ${c.image?`<img class="cardThumb" loading="lazy" decoding="async" src="${c.image}" alt="">`:''}
       <span class="compactMain"><span class="compactTitle">${esc(c.name)}</span> ${stateBadge}${c.badge?` <span class="badge">${esc(c.badge)}</span>`:''}<br>
-      <span class="compactSub">${esc(c.category||'')} ｜ 店頭 ${yen(c.storePrice)}／郵送 ${yen(c.mailPrice)} ｜ 申込済 ${c.appliedCount}枚${c.limitQuantity?`／上限 ${c.limitQuantity}枚`:''} ｜ ${esc(c.barcodeNumber||'')}</span></span>
+      <span class="compactSub">${esc(c.category||'')} ｜ 店頭 ${yen(c.storePrice)}／郵送 ${yen(c.mailPrice)} ｜ 申込済 ${c.appliedCount}枚${c.limitQuantity?`／上限 ${c.limitQuantity}枚`:''} ｜ ♥いいね ${c.likeCount||0}件 ｜ ${esc(c.barcodeNumber||'')}</span></span>
       <span class="compactChev">${open?'▲ 閉じる':'▼ 詳細'}</span></div>
     <div class="compactDetail${open?'':' hidden'}" id="cd-card-${c.id}"><div class="card">
       ${labelBadgeHtml(c)}<br>
       <span class="mut">商品バーコード：</span><span class="memberNumberCell">${esc(c.barcodeNumber||'-')}</span>
       ｜ 消費税：${c.taxMode==='excl'?'税別':c.taxMode==='incl'?'税込み':`全体設定に従う（現在：${adminData.settings&&adminData.settings.taxMode==='excl'?'税別':'税込み'}）`}
-      ｜ アップ率：+${c.bonusPercent}% ｜ 上限：${c.limitQuantity||'無制限'} ｜ 申込済：${c.appliedCount}枚${c.soldOut?'（受付終了）':''}
+      ｜ アップ率：+${c.bonusPercent}% ｜ 上限：${c.limitQuantity||'無制限'} ｜ 申込済：${c.appliedCount}枚${c.soldOut?'（受付終了）':''} ｜ いいね：${c.likeCount||0}件
       ${c.badge?`<br><span class="mut">バッジ：${esc(c.badge)}${c.badge==='新着'&&c.newBadgeExpiresAt?'（'+fmtDate(c.newBadgeExpiresAt)+'まで）':''}</span>`:''}
       <br><span class="mut">種類別価格（店頭／郵送）：</span>${KIND_DEFS.filter(k=>k.key!=='raw'&&kindConfigured(c,k.key)).map(k=>`${k.label} ${c[k.storeField]!=null?yen(c[k.storeField]):'-'}／${c[k.mailField]!=null?yen(c[k.mailField]):'-'}`).join('、')||'<span class="mut">設定なし</span>'}
       <div style="margin-top:6px">${c.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${c.image}" alt="">`:'<span class="mut">画像なし</span>'}<br><input type="file" accept="image/jpeg,image/png" id="ci-${c.id}" style="width:180px"><div class="row"><button class="btn" onclick="setCardImage('${c.id}')">${c.image?'差し替え':'設定'}</button>${c.image?`<button class="btn" onclick="delCardImage('${c.id}')">画像を削除</button>`:''}</div></div>
@@ -2434,6 +2863,7 @@ async function loadAdmin(){
   $('#adminMenuBtn').classList.remove('hidden'); /* ログイン後にだけ管理メニューの3本線ボタンを出す */
   showAdminSec(adminSec); /* タブ切り替え：選択中のセクションだけを表示（再描画でも維持） */
   renderAdminCards();
+  renderPriceSheetPicker(); /* 買取表画像ツールの候補・プレビューを最新カードで描き直す（選択は保持） */
   renderAdminApps();
   renderAdminHistory();
   renderAdminPayments();
@@ -4561,8 +4991,8 @@ $('#aDuplicateReset').onclick=async()=>{
     '【残る設定】ランク設定（アイコン含む）、ポイント付与設定、推奨価格の倍率、価格表示（消費税）、ランキング表示、メール通知のイベントON/OFFと登録時メール認証のON/OFF、ラベル印刷の位置調整、利用規約等の固定文',
     '【消えるもの】買取カード、申込、メッセージ・お問い合わせ、お知らせ、本人確認画像、口座情報、サイン・振込証明・査定写真、アップロード画像（ランクアイコンを除く）、管理パスワード、ResendのAPIキー・送信元・店舗宛て通知先・サイトURL、店名・住所・古物商許可番号・店舗アイコン、サイト連携の相手URL・トークン（連携OFF）、プリンター登録・印刷ジョブ、メール送信ログ、仮登録、各種連番',
     inherit
-      ? '【会員引き継ぎ：ON】会員アカウント（氏名・メール・電話・住所・ニックネーム・パスワード・会員番号）とポイント残高は残ります。申込履歴・メッセージ・本人確認画像・口座情報・ポイント履歴は消去されますが、ランク実績（支払い完了件数・累計金額）は繰り越されてランクが維持されます（ランキングには繰り越し分は含まれません）。個人情報が複製先に渡るため、プライバシーポリシーへの記載や会員への告知・同意など必要な手続きを済ませてください。'
-      : '【会員引き継ぎ：OFF】会員アカウントとポイントも全て消去されます。',
+      ? '【会員引き継ぎ：ON】会員アカウント（氏名・メール・電話・住所・ニックネーム・パスワード・会員番号）とポイント残高・いいねは残ります（カードは消去されるため、いいねしたカードは表示されなくなります）。申込履歴・メッセージ・本人確認画像・口座情報・ポイント履歴は消去されますが、ランク実績（支払い完了件数・累計金額）は繰り越されてランクが維持されます（ランキングには繰り越し分は含まれません）。個人情報が複製先に渡るため、プライバシーポリシーへの記載や会員への告知・同意など必要な手続きを済ませてください。'
+      : '【会員引き継ぎ：OFF】会員アカウントとポイント・いいねも全て消去されます。',
   ].join('\n');
   if(!confirm(text))return;
   try{
@@ -4596,11 +5026,305 @@ $('#adminBack').onclick=()=>{location.hash='';show('list');};
 /* 店舗管理のセクション切替：お客様画面と同じ「画面切り替え」方式。
    メニューを選んだらそのセクションだけを表示し、他は隠す（スクロールで飛ぶ方式は廃止）。
    初期表示は先頭セクション（カード管理）。loadAdmin() の再描画でも選択中のセクションを維持する */
+/* ---- 買取表画像ツール（管理画面のみ・クライアント生成。サーバー保存なし） ----
+   買取中のカードを選ぶと登録価格入りの買取表を canvas で描き、PNGダウンロード（X投稿用）と
+   A4印刷（店頭掲示用）ができる。価格の上書き・手入力行はこの画面内だけの保持で登録価格は変えない */
+/* PRICESHEET-START */
+const PS_LAYOUTS={
+  x169:{label:'X投稿用（横長 16:9）',w:1600,h:900,cap:16},
+  xsq:{label:'X投稿用（正方形 1:1）',w:1200,h:1200,cap:16},
+  a4:{label:'店頭掲示用（A4縦）',w:1240,h:1754,cap:40},
+};
+/* 種類→[店頭価格フィールド, 郵送価格フィールド]（KIND_DEFS と対応） */
+const PS_KIND_FIELDS={raw:['storePrice','mailPrice'],psa10:['psaStorePrice','psaMailPrice'],psa9:['psa9StorePrice','psa9MailPrice'],psa8:['psa8StorePrice','psa8MailPrice'],box:['boxStorePrice','boxMailPrice'],pack:['packStorePrice','packMailPrice'],sealed:['sealedStorePrice','sealedMailPrice']};
+/* 登録済み買取価格。未設定（受付なし）は null */
+function psRegisteredPrice(card,kind,method){
+  const f=PS_KIND_FIELDS[kind]||PS_KIND_FIELDS.raw;
+  const v=card?card[method==='mail'?f[1]:f[0]]:null;
+  return v==null?null:Number(v);
+}
+/* 表示価格：その場の上書きがあればそれ、無ければ登録価格 */
+function psPriceOf(card,kind,method,override){
+  if(override!=null&&override!==''&&Number.isFinite(Number(override)))return Number(override);
+  return psRegisteredPrice(card,kind,method);
+}
+/* 件数とレイアウトから列数を決める（読みやすさ優先で上限あり） */
+function psColsFor(count,layoutKey){
+  const n=Math.max(0,count);
+  if(n<=1)return 1;
+  if(layoutKey==='a4')return n<=6?2:n<=12?3:n<=24?4:5;
+  if(layoutKey==='xsq')return n<=4?2:n<=9?3:4;
+  return n<=2?2:n<=6?3:4; /* x169 */
+}
+/* レイアウト計算：上限を超えた分は描かず over=true で知らせる */
+function psLayoutCalc(count,layoutKey){
+  const L=PS_LAYOUTS[layoutKey]||PS_LAYOUTS.x169;
+  const n=Math.max(0,Math.min(count,L.cap));
+  const cols=psColsFor(n,layoutKey);
+  return {w:L.w,h:L.h,cap:L.cap,count:n,cols,rows:n?Math.ceil(n/cols):0,over:count>L.cap};
+}
+/* PRICESHEET-END */
+let psMethod='store', psLayout='x169', psSearch='', psDrawToken=0;
+const psSelected=new Map(); /* cardId -> {kind, override}（選択順を保持） */
+let psManual=[]; /* 手入力行 {name, kind, price} */
+const psImgCache=new Map(); /* src -> HTMLImageElement | null（読込失敗） */
+function psShopName(){return (adminData&&adminData.settings&&adminData.settings.shopName)||(pub&&pub.shop&&pub.shop.name)||'カードショップ';}
+function psDateText(d){d=d||new Date();return d.getFullYear()+'年'+(d.getMonth()+1)+'月'+d.getDate()+'日（'+'日月火水木金土'[d.getDay()]+'）';}
+function psMethodLabel(){return psMethod==='mail'?'郵送買取価格':'店頭買取価格';}
+function psPriceText(it){return it.price==null?'要相談':yen(it.price)+(it.taxExcl?'（税別）':'');}
+/* 買取表に載せる項目（選択カード→手入力行の順） */
+function psItems(){
+  const cards=(adminData&&adminData.cards)||[];
+  const items=[];
+  for(const [id,sel] of psSelected){
+    const c=cards.find(x=>x.id===id); if(!c)continue;
+    items.push({name:c.name,category:c.category||'',image:c.image||'',kind:sel.kind,price:psPriceOf(c,sel.kind,psMethod,sel.override),taxExcl:cardTaxExcl(c)});
+  }
+  for(const m of psManual)items.push({name:m.name,category:'',image:'',kind:m.kind,price:m.price==null?null:Number(m.price),taxExcl:false});
+  return items;
+}
+/* 選択候補：買取中（公開中かつ受付終了でない）カードを検索で絞る */
+function psPickerCards(){
+  const cards=(adminData&&adminData.cards)||[];
+  return cards.filter(c=>c.active&&!c.soldOut&&cardMatchesSearch(c,psSearch));
+}
+function renderPriceSheetPicker(){
+  const box=$('#psPicker'); if(!box)return;
+  const list=psPickerCards();
+  box.innerHTML=list.length?list.map(c=>{
+    const sel=psSelected.get(c.id);
+    const kind=sel?sel.kind:'raw';
+    const price=psPriceOf(c,kind,psMethod,sel?sel.override:null);
+    const kindOpts=KIND_DEFS.map(k=>`<option value="${k.key}"${k.key===kind?' selected':''}>${esc(k.label)}</option>`).join('');
+    return `<div class="psRow${sel?' on':''}">
+      <input type="checkbox" data-ps-check="${escAttr(c.id)}"${sel?' checked':''} aria-label="${escAttr(c.name)}を買取表に載せる">
+      ${c.image?`<img loading="lazy" decoding="async" src="${escAttr(c.image)}" alt="">`:`<div class="psNone">${esc((c.name||'').slice(0,1))}</div>`}
+      <div class="psName"><b>${esc(c.name)}</b>${c.category?`<br><span class="mut">${esc(c.category)}</span>`:''}</div>
+      <select data-ps-kind="${escAttr(c.id)}" ${sel?'':'disabled'} aria-label="種類">${kindOpts}</select>
+      <input type="number" min="0" data-ps-price="${escAttr(c.id)}" value="${price==null?'':price}" placeholder="要相談" ${sel?'':'disabled'} aria-label="買取価格（円）">
+    </div>`;
+  }).join(''):'<p class="mut">表示できる買取中のカードがありません（検索条件・公開状態を確認してください）。</p>';
+  box.querySelectorAll('[data-ps-check]').forEach(el=>el.onchange=()=>{
+    if(el.checked)psSelected.set(el.dataset.psCheck,{kind:'raw',override:null});
+    else psSelected.delete(el.dataset.psCheck);
+    renderPriceSheetPicker();
+  });
+  box.querySelectorAll('[data-ps-kind]').forEach(el=>el.onchange=()=>{
+    const sel=psSelected.get(el.dataset.psKind); if(!sel)return;
+    sel.kind=el.value; sel.override=null; /* 種類を変えたらその種類の登録価格に戻す */
+    renderPriceSheetPicker();
+  });
+  box.querySelectorAll('[data-ps-price]').forEach(el=>el.oninput=()=>{
+    const sel=psSelected.get(el.dataset.psPrice); if(!sel)return;
+    const c=((adminData&&adminData.cards)||[]).find(x=>x.id===el.dataset.psPrice);
+    const v=el.value.trim();
+    /* 空欄・登録価格と同じ値は上書きなし（店頭/郵送切替に追随する） */
+    sel.override=(v===''||Number(v)===psRegisteredPrice(c,sel.kind,psMethod))?null:Number(v);
+    drawPriceSheet();
+  });
+  renderPsManualList();
+  drawPriceSheet();
+}
+function renderPsManualList(){
+  const box=$('#psManualList'); if(!box)return;
+  box.innerHTML=psManual.length?psManual.map((m,i)=>`<div class="psRow on">
+      <div class="psNone">${esc((m.name||'').slice(0,1))}</div>
+      <div class="psName"><b>${esc(m.name)}</b><br><span class="mut">${esc(kindDefOf(m.kind).label)} ｜ ${m.price==null?'要相談':yen(m.price)}</span></div>
+      <button type="button" class="btn" onclick="psDelManual(${i})">削除</button>
+    </div>`).join(''):'';
+}
+window.psDelManual=i=>{psManual.splice(i,1);renderPsManualList();drawPriceSheet();};
+/* canvas 用画像読込。同一オリジン（/uploads/）と data: のみ読み、外部URLは
+   canvas 汚染でPNG生成できなくなるためプレースホルダーにする */
+function psLoadImage(src){
+  if(!src||!(src.startsWith('/uploads/')||src.startsWith('data:')))return Promise.resolve(null);
+  if(psImgCache.has(src))return Promise.resolve(psImgCache.get(src));
+  return new Promise(res=>{
+    const img=new Image();
+    img.onload=()=>{psImgCache.set(src,img);res(img);};
+    img.onerror=()=>{psImgCache.set(src,null);res(null);};
+    img.src=src;
+  });
+}
+/* テキストを最大行数で折り返す（はみ出す分は…で省略） */
+function psWrapLines(ctx,text,maxW,maxLines){
+  const chars=Array.from(String(text||''));
+  const lines=[]; let cur='';
+  for(const ch of chars){
+    if(ctx.measureText(cur+ch).width>maxW&&cur){lines.push(cur);cur=ch;if(lines.length===maxLines)break;}
+    else cur+=ch;
+  }
+  if(lines.length<maxLines&&cur)lines.push(cur);
+  if(lines.length===maxLines){
+    let last=lines[maxLines-1];
+    const joined=lines.join('');
+    if(joined.length<chars.length){
+      while(last&&ctx.measureText(last+'…').width>maxW)last=last.slice(0,-1);
+      lines[maxLines-1]=last+'…';
+    }
+  }
+  return lines.length?lines:[''];
+}
+function psFitFont(ctx,text,weight,size,maxW){
+  let s=size;
+  ctx.font=weight+' '+s+'px sans-serif';
+  while(s>10&&ctx.measureText(text).width>maxW){s-=2;ctx.font=weight+' '+s+'px sans-serif';}
+  return s;
+}
+async function drawPriceSheet(){
+  const cv=$('#psCanvas'); if(!cv)return;
+  const items=psItems();
+  const lay=psLayoutCalc(items.length,psLayout);
+  const shown=items.slice(0,lay.count);
+  const token=++psDrawToken;
+  const imgs=await Promise.all(shown.map(it=>psLoadImage(it.image)));
+  if(token!==psDrawToken)return; /* 後から始まった描画を優先 */
+  const cnt=$('#psCount');
+  if(cnt)cnt.textContent='選択中 '+items.length+'件'+(lay.over?'（このレイアウトは最大'+lay.cap+'件まで表示。残りは載りません）':'');
+  cv.width=lay.w; cv.height=lay.h;
+  const ctx=cv.getContext('2d');
+  const W=lay.w,H=lay.h;
+  ctx.fillStyle='#ffffff'; ctx.fillRect(0,0,W,H);
+  /* ヘッダー帯：タイトル／店名・日付・価格区分 */
+  const headH=Math.round(H*(psLayout==='a4'?0.085:0.13));
+  ctx.fillStyle='#c8102e'; ctx.fillRect(0,0,W,headH);
+  ctx.fillStyle='#ffffff'; ctx.textBaseline='middle';
+  const title=($('#psTitle')&&$('#psTitle').value.trim())||'買取表';
+  ctx.textAlign='left';
+  psFitFont(ctx,title,'800',headH*0.52,W*0.58);
+  ctx.fillText(title,W*0.035,headH/2);
+  ctx.textAlign='right';
+  const meta=[psShopName(),psDateText()+'　'+psMethodLabel()];
+  psFitFont(ctx,meta[0],'700',headH*0.30,W*0.38);
+  ctx.fillText(meta[0],W*0.965,headH*0.30);
+  psFitFont(ctx,meta[1],'700',headH*0.26,W*0.38);
+  ctx.fillText(meta[1],W*0.965,headH*0.72);
+  /* フッター注意書き */
+  const footH=Math.round(H*0.045);
+  const note=($('#psNote')&&$('#psNote').value.trim())||'';
+  if(note){
+    ctx.fillStyle='#555555'; ctx.textAlign='left';
+    psFitFont(ctx,note,'400',footH*0.52,W*0.93);
+    ctx.fillText(note,W*0.035,H-footH/2);
+  }
+  const areaX=W*0.03, areaY=headH+H*0.02, areaW=W*0.94, areaH=H-areaY-footH-H*0.01;
+  if(!shown.length){
+    ctx.fillStyle='#999999'; ctx.textAlign='center';
+    ctx.font='700 '+Math.round(W*0.032)+'px sans-serif';
+    ctx.fillText('カードを選ぶとここに買取表が表示されます',W/2,areaY+areaH/2);
+    return;
+  }
+  const gap=W*0.012;
+  const cellW=(areaW-gap*(lay.cols-1))/lay.cols;
+  const cellH=(areaH-gap*(lay.rows-1))/lay.rows;
+  shown.forEach((it,i)=>{
+    const x=areaX+(i%lay.cols)*(cellW+gap), y=areaY+Math.floor(i/lay.cols)*(cellH+gap);
+    ctx.fillStyle='#ffffff'; ctx.strokeStyle='#dddddd'; ctx.lineWidth=Math.max(2,W*0.0015);
+    ctx.beginPath();
+    if(ctx.roundRect)ctx.roundRect(x,y,cellW,cellH,Math.min(14,cellW*0.05)); else ctx.rect(x,y,cellW,cellH);
+    ctx.fill(); ctx.stroke();
+    const pad=cellW*0.05;
+    const imgH=cellH*0.56;
+    ctx.fillStyle='#f5f5f5'; ctx.fillRect(x+pad,y+pad,cellW-pad*2,imgH);
+    const img=imgs[i];
+    if(img&&img.naturalWidth){
+      const scale=Math.min((cellW-pad*2)/img.naturalWidth,imgH/img.naturalHeight);
+      const dw=img.naturalWidth*scale, dh=img.naturalHeight*scale;
+      ctx.drawImage(img,x+(cellW-dw)/2,y+pad+(imgH-dh)/2,dw,dh);
+    }else{
+      ctx.fillStyle='#bbbbbb'; ctx.textAlign='center';
+      ctx.font='800 '+Math.round(imgH*0.4)+'px sans-serif';
+      ctx.fillText((it.name||'').slice(0,1),x+cellW/2,y+pad+imgH/2);
+    }
+    let ty=y+pad+imgH;
+    const nameSize=Math.max(13,cellW*0.082);
+    ctx.fillStyle='#222222'; ctx.textAlign='center';
+    ctx.font='700 '+nameSize+'px sans-serif';
+    const lines=psWrapLines(ctx,it.name,cellW-pad*2,2);
+    lines.forEach((ln,li)=>ctx.fillText(ln,x+cellW/2,ty+nameSize*(0.75+li*1.15)));
+    ty+=nameSize*(0.75+lines.length*1.15);
+    const kindSize=Math.max(11,cellW*0.062);
+    ctx.fillStyle='#777777';
+    ctx.font='400 '+kindSize+'px sans-serif';
+    ctx.fillText(kindDefOf(it.kind).label+(it.category?' ｜ '+it.category:''),x+cellW/2,ty+kindSize*0.4);
+    const priceText=psPriceText(it);
+    ctx.fillStyle='#c8102e'; ctx.textAlign='center';
+    psFitFont(ctx,priceText,'800',Math.max(16,cellW*0.145),cellW-pad*2);
+    ctx.fillText(priceText,x+cellW/2,y+cellH-cellH*0.085);
+  });
+}
+function psPrintHtml(items){
+  const cols=psColsFor(Math.min(items.length,40),'a4');
+  const imgH=cols<=2?'55mm':cols===3?'42mm':cols===4?'34mm':'28mm';
+  const title=($('#psTitle')&&$('#psTitle').value.trim())||'買取表';
+  const note=($('#psNote')&&$('#psNote').value.trim())||'';
+  return `<div class="psSheet">
+    <div class="psSheetHead"><div class="psTitle">${esc(title)}</div>
+    <div class="psMeta">${esc(psShopName())}<br>${esc(psDateText())}　${esc(psMethodLabel())}</div></div>
+    <div class="psGrid" style="grid-template-columns:repeat(${cols},1fr)">
+    ${items.map(it=>`<div class="psCell">
+      ${it.image?`<img src="${escAttr(it.image)}" alt="" style="height:${imgH}">`:`<div class="psNoImg" style="height:${imgH}">${esc((it.name||'').slice(0,1))}</div>`}
+      <div class="psCellName">${esc(it.name)}</div>
+      <div class="psCellKind">${esc(kindDefOf(it.kind).label)}${it.category?' ｜ '+esc(it.category):''}</div>
+      <div class="psCellPrice">${esc(psPriceText(it))}</div>
+    </div>`).join('')}
+    </div>
+    ${note?`<div class="psSheetNote">${esc(note)}</div>`:''}
+  </div>`;
+}
+/* 買取表ツールの操作部品の配線（静的HTMLのため一度だけ） */
+(function initPriceSheet(){
+  const seg=$('#psMethodSeg'); if(!seg)return;
+  seg.querySelectorAll('[data-psmethod]').forEach(b=>b.onclick=()=>{
+    psMethod=b.dataset.psmethod;
+    seg.querySelectorAll('[data-psmethod]').forEach(x=>x.classList.toggle('on',x===b));
+    renderPriceSheetPicker(); /* 上書きなしの価格は店頭/郵送の登録価格に追随 */
+  });
+  $('#psLayoutSel').onchange=e=>{psLayout=e.target.value;drawPriceSheet();};
+  $('#psTitle').oninput=drawPriceSheet;
+  $('#psNote').oninput=drawPriceSheet;
+  $('#psSearch').oninput=e=>{psSearch=e.target.value;renderPriceSheetPicker();};
+  $('#psSelectAll').onclick=()=>{psPickerCards().forEach(c=>{if(!psSelected.has(c.id))psSelected.set(c.id,{kind:'raw',override:null});});renderPriceSheetPicker();};
+  $('#psClear').onclick=()=>{psSelected.clear();psManual=[];renderPriceSheetPicker();};
+  $('#psManualKind').innerHTML=KIND_DEFS.map(k=>`<option value="${k.key}">${esc(k.label)}</option>`).join('');
+  $('#psManualAdd').onclick=()=>{
+    const name=$('#psManualName').value.trim();
+    if(!name){msg('カード名を入力してください');return;}
+    const pv=$('#psManualPrice').value.trim();
+    psManual.push({name,kind:$('#psManualKind').value,price:pv===''?null:Number(pv)});
+    $('#psManualName').value=''; $('#psManualPrice').value='';
+    renderPsManualList(); drawPriceSheet();
+  };
+  $('#psDownloadBtn').onclick=async()=>{
+    if(!psItems().length){msg('カードを選んでください');return;}
+    await drawPriceSheet();
+    const cv=$('#psCanvas');
+    cv.toBlob(b=>{
+      if(!b){msg('画像の生成に失敗しました。プレビューを長押しして保存してください');return;}
+      const d=new Date();
+      const a=document.createElement('a');
+      a.href=URL.createObjectURL(b);
+      a.download='買取表_'+d.getFullYear()+String(d.getMonth()+1).padStart(2,'0')+String(d.getDate()).padStart(2,'0')+'.png';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+      msg('買取表画像をダウンロードしました',true);
+    },'image/png');
+  };
+  $('#psPrintBtn').onclick=()=>{
+    const items=psItems();
+    if(!items.length){msg('カードを選んでください');return;}
+    const area=$('#printArea');
+    area.className='pricesheet';
+    area.innerHTML=psPrintHtml(items);
+    window.print();
+  };
+})();
 let adminSec='aSecCards';
 function showAdminSec(id){
   if(!document.getElementById(id))id='aSecCards';
   adminSec=id;
   if(id==='aSecAnalytics'&&adminToken)loadBuybackAnalytics();
+  if(id==='aSecPriceSheet')renderPriceSheetPicker();
   document.querySelectorAll('#adminBody>div[id^="aSec"]').forEach(el=>el.classList.toggle('hidden',el.id!==id));
   /* 読み取り欄は使う画面（カード管理・お客様一覧・店頭査定）だけに表示する */
   const scanPanel=document.getElementById('aScanPanel');
@@ -4610,7 +5334,8 @@ function showAdminSec(id){
 document.querySelectorAll('#adminNav button[data-t]').forEach(b=>b.onclick=()=>{showAdminSec(b.dataset.t);closeAdminDrawer();window.scrollTo(0,0);});
 
 updateCartCount();
-if(memberToken)loadMyInqList();
+updateDrawerFavCount();
+if(memberToken){loadMyInqList();loadMemberFavorites();}
 const ssoHashMatch=/^#sso=([0-9a-f]{64})$/.exec(location.hash||'');
 if(ssoHashMatch){try{history.replaceState(null,'',location.pathname+location.search);}catch(e){}}
 loadPublic().then(async()=>{
