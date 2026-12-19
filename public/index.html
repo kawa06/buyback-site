@@ -295,8 +295,8 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--ink);box
 .shopHead{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 0 2px}
 .shopHead .shopName{font-size:20px;font-weight:800;color:var(--ink);cursor:pointer;line-height:1.3}
 .shopHead .shopNameWrap{display:flex;align-items:center;gap:8px;min-width:0}
-.shopIcon{width:36px;height:36px;border-radius:50%;object-fit:cover;flex:none;border:1px solid var(--line);background:#fff}
-.shopIconPreview{width:48px;height:48px;border-radius:50%;object-fit:cover;border:1px solid var(--line);background:#fff;vertical-align:middle}
+.shopIcon{height:40px;width:auto;max-width:180px;border-radius:8px;object-fit:contain;flex:none;border:1px solid var(--line);background:#fff}
+.shopIconPreview{height:56px;width:auto;max-width:240px;border-radius:8px;object-fit:contain;border:1px solid var(--line);background:#fff;vertical-align:middle}
 /* ランクアイコン（ランク名の横。未設定時は表示しない） */
 .rankIcon{width:20px;height:20px;border-radius:50%;object-fit:cover;vertical-align:-4px;margin-right:4px;border:1px solid var(--line);background:#fff}
 .rankIconLg{width:28px;height:28px;vertical-align:-7px}
@@ -391,6 +391,7 @@ footer{padding-bottom:8px}
 .memberCardHead{display:flex;align-items:center;gap:8px;min-width:0}
 .memberCardHead .mcShop{font-size:17px;font-weight:800;color:var(--mc-ink,var(--ink));line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .memberCardHead .mcLabel{margin-left:auto;flex:none;font-size:13px;font-weight:700;color:var(--mc-sub,var(--ink-sub))}
+.memberCardHead .shopIcon{height:32px;max-width:140px}
 .memberCard .mcName{font-size:18px;font-weight:700;margin-top:12px;color:var(--mc-ink,var(--ink))}
 .memberCard .mcRank{font-size:13px;color:var(--mc-sub,var(--ink-sub));margin-top:2px}
 .memberCard .mcRank b{color:var(--mc-ink,var(--ink))}
@@ -1087,10 +1088,10 @@ tr.memberHit td{background:var(--acc-soft)}
       <div class="row"><button type="button" class="btn" id="aAddRank">ランクを追加</button><button class="btn primary" id="aSaveRanks">ランク条件を保存</button></div>
       <h3>店舗情報</h3>
       <label>店名</label><input id="sName">
-      <label>店舗アイコン（店名の横に表示。未設定なら店名のみ表示）</label>
+      <label>店舗アイコン・ロゴ（店名の横に表示。横長ロゴもそのまま使えます。未設定なら店名のみ表示）</label>
       <div class="row" style="align-items:center"><span id="sIconPreview"></span><input id="sIconFile" type="file" accept="image/jpeg,image/png" style="flex:1"></div>
-      <div class="row"><button type="button" class="btn" id="sIconSet">アイコンを設定（切り取り）</button><button type="button" class="btn hidden" id="sIconDel">アイコンを削除</button></div>
-      <p class="mut">JPEG/PNG。画像を選んで「アイコンを設定」を押すと、正方形の切り取り調整が開きます。</p>
+      <div class="row"><button type="button" class="btn" id="sIconSet">アイコン・ロゴを設定</button><button type="button" class="btn hidden" id="sIconDel">アイコンを削除</button></div>
+      <p class="mut">JPEG/PNG。横長のロゴも切り取らず、そのままの縦横比で保存されます（大きい画像は自動で縮小）。</p>
       <label>価格表示（消費税）</label><select id="sTaxMode"><option value="incl">消費税込み（デフォルト）</option><option value="excl">消費税別（お支払い額に消費税10%を加算）</option></select>
       <p class="mut">全体設定です。税別にすると、登録価格・査定額は税抜として扱われ、お客様画面に「税別」と表示され、お支払い額に消費税10%（返送分を除く査定合計に対して切り捨て）が加わります。カードごとに消費税区分（全体設定に従う／税込み／税別）を指定した場合はカード側が優先され、税込カードと税別カードが混在した申込では税別カード分だけに消費税が加わります。過去の申込は変わりません。</p>
       <label>所在地</label><input id="sAddr"><label>営業時間</label><input id="sHours"><label>古物商許可番号</label><input id="sPermit"><label>宅配送付先</label><input id="sShip">
@@ -4887,6 +4888,28 @@ function updateTaxNotes(){
 }
 $('#aTaxMode').onchange=updateTaxNotes;
 $('#eTaxMode').onchange=updateTaxNotes;
+/* SHOP-LOGO-START 店舗アイコン・ロゴ：横長ロゴも切り取らず縦横比そのまま保存する。
+   大きい画像だけ最大1024×512へ比例縮小（拡大はしない）。PNGは透過保持。 */
+function shopLogoSize(w,h){const s=Math.min(1,1024/w,512/h);return {w:Math.max(1,Math.round(w*s)),h:Math.max(1,Math.round(h*s))};}
+function shopLogoDataUrl(file){
+  return new Promise(resolve=>{
+    const url=URL.createObjectURL(file);const img=new Image();
+    img.onload=()=>{
+      try{
+        const sz=shopLogoSize(img.naturalWidth,img.naturalHeight);
+        const cv=document.createElement('canvas');cv.width=sz.w;cv.height=sz.h;
+        const ctx=cv.getContext('2d');
+        if(file.type!=='image/png'){ctx.fillStyle='#ffffff';ctx.fillRect(0,0,cv.width,cv.height);}
+        ctx.drawImage(img,0,0,cv.width,cv.height);
+        URL.revokeObjectURL(url);
+        resolve(file.type==='image/png'?cv.toDataURL('image/png'):cv.toDataURL('image/jpeg',0.9));
+      }catch(e){URL.revokeObjectURL(url);resolve(null);}
+    };
+    img.onerror=()=>{URL.revokeObjectURL(url);resolve(null);};
+    img.src=url;
+  });
+}
+/* SHOP-LOGO-END */
 function renderShopIconAdmin(){
   const url=(adminData&&adminData.settings&&adminData.settings.shopIcon)||'';
   const pv=$('#sIconPreview'); if(pv)pv.innerHTML=url?`<img class="shopIconPreview" src="${esc(url)}" alt="">`:'<span class="mut">未設定</span>';
@@ -4895,10 +4918,8 @@ function renderShopIconAdmin(){
 $('#sIconSet').onclick=async()=>{
   const f=$('#sIconFile').files[0];
   if(!f){msg('アイコン画像ファイルを選んでください');return;}
-  const data=await openCropEditor(f,{ratio:1,outW:256,outH:256,
-    hintCrop:'画像をドラッグして位置を調整し、スライダーで拡大・縮小できます。枠（正方形）が店名の横のアイコン表示範囲です。',
-    hintFit:'写真全体を枠（正方形）に収めて表示します。余白の色を選べます。'});
-  if(!data){msg('アイコンの設定をキャンセルしました');return;}
+  const data=await shopLogoDataUrl(f);
+  if(!data){msg('画像を読み込めませんでした。JPEG/PNG画像を選んでください');return;}
   try{await api('/api/admin/shop-icon',{method:'POST',headers:aHead(),body:JSON.stringify({data})});
     $('#sIconFile').value='';msg('店舗アイコンを設定しました',1);loadAdmin();loadPublic();}catch(e){msg(e.message);}
 };
