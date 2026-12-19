@@ -294,9 +294,10 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--ink);box
 /* 店名ヘッダー行（リスト画面） */
 .shopHead{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 0 2px}
 .shopHead .shopName{font-size:20px;font-weight:800;color:var(--ink);cursor:pointer;line-height:1.3}
-.shopHead .shopNameWrap{display:flex;align-items:center;gap:8px;min-width:0}
-.shopIcon{height:40px;width:auto;max-width:180px;border-radius:8px;object-fit:contain;flex:none;border:1px solid var(--line);background:#fff}
-.shopIconPreview{height:56px;width:auto;max-width:240px;border-radius:8px;object-fit:contain;border:1px solid var(--line);background:#fff;vertical-align:middle}
+.shopHead .shopNameWrap{display:flex;align-items:center;gap:8px;min-width:0;flex:1 1 auto;overflow:hidden}
+.shopIcon{height:48px;width:auto;max-width:220px;object-fit:contain;flex:0 1 auto;min-width:0;cursor:pointer}
+.shopIcon.logoOnly{height:64px;max-width:280px}
+.shopIconPreview{height:64px;width:auto;max-width:280px;object-fit:contain;vertical-align:middle}
 /* ランクアイコン（ランク名の横。未設定時は表示しない） */
 .rankIcon{width:20px;height:20px;border-radius:50%;object-fit:cover;vertical-align:-4px;margin-right:4px;border:1px solid var(--line);background:#fff}
 .rankIconLg{width:28px;height:28px;vertical-align:-7px}
@@ -391,7 +392,7 @@ footer{padding-bottom:8px}
 .memberCardHead{display:flex;align-items:center;gap:8px;min-width:0}
 .memberCardHead .mcShop{font-size:17px;font-weight:800;color:var(--mc-ink,var(--ink));line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .memberCardHead .mcLabel{margin-left:auto;flex:none;font-size:13px;font-weight:700;color:var(--mc-sub,var(--ink-sub))}
-.memberCardHead .shopIcon{height:32px;max-width:140px}
+.memberCardHead .shopIcon{height:44px;max-width:200px}
 .memberCard .mcName{font-size:18px;font-weight:700;margin-top:12px;color:var(--mc-ink,var(--ink))}
 .memberCard .mcRank{font-size:13px;color:var(--mc-sub,var(--ink-sub));margin-top:2px}
 .memberCard .mcRank b{color:var(--mc-ink,var(--ink))}
@@ -1087,8 +1088,8 @@ tr.memberHit td{background:var(--acc-soft)}
       <div id="aRanks"></div>
       <div class="row"><button type="button" class="btn" id="aAddRank">ランクを追加</button><button class="btn primary" id="aSaveRanks">ランク条件を保存</button></div>
       <h3>店舗情報</h3>
-      <label>店名</label><input id="sName">
-      <label>店舗アイコン・ロゴ（店名の横に表示。横長ロゴもそのまま使えます。未設定なら店名のみ表示）</label>
+      <label>店名（ロゴ画像だけを表示する場合は空欄でOK）</label><input id="sName" placeholder="空欄＋ロゴ画像＝画像のみ表示">
+      <label>店舗アイコン・ロゴ（そのまま店名として表示できます。店名を空欄にすると画像だけ大きく表示。枠は付きません）</label>
       <div class="row" style="align-items:center"><span id="sIconPreview"></span><input id="sIconFile" type="file" accept="image/jpeg,image/png" style="flex:1"></div>
       <div class="row"><button type="button" class="btn" id="sIconSet">アイコン・ロゴを設定</button><button type="button" class="btn hidden" id="sIconDel">アイコンを削除</button></div>
       <p class="mut">JPEG/PNG。横長のロゴも切り取らず、そのままの縦横比で保存されます（大きい画像は自動で縮小）。</p>
@@ -1423,23 +1424,30 @@ function renderLegal(){
 }
 /* 店舗アイコンをお客様画面の店名の左に表示する。未設定なら要素自体を作らず、
    店名のみの従来レイアウトのまま（余白も生じない） */
-function renderShopIcon(url){
+function renderShopIcon(url,name){
   const wrap=$('#shopNameWrap'); if(!wrap)return;
+  const nm=String(name==null?'':name).trim();
   let img=$('#shopIconImg');
+  const tsn=$('#topShopName');
   if(url){
-    if(!img){img=document.createElement('img');img.id='shopIconImg';img.className='shopIcon';img.alt='';wrap.insertBefore(img,wrap.firstChild);}
-    img.src=url;
-  }else if(img)img.remove();
+    if(!img){img=document.createElement('img');img.id='shopIconImg';img.onclick=()=>show('list');wrap.insertBefore(img,wrap.firstChild);}
+    img.className='shopIcon'+(nm?'':' logoOnly');
+    img.alt=nm||'ショップロゴ'; img.src=url;
+    if(tsn){tsn.textContent=nm;tsn.style.display=nm?'':'none';}
+  }else{
+    if(img)img.remove();
+    if(tsn){tsn.textContent=nm||'カードショップ';tsn.style.display='';}
+  }
 }
 async function loadPublic(){
   pub=await api('/api/public');
   updateRegVerifyNote();
-  $('#shopTitle').textContent=pub.shop.name+' トレカ買取';
-  $('#footShop').textContent=pub.shop.name;
-  const tsn=$('#topShopName'); if(tsn)tsn.textContent=pub.shop.name;
+  {const nm=String(pub.shop.name||'').trim();$('#shopTitle').textContent=nm?nm+' トレカ買取':'トレカ買取';}
+  $('#footShop').textContent=String(pub.shop.name||'').trim();
+  
   updateSisterSite(pub);
   const rb=$('#rankingBtn'); if(rb)rb.classList.toggle('hidden',!(pub.shop&&pub.shop.rankingEnabled));
-  renderShopIcon(pub.shop.icon||'');
+  renderShopIcon(pub.shop.icon||'',pub.shop.name||'');
   renderLegal();
   $('#shopInfo').innerHTML=`所在地：${pub.shop.address||'未設定'}<br>営業時間：${pub.shop.hours||'未設定'}<br>古物商許可番号：${pub.shop.permitNumber||'未設定'}<br>宅配送付先：${pub.shop.shippingAddress||'未設定'}`;
   const cs=$('#catSel'); cs.innerHTML='<option value="">すべてのカテゴリ</option>'+pub.categories.map(c=>`<option>${c}</option>`).join('');
@@ -2409,12 +2417,12 @@ function rankTierCount(){const tiers=(pub&&Array.isArray(pub.rankTiers)&&pub.ran
    バーコード・会員番号（バーコードの下に印字）を表示する */
 function memberCardHtml(member,shop,rank){
   if(!member||!member.memberNumber)return '';
-  const shopName=(shop&&shop.name)||'カードショップ';
+  const shopName=String((shop&&shop.name)||'').trim();
   const icon=(shop&&shop.icon)||'';
   const rankName=rank&&rank.tier?rank.tier.name:'';
   const bonus=rank&&rank.tier?rank.tier.bonusPercent:null;
   return `<div class="memberCard ${rankCardClass(rankLevelOf(rank),rankTierCount())}">
-    <div class="memberCardHead">${icon?`<img class="shopIcon" src="${escAttr(icon)}" alt="">`:''}<span class="mcShop">${esc(shopName)}</span><span class="mcLabel">会員証</span></div>
+    <div class="memberCardHead">${icon?`<img class="shopIcon" src="${escAttr(icon)}" alt="${escAttr(shopName||'ショップロゴ')}">`:''}${shopName||!icon?`<span class="mcShop">${esc(shopName||'カードショップ')}</span>`:''}<span class="mcLabel">会員証</span></div>
     <div class="mcName">${esc(member.name||'')} さん</div>
     ${rankName?`<div class="mcRank">現在のランク：${rankIconHtml(rank.tier)}<b>${esc(rankName)}</b>${bonus!=null?`（買取 +${esc(bonus)}%）`:''}</div>`:''}
     <div class="mcBarcode" data-barcode-zoom="${escAttr(member.memberNumber)}" data-barcode-label="会員番号" role="button" tabindex="0" aria-label="バーコードを大きく表示">${code128Svg(member.memberNumber)}<div class="mcNumber">${esc(member.memberNumber)}</div></div>
@@ -4928,7 +4936,7 @@ $('#sIconDel').onclick=async()=>{
   try{await api('/api/admin/shop-icon',{method:'DELETE',headers:aHead()});
     msg('店舗アイコンを削除しました',1);loadAdmin();loadPublic();}catch(e){msg(e.message);}
 };
-$('#aSaveSettings').onclick=async()=>{try{await api('/api/admin/settings',{method:'PUT',headers:aHead(),body:JSON.stringify({shopName:$('#sName').value,address:$('#sAddr').value,hours:$('#sHours').value,permitNumber:$('#sPermit').value,shippingAddress:$('#sShip').value,taxMode:$('#sTaxMode').value,rankingEnabled:$('#sRankingEnabled').checked})});msg('保存しました',1);loadAdmin();loadPublic();}catch(e){msg(e.message);}};
+$('#aSaveSettings').onclick=async()=>{try{await api('/api/admin/settings',{method:'PUT',headers:aHead(),body:JSON.stringify({shopName:$('#sName').value.trim(),address:$('#sAddr').value,hours:$('#sHours').value,permitNumber:$('#sPermit').value,shippingAddress:$('#sShip').value,taxMode:$('#sTaxMode').value,rankingEnabled:$('#sRankingEnabled').checked})});msg('保存しました',1);loadAdmin();loadPublic();}catch(e){msg(e.message);}};
 $('#nSave').onclick=async()=>{
   const id=$('#nEditId').value;
   const payload={title:$('#nTitle').value,body:$('#nBody').value,published:$('#nPublished').checked};
