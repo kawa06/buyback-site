@@ -2205,6 +2205,11 @@ function closeSigFullscreen(save){
   overlay.remove();
   document.body.style.overflow=prevOverflow||'';
   sigFs=null;
+  /* サインが書けたら「サインして承諾する」ボタンのところへすぐ飛ぶ */
+  if(save&&target.parentNode){
+    const btn=[...target.parentNode.querySelectorAll('button')].find(b=>b.textContent.includes('サインして承諾する'));
+    if(btn&&typeof scrollFocusEl==='function')scrollFocusEl(btn,btn,'center');
+  }
 }
 window.clearSig=id=>{const cv=$('#sig-'+id);if(!cv)return;cv.getContext('2d').clearRect(0,0,cv.width,cv.height);if(sigState[id])sigState[id].drawn=false;updateSigHint(cv);};
 window.acceptWithSign=async id=>{
@@ -2850,6 +2855,138 @@ function queueTicketNo(a){
 }
 let queueScanMessage=null; /* 番号札読み取りの結果（番号一致など）。再描画でも消えないよう保持 */
 function queueScanMsg(t,ok){queueScanMessage=t?{text:t,ok:!!ok}:null;}
+
+/* ---- 店頭手順の自動スクロール（§96）：すること済んだら次のボタンのところへすぐ飛ぶ ---- */
+function scrollFocusEl(el,focusEl,block){
+  if(!el)return false;
+  el.scrollIntoView({behavior:'smooth',block:block||'start'});
+  if(focusEl)setTimeout(()=>{try{focusEl.focus({preventScroll:true});}catch(e){focusEl.focus();}},80);
+  return true;
+}
+function elVisible(el){return !!el&&!el.classList.contains('hidden')&&el.getClientRects().length>0;}
+/* 手順ウィザードの「いまやるボタン」へ飛んでフォーカスする。
+   preferNextCustomer=true なら「次のお客様を受け付ける」ボタンを優先する */
+function scrollToWizardAction(preferNextCustomer){
+  if(adminSec!=='aSecMembers')showAdminSec('aSecMembers');
+  renderStoreWizard();
+  const panel=document.getElementById('aStoreWizard');
+  const btn=(preferNextCustomer&&document.getElementById('wizardNextCustomerBtn'))
+    ||document.getElementById('wizardMainBtn');
+  return scrollFocusEl(panel,btn,'start');
+}
+/* 査定入力（会員詳細 scan-／申込一覧のどちらか表示中）へ飛び、追加欄にフォーカスする */
+function scrollToAssessment(aid){
+  const boxes=[document.getElementById('scan-as-'+aid),document.getElementById('as-'+aid)];
+  const box=boxes.find(elVisible)||boxes.find(Boolean);
+  if(box&&elVisible(box)){
+    const input=box.querySelector('input[id^="addCardSearch-"]')
+      ||box.querySelector('input[id^="addFreeName-"]')
+      ||box.querySelector('input[id^="pr-"]');
+    return scrollFocusEl(box,input,'start');
+  }
+  const row=document.getElementById('cr-app-'+aid)||document.getElementById('cr-history-'+aid);
+  return scrollFocusEl(row,null,'start');
+}
+/* 最終確認（返却チェック・紙サイン完了ボタン）へ飛ぶ */
+function scrollToFinalCheck(aid){
+  const boxes=['wiz','app','scan'].map(ctx=>document.getElementById('finalCheck-'+ctx+'-'+aid));
+  const box=boxes.find(elVisible);
+  if(!box)return scrollToWizardAction(false);
+  const paper=box.querySelector('button[id^="paperBtn-"]:not([disabled])');
+  const check=box.querySelector('input[class^="retCheck-"]:not(:checked)');
+  return scrollFocusEl(box,paper||check,'center');
+}
+function scrollToScanInput(){
+  if(adminSec!=='aSecMembers')showAdminSec('aSecMembers');
+  const input=document.getElementById('aScanInput');
+  if(input){scrollFocusEl(input,input,'center');setTimeout(()=>input.select(),120);}
+}
+/* ---- 印刷（§96）：別ウィンドウは開かず同一ウィンドウで印刷する。
+   非同期の準備（画像取得など）の後に window.print() を呼ぶと iPhone で印刷画面が
+   開かないことがあるため、一括印刷は準備完了後に大きな「印刷する」ボタンを出し、
+   タップ（ユーザー操作）の中で印刷する。失敗は画面上部だけでなくその場にも出す ---- */
+function printError(t){
+  msg(t);
+  const m=document.getElementById('msg');
+  if(m)m.scrollIntoView({behavior:'smooth',block:'start'});
+}
+function setPrintArea(cls,html){
+  const idDoc=document.getElementById('idDocPrint');
+  if(idDoc)idDoc.innerHTML=''; /* 前回の本人確認印刷が混ざらないように消す */
+  const area=document.getElementById('printArea');
+  area.className=cls; area.innerHTML=html;
+  return area;
+}
+function doPrint(label){
+  try{window.print();return true;}
+  catch(e){printError((label||'印刷')+'の印刷画面を開けませんでした：'+e.message+'。もう一度ボタンを押してください');return false;}
+}
+let printReadyAction=null;
+function showPrintReady(title,desc,onPrint){
+  closePrintReady();
+  printReadyAction=onPrint;
+  const wrap=document.createElement('div');
+  wrap.id='printReadyWrap'; wrap.className='cropWrap';
+  wrap.setAttribute('role','dialog'); wrap.setAttribute('aria-label',title);
+  wrap.innerHTML=`<div class="cropPanel" style="text-align:center">
+    <div style="font-size:22px;font-weight:800;margin:6px 0">${esc(title)}</div>
+    <p class="mut" style="font-size:16px">${esc(desc)}</p>
+    <button type="button" class="btn primary" id="printReadyBtn" style="width:100%;font-size:24px;padding:20px;font-weight:800">印刷する</button>
+    <button type="button" class="btn" id="printReadyCancel" style="width:100%;font-size:17px;padding:14px;margin-top:10px">やめる</button>
+  </div>`;
+  document.body.appendChild(wrap);
+  wrap.querySelector('#printReadyBtn').onclick=()=>{
+    const act=printReadyAction; closePrintReady();
+    if(act)act();
+  };
+  wrap.querySelector('#printReadyCancel').onclick=()=>{closePrintReady();msg('印刷をやめました');};
+  setTimeout(()=>{const b=document.getElementById('printReadyBtn');if(b)b.focus();},60);
+}
+function closePrintReady(){
+  printReadyAction=null;
+  const w=document.getElementById('printReadyWrap');
+  if(w)w.remove();
+}
+/* ---- バーコードリーダーの拾い読み（§96）----
+   何もないところ（入力欄にフォーカスがない状態）で読んでも反応する。
+   リーダーは短時間に連続入力＋Enterを送るので、通常のタイピング（間隔が空く）と
+   区別できる。入力欄の中では従来どおりその欄の処理に任せる */
+/* SCAN-CAPTURE-START */
+const SCAN_GAP_MS=50;      /* これより間隔が空いたら通常入力とみなして区切る */
+const SCAN_MIN_LEN=5;      /* 会員M+6桁／受付KB-6桁／商品C+7桁より短いものは拾わない */
+const SCAN_ENTER_MS=150;   /* 最後の文字からEnterまでの許容 */
+function scannerBufferStep(state,key,now){
+  const st=state||{buf:'',last:0};
+  if(key==='Enter'){
+    const submit=st.buf.length>=SCAN_MIN_LEN&&(now-st.last)<=SCAN_ENTER_MS?st.buf:null;
+    return {state:{buf:'',last:0},submit};
+  }
+  if(!key||key.length!==1)return {state:st,submit:null};
+  const buf=(now-st.last)>SCAN_GAP_MS?key:st.buf+key;
+  return {state:{buf:buf.length>32?key:buf,last:now},submit:null};
+}
+/* SCAN-CAPTURE-END */
+let scannerState={buf:'',last:0};
+document.addEventListener('keydown',e=>{
+  if(e.ctrlKey||e.metaKey||e.altKey||e.isComposing)return;
+  const t=e.target;
+  const tag=t&&t.tagName;
+  /* 文字を入れる欄の中では拾わない（チェックボックス等にフォーカスがある場合は拾う） */
+  const textInput=tag==='TEXTAREA'||tag==='SELECT'||(t&&t.isContentEditable)
+    ||(tag==='INPUT'&&!['checkbox','radio','button','submit','file','range','color'].includes(t.type));
+  if(textInput)return;
+  if(typeof sigFs!=='undefined'&&sigFs)return; /* 全画面サイン中は拾わない */
+  const admin=document.getElementById('view-admin');
+  const body=document.getElementById('adminBody');
+  if(!admin||admin.classList.contains('hidden')||!body||body.classList.contains('hidden'))return;
+  const r=scannerBufferStep(scannerState,e.key,Date.now());
+  scannerState=r.state;
+  if(r.submit){
+    e.preventDefault(); /* フォーカス中のボタンをEnterで押してしまわない */
+    routeScanInput(r.submit);
+  }
+},true);
+
 function renderAssessQueue(){
   const panel=document.getElementById('aAssessQueue');
   const badge=document.getElementById('aQueueBadge');
@@ -2893,7 +3030,8 @@ window.queueScanTicket=async()=>{
   const ok=await routeScanInput(raw);
   renderAssessQueue();
   const next=document.getElementById('aQueueScanInput');
-  if(next&&ok){next.value='';next.focus();}
+  /* 成功したら飛んだ先（査定入力・手順ボタン）に留まる。失敗のときだけ読み取り欄へ戻す */
+  if(next&&!ok){next.select();next.focus();}
 };
 /* キューの行タップ：その申込の査定入力を開く（入力中の他の査定は下書き保持） */
 window.openQueueAssessment=aid=>{
@@ -2904,17 +3042,16 @@ window.openQueueAssessment=aid=>{
   const se=$('#aAppSearch'); if(se)se.value='';
   showAdminSec('aSecApps');
   renderAdminApps();
-  const row=document.getElementById('cr-app-'+aid);
-  if(row)row.scrollIntoView({behavior:'smooth',block:'start'});
+  scrollToAssessment(aid);
 };
 /* 査定画面から次のお客様の受付へ：会員読み取り欄へ移動する（入力中の査定は保持） */
 window.nextCustomerReception=()=>{
   captureAssessDrafts();
   showAdminSec('aSecMembers');
-  window.scrollTo(0,0);
   scanMsg('次のお客様の会員証を読み取ってください（会員番号の手入力・下の一覧から選択でも大丈夫です）。入力中の査定は保持されています。',true);
   const input=$('#aScanInput');
-  if(input){input.value='';input.focus();}
+  if(input)input.value='';
+  scrollToScanInput();
 };
 /* 1件終わったら次へ（§91）：店頭のお客様が完了したら、査定待ちの次のお客様の査定へ
    自動で飛ぶ。次がいなければ店頭受付画面（会員読み取り）へ戻る */
@@ -2931,11 +3068,11 @@ async function goNextAfterStoreDone(finishedAid,doneMsg){
   currentAssessAppId=null;
   showAdminSec('aSecMembers');
   renderStoreWizard();
-  window.scrollTo(0,0);
   scanMsg('査定待ちのお客様はいません。次のお客様の会員証を読み取ってください。',true);
   msg(`${doneMsg} 査定待ちはいないので店頭受付画面に戻りました`,1);
   const input=$('#aScanInput');
-  if(input){input.value='';input.focus();}
+  if(input)input.value='';
+  scrollToScanInput();
   return 'reception';
 }
 function isStoreApp(aid){
@@ -2970,7 +3107,7 @@ function renderStoreWizard(){
     WIZARD_LABELS.map((label,i)=>{const n=i+1,done=n<step,now=n===step;
       return `<span style="flex:1;min-width:70px;text-align:center;padding:9px 2px;border-radius:8px;font-size:13px;font-weight:${now?'800':'400'};background:${now?'#c8102e':done?'#e6f4ea':'#f1f1f1'};color:${now?'#fff':done?'#137333':'#666'}">${done?'✓ ':''}${n} ${label}</span>`;}).join('<span style="align-self:center;color:#999">›</span>')+`</div>`;
   let title='',desc='',action='',extra='';
-  const big=(label,onclick,cls)=>`<button type="button" class="btn ${cls||'primary'}" style="width:100%;font-size:22px;padding:18px;font-weight:800" onclick="${onclick}">${label}</button>`;
+  const big=(label,onclick,cls)=>`<button type="button" id="wizardMainBtn" class="btn ${cls||'primary'}" style="width:100%;font-size:22px;padding:18px;font-weight:800" onclick="${onclick}">${label}</button>`;
   if(step===1){
     title=hasMember?`1 受付：${esc(scanMember.name)} さん`:'1 受付：お客様の会員証を読み取る';
     desc=hasMember?'ボタンを押すと番号札（お客様用・店用）が2枚出て、査定に進みます。':'下の読み取り欄で会員証を読み取るか、会員番号を入力してください。';
@@ -2988,7 +3125,7 @@ function renderStoreWizard(){
     title=`4 辞める選択：番号札${esc(queueTicketNo(app))}（${esc(app.customer?app.customer.name:'')} 様）`;
     desc='辞めるカードがあれば査定画面で「辞める」を選んでください。なければそのまま次へ。';
     action=big('辞めるカードを選ぶ',`openQueueAssessment('${app.id}')`);
-    extra=`<button type="button" class="btn green" style="width:100%;font-size:20px;padding:16px;font-weight:800;margin-top:8px" onclick="wizardSetStage('${app.id}',5)">選び終わった・次へ（確定サイン）</button>`;
+    extra=`<button type="button" id="wizardStageNextBtn" class="btn green" style="width:100%;font-size:20px;padding:16px;font-weight:800;margin-top:8px" onclick="wizardSetStage('${app.id}',5)">選び終わった・次へ（確定サイン）</button>`;
   }else if(step===5){
     title=`5 確定サイン：番号札${esc(queueTicketNo(app))}（${esc(app.customer?app.customer.name:'')} 様）`;
     desc='確定票をA4で2枚印刷し、店用にサインをもらってください。辞める分を返したらチェックして完了にします。';
@@ -3000,7 +3137,7 @@ function renderStoreWizard(){
     action=big('次へ進む',`goNextAfterStoreDone('${app.id}','完了しました。')`,'green');
   }
   if(hasMember&&step>1&&(!app||app.memberId!==scanMember.id)){
-    extra+=`<button type="button" class="btn" style="width:100%;font-size:18px;padding:14px;margin-top:8px" onclick="startStoreAssessment()">次のお客様を受け付ける：${esc(scanMember.name)} さん（番号札2枚）</button>`;
+    extra+=`<button type="button" id="wizardNextCustomerBtn" class="btn" style="width:100%;font-size:18px;padding:14px;margin-top:8px" onclick="startStoreAssessment()">次のお客様を受け付ける：${esc(scanMember.name)} さん（番号札2枚）</button>`;
   }
   const back=app&&step>=4&&step<=5?`<button type="button" class="btn" style="margin-top:8px" onclick="wizardSetStage('${app.id}',${step-1})">← 前の手順に戻る</button>`:'';
   const queueNote=queue.length&&step!==1?`<p class="mut" style="margin:8px 0 0">査定待ち ${queue.length}件（終わったら自動で次へ進みます）</p>`:'';
@@ -3008,9 +3145,9 @@ function renderStoreWizard(){
     <div style="font-size:21px;font-weight:800;margin:6px 0">${title}</div>
     <p class="mut" style="margin:0 0 12px;font-size:16px">${desc}</p>${action}${extra}${back}${queueNote}`;
 }
-window.wizardFocusScan=()=>{const i=$('#aScanInput');if(i){i.scrollIntoView({behavior:'smooth',block:'center'});i.focus();}};
-window.wizardSetStage=(aid,stage)=>{wizardStage[aid]=stage;renderStoreWizard();const p=document.getElementById('aStoreWizard');if(p)p.scrollIntoView({behavior:'smooth',block:'start'});};
-window.wizardPrintSheet=aid=>{printAssessmentSheet(aid);wizardStage[aid]=4;renderStoreWizard();};
+window.wizardFocusScan=()=>scrollToScanInput();
+window.wizardSetStage=(aid,stage)=>{wizardStage[aid]=stage;currentAssessAppId=aid;scrollToWizardAction(false);};
+window.wizardPrintSheet=aid=>{wizardStage[aid]=4;currentAssessAppId=aid;printAssessmentSheet(aid);scrollToWizardAction(false);};
 function compactNorm(s){return String(s==null?'':s).toLowerCase().replace(/[\s\-()（）]/g,'');}
 function appMatchesSearch(a,q){
   const n=compactNorm(q); if(!n)return true;
@@ -3488,6 +3625,9 @@ window.setReturnItem=async(aid,idx,st)=>{
     await api(`/api/admin/applications/${aid}/return-item`,{method:'POST',headers:aHead(),body:JSON.stringify({index:idx,returnStatus:st})});
     msg('返送ステータスを更新しました',1); await loadAdmin(); loadPublic();
     if(scanMember)await refreshScanDetail(aid);
+    /* 再描画で位置がずれないよう、操作した明細の行へ戻す（辞める選択を続けられる） */
+    const row=[document.getElementById('assessRow-scan-'+aid+'-'+idx),document.getElementById('assessRow-'+aid+'-'+idx)].find(elVisible);
+    if(row)scrollFocusEl(row,row.querySelector('button[data-return-btn]'),'center');
   }catch(e){msg(e.message);}
 };
 /* 本人確認ステータスのバッジ（お客様一覧・本人確認管理で共通） */
@@ -3574,8 +3714,10 @@ async function lookupApplicationByNumber(raw){
     openAppIds.add(a.id); openAssessIds.add(a.id);
     showAdminSec('aSecApps'); renderAdminApps();
   }
-  const row=document.getElementById('cr-'+(appIsFinished(a)?'history':'app')+'-'+a.id);
-  if(row)row.scrollIntoView({behavior:'smooth',block:'start'});
+  if(appIsFinished(a)){
+    const row=document.getElementById('cr-history-'+a.id);
+    if(row)row.scrollIntoView({behavior:'smooth',block:'start'});
+  }else scrollToAssessment(a.id);
   const text=wasCurrent
     ?`番号一致：${number}（${name} 様）は、いま開いている査定と合っています`
     :queueIndex>=0
@@ -3599,6 +3741,9 @@ async function lookupMemberByNumber(raw,focusAppId,opts){
     renderScanMemberDetail(r.member,focusAppId);
     renderAdminMembers();
     scanMsg(r.member.withdrawn?`会員番号 ${number} は退会済みです`:`会員 ${r.member.name} さん（${number}）を開きました`,!r.member.withdrawn);
+    /* 会員証を読み取ったら、次に押すボタン（店頭受付／次のお客様を受け付ける）へすぐ飛ぶ。
+       更新（refreshScanDetail）経由では飛ばさない */
+    if(!opts&&!r.member.withdrawn)scrollToWizardAction(!!currentStoreApp());
     return true;
   }catch(e){
     /* 見つからない会員で前の会員の詳細が残ると誤って査定しかねないため、詳細を閉じる */
@@ -3745,6 +3890,7 @@ window.toggleScanAssess=(aid,forceOpen)=>{
   }
   if(forceOpen)box.classList.remove('hidden');
   else box.classList.toggle('hidden');
+  if(!box.classList.contains('hidden'))scrollToAssessment(aid);
 };
 function updateScanKindOptions(){
   const sel=$('#scanCardSel'), kindSel=$('#scanKindSel');
@@ -3822,16 +3968,20 @@ window.startStoreAssessment=async()=>{
       }
     }catch(e){ticketMsg='番号札の印刷に失敗しました（申込カードの「番号札（レシート2枚）」から出し直せます）。';}
     if(returnTarget){
-      /* 査定の途中で受け付けた分は査定待ちに入れ、番号札を出した後はすぐ査定中だった画面へ戻る */
+      /* 査定の途中で受け付けた分は査定待ちに入れ、番号札を出し終わったら
+         すぐに査定中だったお客様の査定入力へ戻る（同じ人を二重受付しないよう会員詳細は閉じる） */
       msg(`店頭受付しました（受付番号：${r.number}）。${ticketMsg}このお客様は査定待ちに入れました。査定中だったお客様の画面に戻ります`,1);
+      scanMember=null; scanItems=[]; scanFreeItems=[];
+      const detail=$('#aMemberDetail'); if(detail)detail.innerHTML='';
+      currentAssessAppId=returnTarget.id;
       await lookupApplicationByNumber(returnTarget.number);
+      scrollToAssessment(returnTarget.id);
       return;
     }
     msg(`店頭受付しました（受付番号：${r.number}）。${ticketMsg}カードは下の査定画面で何枚でも追加できます`,1);
     currentAssessAppId=r.application.id; wizardStage[r.application.id]=2;
-    await lookupMemberByNumber(scanMember.memberNumber,r.application.id);
-    const box=$('#scan-as-'+r.application.id);
-    if(box)box.scrollIntoView({behavior:'smooth',block:'start'});
+    await lookupMemberByNumber(scanMember.memberNumber,r.application.id,{switchSection:true});
+    scrollToAssessment(r.application.id);
   }catch(e){scanStartMsg(e.message);}
 };
 window.clearScanSig=aid=>{
@@ -3868,10 +4018,10 @@ function bindScanInputs(){
   const scanInput=$('#aScanInput');
   if(scanInput){
     scanInput.addEventListener('keydown',e=>{
-      if(e.key==='Enter'){e.preventDefault();routeScanInput(scanInput.value).then(()=>{scanInput.select();});}
+      if(e.key==='Enter'){e.preventDefault();routeScanInput(scanInput.value).then(ok=>{if(!ok)scanInput.select();});}
     });
     const btn=$('#aScanBtn');
-    if(btn)btn.onclick=()=>routeScanInput(scanInput.value).then(()=>{scanInput.select();});
+    if(btn)btn.onclick=()=>routeScanInput(scanInput.value).then(ok=>{if(!ok)scanInput.select();});
   }
   const search=$('#aMemberSearch');
   if(search){
@@ -4130,20 +4280,27 @@ function assessPrintApp(aid){
 /* ①査定結果票 A4 1枚（サイン欄なし）。渡した後、辞める分を選んでもらう */
 window.printAssessmentSheet=aid=>{
   const a=assessPrintApp(aid); if(!a)return;
-  const area=$('#printArea');
-  area.className='assess';
-  area.innerHTML=assessmentSheetHtml(a,adminData.settings&&adminData.settings.shopName,new Date().toLocaleString('ja-JP'),{signature:false});
+  setPrintArea('assess',assessmentSheetHtml(a,adminData.settings&&adminData.settings.shopName,new Date().toLocaleString('ja-JP'),{signature:false}));
   msg('A4で1枚印刷してください。辞める分は査定入力で「辞める（返却する）」を選んでから、「確定・サイン用 A4 2枚」を印刷してください',1);
-  window.print();
+  doPrint('査定結果票');
+  /* 印刷したら次の手順（辞める選択）のボタンへすぐ飛ぶ（再印刷で手順を戻さない） */
+  if(a.method==='store'&&(!wizardStage[aid]||wizardStage[aid]<4)){
+    wizardStage[aid]=4; currentAssessAppId=aid; scrollToWizardAction(false);
+  }
 };
 /* ②確定・サイン用 A4 2枚（お客様用・店用）。店用にサインしてもらって終わり */
 window.printAssessmentSheetFinal=aid=>{
   const a=assessPrintApp(aid); if(!a)return;
-  const area=$('#printArea');
-  area.className='assess';
-  area.innerHTML=assessmentSheetFinalHtml(a,adminData.settings&&adminData.settings.shopName,new Date().toLocaleString('ja-JP'));
+  setPrintArea('assess',assessmentSheetFinalHtml(a,adminData.settings&&adminData.settings.shopName,new Date().toLocaleString('ja-JP')));
   msg('A4で2枚印刷してください（1枚目＝お客様用、2枚目＝店用）。店用にサインをもらい、辞める分を返したら下の確認チェックを付けて「紙サイン済み・完了にする」を押してください',1);
-  window.print();
+  doPrint('確定票');
+  /* 印刷したら返却確認・完了ボタンのところへすぐ飛ぶ */
+  if(a.method==='store'){
+    wizardStage[aid]=5; currentAssessAppId=aid;
+    if(adminSec!=='aSecMembers')showAdminSec('aSecMembers');
+    renderStoreWizard();
+    scrollToFinalCheck(aid);
+  }
 };
 /* 査定結果票の印刷ボタン（申込詳細・履歴・会員詳細共通）。
    ①A4 1枚 → 辞める分を選択 → ②確定・サイン用A4 2枚（§84）。
@@ -4177,7 +4334,7 @@ function adminFinalCheckHtml(a,ctx){
     ${decl.map(x=>`<label style="display:block;margin:8px 0;font-size:16px"><input type="checkbox" class="retCheck-${ctx}-${a.id}" data-idx="${x._i}" style="width:auto;transform:scale(1.4);margin-right:8px" ${x.returnStatus==='返送済み'?'checked':''} onchange="updatePaperBtn('${ctx}','${a.id}')"> ${esc(x.name)}${x.grade?`（状態${esc(x.grade)}）`:''} を返した</label>`).join('')}
   </div>`:'';
   const allDone=!decl.length||decl.every(x=>x.returnStatus==='返送済み');
-  return `<div style="margin-top:10px">${checks}
+  return `<div id="finalCheck-${ctx}-${a.id}" style="margin-top:10px">${checks}
     ${canPaper?payMethodChoiceHtml(a,ctx):''}
     <div class="row" style="margin-top:8px">
     ${canPaper?`<button type="button" class="btn green" id="paperBtn-${ctx}-${a.id}" style="font-size:17px;padding:12px 18px" ${allDone?'':'disabled'} onclick="acceptPaper('${a.id}','${ctx}')">紙サイン済み・完了にする</button>
@@ -4189,7 +4346,12 @@ function adminFinalCheckHtml(a,ctx){
 window.updatePaperBtn=(ctx,aid)=>{
   const boxes=[...document.querySelectorAll(`.retCheck-${ctx}-${aid}`)];
   const btn=document.getElementById(`paperBtn-${ctx}-${aid}`);
-  if(btn)btn.disabled=!boxes.every(b=>b.checked);
+  if(btn){
+    const wasDisabled=btn.disabled;
+    btn.disabled=!boxes.every(b=>b.checked);
+    /* 全部返したチェックが付いたら、完了ボタンへすぐ飛ぶ */
+    if(wasDisabled&&!btn.disabled)scrollFocusEl(btn,btn,'center');
+  }
 };
 function checkedReturnedIndexes(ctx,aid){
   return [...document.querySelectorAll(`.retCheck-${ctx}-${aid}`)].filter(b=>b.checked).map(b=>parseInt(b.dataset.idx,10));
@@ -4225,6 +4387,7 @@ window.refreshAdminApp=async aid=>{
     if(scanMember)await refreshScanDetail(aid);
     const a=adminData&&(adminData.applications||[]).find(x=>x.id===aid);
     msg(a?`最新に更新しました（状態：${a.status}${a.signature?'／サイトでサイン済み':''}）`:'最新に更新しました',1);
+    if(a&&a.method==='store'){currentAssessAppId=aid;scrollToFinalCheck(aid);}
   }catch(e){msg(e.message);}
 };
 function refreshBtnHtml(a){return `<button type="button" class="btn" onclick="refreshAdminApp('${a.id}')">更新</button>`;}
@@ -4352,19 +4515,28 @@ function numberTicketHtml(app,shopName,nowText){
 }
 /* PRINT-END */
 function printLabels(cards,size){
-  /* 同じカードは1枚だけ（在庫・申込数分は印刷しない）。一度に最大200枚 */
-  const seen=new Set();
-  const list=(cards||[]).filter(c=>c&&c.barcodeNumber&&!seen.has(c.id)&&seen.add(c.id)).slice(0,200);
-  if((cards||[]).length>200)msg('一度に印刷できるラベルは200枚までのため、最初の200枚だけ印刷します');
-  if(!list.length){msg('印刷するカードが選択されていません');return;}
-  const s=size||($('#labelSize')||{}).value||'medium';
-  const area=$('#printArea');
-  /* 用紙サイズ（@page）を選択に合わせる：A4面付け／Brother QL 62×29／62×100 */
-  area.className=s==='ql62x29'?'labels-ql62x29':s==='ql62x100'?'labels-ql62x100':s==='aone72295'?'labels-aone72295':'labels';
-  area.innerHTML=labelSheetHtml(list,s);
-  /* ここでは記録しない。印刷後に確認（askLabelPrinted）でOKのときだけ記録する */
-  pendingLabelPrint={cardIds:list.map(c=>c.id),startedAt:Date.now()};
-  window.print();
+  /* 同じカードは1枚だけ（在庫・申込数分は印刷しない）。一度に最大200枚。
+     別ウィンドウは開かず同一ウィンドウで印刷する（ポップアップブロック回避） */
+  try{
+    const seen=new Set();
+    const all=(cards||[]).filter(c=>c&&!seen.has(c.id)&&seen.add(c.id));
+    const list=all.filter(c=>c.barcodeNumber).slice(0,200);
+    if(!list.length){
+      printError(all.length?'選択したカードにバーコード番号が無いため印刷できません。カードを保存し直すと番号が付きます':'印刷するカードが選択されていません。カードを選んでから押してください');
+      return;
+    }
+    const s=size||($('#labelSize')||{}).value||'medium';
+    const cls=s==='ql62x29'?'labels-ql62x29':s==='ql62x100'?'labels-ql62x100':s==='aone72295'?'labels-aone72295':'labels';
+    setPrintArea(cls,labelSheetHtml(list,s));
+    if(all.length>list.length)msg(`ラベル${list.length}枚を印刷します（バーコード番号なし・上限200枚のため${all.length-list.length}枚は除きました）`,1);
+    else msg(`ラベル${list.length}枚を印刷します`,1);
+    /* ここでは記録しない。印刷後に確認（askLabelPrinted）でOKのときだけ記録する */
+    pendingLabelPrint={cardIds:list.map(c=>c.id),startedAt:Date.now()};
+    if(!doPrint('ラベル'))pendingLabelPrint=null;
+  }catch(e){
+    pendingLabelPrint=null;
+    printError('ラベルの印刷に失敗しました：'+e.message+'。もう一度押してください');
+  }
 }
 /* ブラウザ印刷の記録は「印刷画面を開いた／ボタンを押した」だけでは行わない。
    印刷ダイアログから戻った後（afterprint）に「印刷しましたか？」と確認し、
@@ -4605,8 +4777,9 @@ function recordSheetHtml(a,opts){
    画像を含める選択のときだけ管理トークン付き経路で blob 化して埋め込む */
 async function printTransactionRecords(ids,includeIdImage){
   const apps=(ids||[]).map(id=>(adminData&&adminData.applications||[]).find(a=>a.id===id)).filter(Boolean);
-  if(!apps.length){msg('印刷する申込が選択されていません');return;}
-  if(apps.length>100){msg('一度に印刷できる取引記録は100件までです。検索で絞ってから印刷してください');return;}
+  if(!apps.length){printError('印刷する申込が選択されていません。申込を選んでから押してください');return;}
+  if(apps.length>100){printError('一度に印刷できる取引記録は100件までです。検索で絞ってから印刷してください');return;}
+  msg(`取引記録${apps.length}件の印刷を準備しています…`,1);
   const blobUrls=[];
   try{
     let idvByMember={};
@@ -4627,25 +4800,30 @@ async function printTransactionRecords(ids,includeIdImage){
       }
     }
     const nowText=new Date().toLocaleString('ja-JP');
-    const area=$('#printArea');
-    area.className='record';
-    area.innerHTML=apps.map((a,i)=>recordSheetHtml(a,{
+    const area=setPrintArea('record',apps.map((a,i)=>recordSheetHtml(a,{
       shopName:adminData.settings&&adminData.settings.shopName,
       nowText,index:i,total:apps.length,includeIdImage:!!includeIdImage,
       idVerify:a.memberId?idvByMember[a.memberId]||null:null,
       idImageUrl:a.memberId?idImageByMember[a.memberId]||'':'',
-    })).join('');
+    })).join(''));
     /* 画像（サイン・証跡・本人確認）の読み込みを待ってから印刷する（最大5秒） */
     await Promise.race([
       Promise.all([...area.querySelectorAll('img')].map(img=>img.complete?Promise.resolve()
         :new Promise(res=>{img.onload=res;img.onerror=res;}))),
       new Promise(res=>setTimeout(res,5000)),
     ]);
-    msg(`取引記録${apps.length}件を印刷します（用紙A4・倍率100%）。個人情報を含むため保管にご注意ください`,1);
-    /* ここでは記録しない。印刷後に確認（askRecordPrinted）でOKのときだけ印刷済みとして記録する */
-    pendingRecordPrint={ids:apps.map(a=>a.id),startedAt:Date.now()};
-    window.print();
-  }catch(e){msg('取引記録の印刷に失敗しました：'+e.message);}
+    /* 準備（画像取得など）が非同期のため、そのまま window.print() すると
+       iPhoneで印刷画面が開かないことがある。大きなボタンを出してタップで印刷する */
+    const ids=apps.map(a=>a.id);
+    showPrintReady(`取引記録 ${apps.length}件の準備ができました`,
+      '用紙A4・倍率100%で印刷します。個人情報を含むため保管にご注意ください。',
+      ()=>{
+        msg(`取引記録${apps.length}件を印刷します（用紙A4・倍率100%）`,1);
+        /* ここでは記録しない。印刷後に確認（askRecordPrinted）でOKのときだけ印刷済みとして記録する */
+        pendingRecordPrint={ids,startedAt:Date.now()};
+        if(!doPrint('取引記録'))pendingRecordPrint=null;
+      });
+  }catch(e){printError('取引記録の印刷に失敗しました：'+e.message+'。もう一度押してください');}
   finally{
     if(blobUrls.length){
       const revoke=()=>blobUrls.forEach(u=>URL.revokeObjectURL(u));
@@ -5197,10 +5375,13 @@ window.printIdDoc=async mid=>{
       <img class="idimg" id="idPrintImg" src="${url}">
       <p class="ip-note">本書類は、古物営業法に基づく本人確認および取引記録のために保管・印刷したものです。</p>
     </div>`;
+    const printAreaEl=document.getElementById('printArea');
+    if(printAreaEl){printAreaEl.className='';printAreaEl.innerHTML='';} /* 前回の印刷物が混ざらないように消す */
     const img=$('#idPrintImg');
-    const doPrint=()=>{window.print(); setTimeout(()=>URL.revokeObjectURL(url),1000);};
-    if(img.complete&&img.naturalWidth)doPrint();
-    else{img.onload=doPrint; img.onerror=()=>{msg('画像の読み込みに失敗しました'); URL.revokeObjectURL(url);};}
+    const ready=()=>showPrintReady('本人確認書類の準備ができました','A4で印刷します。',
+      ()=>{doPrint('本人確認書類'); setTimeout(()=>URL.revokeObjectURL(url),60000);});
+    if(img.complete&&img.naturalWidth)ready();
+    else{img.onload=ready; img.onerror=()=>{printError('画像の読み込みに失敗しました。もう一度押してください'); URL.revokeObjectURL(url);};}
   }catch(e){msg(e.message);}
 };
 /* 明細の後追加（査定入力画面の上部）。明細0件で開始した店頭査定や、査定途中の追加用。
@@ -5347,7 +5528,10 @@ function addAppItemsHtml(a,p){
   if(['支払い完了','キャンセル','成立・振込待ち','振込手続き中','承諾済み','辞退（返送）','返送済み'].includes(a.status))return '';
   const activeCards=(adminData&&adminData.cards||[]).filter(c=>c.active);
   const d=addDraft(a.id,p);
-  return `<div class="card"><b style="font-size:17px">査定するカードを追加</b><p class="mut">リスト外は複数行まとめて追加できます。名前→Enter→枚数→Enter→査定額→Enterで次の行へ進みます。状態と査定額もその場で入れられます（複数枚は同じ状態・査定額になります）。複数行の貼り付けも行ごとに分かれます。査定保存後に追加すると、査定は未提示に戻るので再保存してください。</p>`+
+  return `<div class="card"><b style="font-size:17px">査定するカードを追加</b>`+
+    `<button type="button" class="btn primary" style="width:100%;font-size:19px;padding:16px;margin:8px 0 4px" onclick="startContCapture('${a.id}','${p}')">📸 連続撮影で査定する（撮る→入れる→次へ）</button>`+
+    `<p class="mut" style="margin:4px 0 8px">1個ずつ写真を撮って、名前・状態・査定額を入れて「次へ」を押すと、すぐ次の撮影になります。</p>`+
+    `<p class="mut">リスト外は複数行まとめて追加できます。名前→Enter→枚数→Enter→査定額→Enterで次の行へ進みます。状態と査定額もその場で入れられます（複数枚は同じ状態・査定額になります）。複数行の貼り付けも行ごとに分かれます。査定保存後に追加すると、査定は未提示に戻るので再保存してください。</p>`+
     (activeCards.length?`<label style="font-size:16px;font-weight:700">買取表から探す（カード名を入力→候補をタップで追加）</label>`+
     `<input id="addCardSearch-${p}${a.id}" placeholder="カード名を入力（例：ピカチュウ）" autocomplete="off" value="${escAttr(d.search||'')}" style="font-size:18px;padding:13px;margin:4px 0" oninput="renderCardCandidates('${a.id}','${p}')">`+
     `<div class="row"><select id="addKindSel-${p}${a.id}" style="width:auto;margin:0" aria-label="種類" onchange="renderCardCandidates('${a.id}','${p}')">${KIND_DEFS.map(k=>`<option value="${k.key}"${d.kind===k.key?' selected':''}>${k.label}</option>`).join('')}</select>`+
@@ -5366,8 +5550,8 @@ async function postAppItems(aid,p,body,focusId){
     await loadAdmin();
     if(p==='scan-')await refreshScanDetail(aid);
     else{openAssessIds.add(aid);renderAdminApps();renderAdminHistory();}
-    /* 追加後すぐ次を入れられるよう、入力欄へフォーカスを戻す */
-    if(focusId){const el=document.getElementById(focusId); if(el){el.focus(); if(el.select)el.select();}}
+    /* 追加後すぐ次を入れられるよう、入力欄へ飛んでフォーカスを戻す */
+    if(focusId){const el=document.getElementById(focusId); if(el){scrollFocusEl(el,el,'center'); setTimeout(()=>{if(el.select)el.select();},140);}}
   }catch(e){msg(e.message);}
 }
 window.addAppListedItem=(aid,p)=>{
@@ -5419,6 +5603,181 @@ window.removeAssessPhoto=(aid,p,i,n)=>{
   const box=document.getElementById('phv-'+p+aid+'-'+i);
   if(box)box.innerHTML=assessPhotosHtml(a,p,i);
 };
+/* 連続撮影モード（§97）：撮る→名前・状態・査定額を入れる→「次へ」で保存してすぐ次の撮影。
+   オーバーレイは body 直下に置くので、保存時の loadAdmin 再描画でも消えない。
+   「次へ」はタップの勢いのままカメラ入力をクリックしてから保存する
+   （iPhoneでは非同期処理の後だとカメラが開かないことがあるため）。
+   状態・査定額・名前は「前と同じ」チェックで引き継げる（初期値：状態と査定額は引き継ぐ） */
+let contCap=null;
+function contCapOverlay(){
+  let el=document.getElementById('contCapWrap');
+  if(el)return el;
+  el=document.createElement('div');
+  el.id='contCapWrap';
+  el.style.cssText='position:fixed;inset:0;z-index:200;background:#fff;overflow-y:auto;padding:14px;-webkit-tap-highlight-color:transparent';
+  document.body.appendChild(el);
+  return el;
+}
+window.startContCapture=(aid,p)=>{
+  const a=adminData&&adminData.applications.find(x=>x.id===aid); if(!a)return;
+  contCap={aid,p,count:0,photos:[],name:'',grade:'',price:'',note:'',
+    keepName:false,keepGrade:true,keepPrice:true,prev:null,saving:null,busy:false};
+  renderContCapture('start');
+  const input=document.getElementById('contCapFile');
+  if(input)input.click(); /* タップ直後にカメラを開く */
+};
+function contCapPrevLabel(){
+  if(!contCap||!contCap.prev)return '';
+  const pv=contCap.prev;
+  return `前：${esc(pv.name)}${pv.grade?'／状態'+pv.grade:''}${pv.price!==''&&pv.price!=null?'／'+yen(pv.price):''}`;
+}
+function renderContCapture(phase){
+  const el=contCapOverlay();
+  if(!contCap){el.remove();return;}
+  const a=adminData&&adminData.applications.find(x=>x.id===contCap.aid);
+  const head=`<div class="row" style="align-items:center;justify-content:space-between">
+    <b style="font-size:20px">📸 連続撮影で査定</b>
+    <span class="mut">${contCap.count?contCap.count+'個 保存済み':''}</span>
+    <button type="button" class="btn" style="padding:10px 16px" onclick="closeContCapture()">やめる</button></div>
+    ${contCap.prev?`<p class="mut" style="margin:4px 0">${contCapPrevLabel()}</p>`:''}
+    ${contCap.error?`<div class="err" style="margin:6px 0">${esc(contCap.error)}</div>`:''}`;
+  const fileInput=`<input type="file" accept="image/*" capture="environment" id="contCapFile" class="hidden" onchange="contCapPhoto(this)">`;
+  if(phase==='start'||phase==='waiting'){
+    el.innerHTML=head+fileInput+
+      `<button type="button" class="btn primary" style="width:100%;font-size:24px;padding:34px 10px;margin-top:18px" onclick="document.getElementById('contCapFile').click()">📸 ${contCap.count?'次の品を撮影する':'撮影する'}</button>
+       <p class="mut" style="text-align:center">撮ったら名前・状態・査定額を入れて「次へ」。そのまま次の撮影になります。</p>
+       ${contCap.count?`<button type="button" class="btn" style="width:100%;font-size:18px;padding:16px;margin-top:10px" onclick="closeContCapture()">完了（査定画面に戻る）</button>`:''}`;
+    return;
+  }
+  /* phase==='edit'：撮った写真＋入力欄 */
+  const c=contCap;
+  const candidates=c.name.trim()?cardSearchCandidates(c.name,adminData&&adminData.cards).slice(0,6):[];
+  el.innerHTML=head+fileInput+
+    `<div style="text-align:center;margin:8px 0">${c.photos.map(ph=>`<img src="${escAttr(ph)}" alt="品物写真" style="max-width:62%;max-height:34vh;border-radius:10px;border:1px solid #ddd;margin:2px">`).join('')}
+     <br><label class="btn" style="padding:8px 14px;cursor:pointer">📷 写真を追加<input type="file" accept="image/*" capture="environment" id="contCapFileAdd" class="hidden" onchange="contCapPhoto(this,true)"></label></div>
+     <label style="font-size:16px;font-weight:700">名前（買取表の候補をタップでもOK）</label>
+     <input id="contCapName" placeholder="カード名・品名" autocomplete="off" value="${escAttr(c.name)}" style="font-size:20px;padding:14px;margin:4px 0" oninput="contCap.name=this.value;renderContCandidates()">
+     <div id="contCapCandidates">${candidates.map(cd=>{const pr=cardKindPrice(cd,'raw',a?a.method:'store');return `<button type="button" class="btn" style="width:100%;text-align:left;font-size:17px;padding:12px;margin-top:6px" onclick="contCapPickCard('${cd.id}')"><b>${esc(cd.name)}</b>${pr!=null?`<span style="float:right;font-weight:800">${yen(pr)}</span>`:''}</button>`;}).join('')}</div>
+     <div class="row" style="margin-top:12px;align-items:center"><b style="font-size:16px">状態</b>
+       ${['A','B','C','D'].map(g=>`<button type="button" class="btn" id="contCapGrade-${g}" style="font-size:20px;padding:14px 20px;${c.grade===g?'background:#c8102e;color:#fff;border-color:#c8102e;':''}" onclick="contCapSetGrade('${g}')">${g}</button>`).join('')}</div>
+     <label style="font-size:16px;font-weight:700;display:block;margin-top:12px">査定額（円）</label>
+     <input id="contCapPrice" type="number" min="0" inputmode="numeric" placeholder="査定額" value="${escAttr(c.price)}" style="font-size:24px;padding:14px;margin:4px 0" oninput="contCap.price=this.value" onkeydown="if(event.key==='Enter'&&!event.isComposing){event.preventDefault();contCapNext();}">
+     <input id="contCapNote" placeholder="備考（任意）" value="${escAttr(c.note)}" style="font-size:16px;padding:11px;margin:4px 0" oninput="contCap.note=this.value">
+     <div class="row" style="margin:10px 0;gap:16px">
+       <label><input type="checkbox" ${c.keepGrade?'checked':''} onchange="contCap.keepGrade=this.checked"> 状態は前と同じ</label>
+       <label><input type="checkbox" ${c.keepPrice?'checked':''} onchange="contCap.keepPrice=this.checked"> 査定額は前と同じ</label>
+       <label><input type="checkbox" ${c.keepName?'checked':''} onchange="contCap.keepName=this.checked"> 名前も前と同じ</label>
+     </div>
+     <button type="button" class="btn primary" id="contCapNextBtn" style="width:100%;font-size:24px;padding:20px;margin-top:6px" onclick="contCapNext()">保存して次を撮影 ▶</button>
+     <button type="button" class="btn" style="width:100%;font-size:18px;padding:16px;margin-top:10px" onclick="contCapFinish()">保存して完了</button>
+     <button type="button" class="btn" style="width:100%;font-size:16px;padding:12px;margin-top:10px" onclick="contCapDiscard()">この品は保存せず閉じる</button>
+     <div style="height:40px"></div>`;
+  const nameEl=document.getElementById('contCapName');
+  if(nameEl&&!c.name){nameEl.focus();}
+}
+window.renderContCandidates=()=>{
+  const box=document.getElementById('contCapCandidates'); if(!box||!contCap)return;
+  const a=adminData&&adminData.applications.find(x=>x.id===contCap.aid);
+  const candidates=contCap.name.trim()?cardSearchCandidates(contCap.name,adminData&&adminData.cards).slice(0,6):[];
+  box.innerHTML=candidates.map(cd=>{const pr=cardKindPrice(cd,'raw',a?a.method:'store');return `<button type="button" class="btn" style="width:100%;text-align:left;font-size:17px;padding:12px;margin-top:6px" onclick="contCapPickCard('${cd.id}')"><b>${esc(cd.name)}</b>${pr!=null?`<span style="float:right;font-weight:800">${yen(pr)}</span>`:''}</button>`;}).join('');
+};
+window.contCapPickCard=(cardId)=>{
+  const cd=adminData&&(adminData.cards||[]).find(x=>x.id===cardId); if(!cd||!contCap)return;
+  const a=adminData.applications.find(x=>x.id===contCap.aid);
+  contCap.name=cd.name;
+  const pr=cardKindPrice(cd,'raw',a?a.method:'store');
+  if(pr!=null)contCap.price=String(pr);
+  renderContCapture('edit');
+  const priceEl=document.getElementById('contCapPrice');
+  if(priceEl){priceEl.focus();priceEl.select();}
+};
+window.contCapSetGrade=(g)=>{
+  if(!contCap)return;
+  contCap.grade=contCap.grade===g?'':g;
+  ['A','B','C','D'].forEach(gr=>{const b=document.getElementById('contCapGrade-'+gr);if(b){b.style.background=contCap.grade===gr?'#c8102e':'';b.style.color=contCap.grade===gr?'#fff':'';b.style.borderColor=contCap.grade===gr?'#c8102e':'';}});
+};
+window.contCapPhoto=async(input,add)=>{
+  if(!contCap)return;
+  const f=input.files&&input.files[0];
+  input.value='';
+  if(!f){ /* カメラをキャンセルした：撮影ボタン画面に戻す（保存済みはそのまま） */
+    if(!add&&!contCap.photos.length)renderContCapture('waiting');
+    return;
+  }
+  try{
+    if(contCap.saving)await contCap.saving; /* 前の保存が終わってから次を入れる */
+    const data=await fileToDataURLCompressed(f);
+    const up=await api(`/api/admin/applications/${contCap.aid}/photo`,{method:'POST',headers:aHead(),body:JSON.stringify({data})});
+    if(add){ if(contCap.photos.length<6)contCap.photos.push(up.url); }
+    else contCap.photos=[up.url];
+    renderContCapture('edit');
+  }catch(e){msg(e.message);renderContCapture('waiting');}
+};
+function contCapCurrentItem(){
+  const c=contCap;
+  const name=(c.name||'').trim()||(c.prev&&c.keepName?c.prev.name:'')||'写真の品';
+  return {name,qty:1,grade:c.grade||'',price:c.price===''?null:Number(c.price),note:c.note||'',photos:c.photos.slice()};
+}
+async function contCapSave(item){
+  await api(`/api/admin/applications/${contCap.aid}/items`,{method:'POST',headers:aHead(),body:JSON.stringify({freeItems:[item]})});
+  contCap.count++;
+  contCap.prev={name:item.name,grade:item.grade,price:item.price};
+}
+function contCapResetForNext(item){
+  const c=contCap;
+  c.prev={name:item.name,grade:item.grade,price:item.price}; /* 保存完了前でも引き継げるよう先に覚える */
+  c.photos=[]; c.note='';
+  c.name=c.keepName?item.name:'';
+  c.grade=c.keepGrade?item.grade:'';
+  c.price=(c.keepPrice&&item.price!=null)?String(item.price):'';
+}
+window.contCapNext=()=>{
+  if(!contCap||contCap.busy)return;
+  const item=contCapCurrentItem();
+  /* 先にカメラを開く（タップ直後でないとiPhoneで開かないことがある）。
+     保存はカメラを開いている間に裏で進める */
+  const input=document.getElementById('contCapFile');
+  contCapResetForNext(item);
+  renderContCapture('waiting');
+  const file2=document.getElementById('contCapFile');
+  if(file2)file2.click(); else if(input)input.click();
+  contCap.busy=true;
+  contCap.saving=contCapSave(item)
+    /* カメラを開いている間に再描画すると撮影中の入力欄が消えてしまうため、
+       撮影待ちの間は描き直さない（件数・エラーは次の画面で出る） */
+    .then(()=>{ if(contCap){contCap.error='';if(contCap.photos.length)renderContCapture('edit');} })
+    .catch(e=>{ if(contCap){contCap.error='保存に失敗しました：'+e.message+'（この品は入っていません。もう一度撮影してください）';if(contCap.photos.length)renderContCapture('edit');} })
+    .finally(()=>{ if(contCap)contCap.busy=false; });
+};
+window.contCapFinish=async()=>{
+  if(!contCap||contCap.busy)return;
+  contCap.busy=true;
+  try{
+    const item=contCapCurrentItem();
+    await contCapSave(item);
+    const n=contCap.count;
+    await closeContCapture();
+    msg(n+'個を保存しました。査定を保存して提示してください',1);
+  }catch(e){msg(e.message); if(contCap)contCap.busy=false;}
+};
+window.contCapDiscard=async()=>{
+  if(!contCap)return;
+  const n=contCap.count;
+  await closeContCapture();
+  if(n)msg(n+'個を保存しました',1);
+};
+window.closeContCapture=async()=>{
+  const aid=contCap&&contCap.aid, p=contCap&&contCap.p;
+  contCap=null;
+  const el=document.getElementById('contCapWrap'); if(el)el.remove();
+  if(!aid)return;
+  try{
+    await loadAdmin();
+    if(p==='scan-')await refreshScanDetail(aid);
+    else{openAssessIds.add(aid);renderAdminApps();renderAdminHistory();}
+    scrollToAssessment(aid);
+  }catch(e){msg(e.message);}
+};
 /* 店頭買取の手順ステップ表示：1受付 2査定 3結果票 4辞める選択 5確定サイン 6完了 */
 function storeStepsHtml(a){
   if(!a||a.method!=='store')return '';
@@ -5455,7 +5814,7 @@ function assessForm(a,prefix){
     </div><p class="mut" style="margin:6px 0 0">査定額でEnterを押すと次の行へ進みます。「前と同じ」で上の行の状態・査定額をコピーできます。</p></div>`;
   const rows=a.assessmentItems.map((x,i)=>{
     const g=gradeOf(x,i);
-    return `<tr${x.returnStatus?' style="opacity:.55"':''}>
+    return `<tr id="assessRow-${p}${a.id}-${i}"${x.returnStatus?' style="opacity:.55"':''}>
     <td style="min-width:150px"><b>${i+1}. ${esc(x.name)}</b>${kindLabel(a.items[x.itemIndex])}<br><span class="mut">${x.unitIndex+1}枚目／掲載 ${yen(a.items[x.itemIndex].unitListPrice)}${itemTaxExcl(a,a.items[x.itemIndex])?'（税別）':''}</span>
       <div class="row" style="margin-top:4px"><input placeholder="備考" id="nt-${p}${a.id}-${i}" value="${escAttr(noteOf(x,i))}" style="flex:1;min-width:90px;margin:0;padding:6px" onkeydown="assessKey(event,'${a.id}','${p}',${i})">
       <label class="btn" style="padding:8px 12px;cursor:pointer">📷 写真を撮る／選ぶ<input type="file" accept="image/*" capture="environment" multiple id="ph-${p}${a.id}-${i}" class="hidden" onchange="uploadAssessPhoto('${a.id}','${p}',${i},this)"></label></div>
@@ -5465,9 +5824,9 @@ function assessForm(a,prefix){
       <div class="row" style="margin-top:4px"><button type="button" class="btn" style="padding:6px 10px" onclick="fullPrice('${a.id}',${i},'${p}')">満額</button>
       ${i>0?`<button type="button" class="btn" style="padding:6px 10px" onclick="copyPrevAssess('${a.id}','${p}',${i})">前と同じ</button>`:''}</div></td>
     <td style="white-space:nowrap">${x.returnStatus?`<span class="badge stop">辞める（${x.returnStatus}）</span><br>`:'<span class="mut">買取対象</span><br>'}
-      ${x.returnStatus!=='返送待ち'?`<button type="button" class="btn" style="padding:8px 10px" onclick="setReturnItem('${a.id}',${i},'返送待ち')">辞める</button>`:''}
-      ${x.returnStatus==='返送待ち'?`<button type="button" class="btn" style="padding:8px 10px" onclick="setReturnItem('${a.id}',${i},'返送済み')">返却済み</button>`:''}
-      ${x.returnStatus?`<button type="button" class="btn" style="padding:8px 10px" onclick="setReturnItem('${a.id}',${i},null)">買取に戻す</button>`:''}</td>
+      ${x.returnStatus!=='返送待ち'?`<button type="button" data-return-btn class="btn" style="padding:8px 10px" onclick="setReturnItem('${a.id}',${i},'返送待ち')">辞める</button>`:''}
+      ${x.returnStatus==='返送待ち'?`<button type="button" data-return-btn class="btn" style="padding:8px 10px" onclick="setReturnItem('${a.id}',${i},'返送済み')">返却済み</button>`:''}
+      ${x.returnStatus?`<button type="button" data-return-btn class="btn" style="padding:8px 10px" onclick="setReturnItem('${a.id}',${i},null)">買取に戻す</button>`:''}</td>
     </tr>`;
   }).join('');
   const total0=a.assessmentItems.reduce((sum,x,i)=>sum+(x.returnStatus?0:(Number(priceOf(x,i))||0)),0);
@@ -5531,7 +5890,7 @@ const grades={}, photoCache={};
 window.setGrade=(aid,i,g,prefix)=>{const p=prefix||'';grades[p+aid+':'+i]=g;const v=$('#grv-'+p+aid+'-'+i);if(v)v.textContent=g;
   ['A','B','C','D'].forEach(gr=>{const b=document.getElementById('gr-'+p+aid+'-'+i+'-'+gr);if(b){b.style.background=gr===g?'#c8102e':'';b.style.color=gr===g?'#fff':'';b.style.borderColor=gr===g?'#c8102e':'';}});};
 window.fullPrice=(aid,i,prefix)=>{const p=prefix||'';const a=adminData.applications.find(x=>x.id===aid);$('#pr-'+p+aid+'-'+i).value=a.items[a.assessmentItems[i].itemIndex].unitListPrice;window.updateAssessTotal(aid,p);};
-window.toggleAssess=aid=>{currentAssessAppId=aid;const el=$('#as-'+aid);if(!el)return;el.classList.toggle('hidden');if(el.classList.contains('hidden'))openAssessIds.delete(aid);else openAssessIds.add(aid);};
+window.toggleAssess=aid=>{currentAssessAppId=aid;const el=$('#as-'+aid);if(!el)return;el.classList.toggle('hidden');if(el.classList.contains('hidden'))openAssessIds.delete(aid);else{openAssessIds.add(aid);scrollToAssessment(aid);}};
 window.setStatus=async aid=>{try{await api(`/api/admin/applications/${aid}/status`,{method:'POST',headers:aHead(),body:JSON.stringify({status:$('#st-'+aid).value})});msg('変更しました',1);loadAdmin();loadPublic();}catch(e){msg(e.message);}};
 window.saveAssess=async (aid,prefix)=>{
   const p=prefix||'';
@@ -5551,6 +5910,9 @@ window.saveAssess=async (aid,prefix)=>{
     renderStoreWizard();
     /* 会員詳細（店頭査定）から保存した場合は、詳細も最新にしてサイン欄を出す */
     if(p==='scan-')await refreshScanDetail(aid);
+    /* 保存したら次のボタン（結果票を印刷する）へすぐ飛ぶ */
+    if(isStoreApp(aid))scrollToWizardAction(false);
+    else scrollToFinalCheck(aid);
   }catch(e){msg(e.message);}
 };
 function readFileDataURL(f){return new Promise(r=>{const fr=new FileReader();fr.onload=()=>r(fr.result);fr.readAsDataURL(f);});}
