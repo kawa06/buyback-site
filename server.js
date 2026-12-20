@@ -4217,6 +4217,11 @@ route('POST', '/api/admin/applications/:id/items', async (req, res, p) => {
   const assessOf = (src) => ({
     grade: ['A', 'B', 'C', 'D'].includes(src && src.grade) ? src.grade : '',
     price: src && src.price !== null && src.price !== '' && src.price !== undefined && Number.isFinite(Number(src.price)) ? yen(src.price) : null,
+    note: src && typeof src.note === 'string' ? src.note.slice(0, 500) : '',
+    /* 連続撮影モード（§97）：撮った写真を明細追加と同時に紐付ける。
+       自サイトのアップロードURLだけ受け付ける（外部URL・dataURLは弾く） */
+    photos: (Array.isArray(src && src.photos) ? src.photos : [])
+      .filter((u) => typeof u === 'string' && /^\/uploads\/[A-Za-z0-9._-]+$/.test(u)).slice(0, 6),
   });
   const newItems = listedItems.map((it) => {
     const card = db.cards.find((c) => c.id === it.cardId);
@@ -4232,11 +4237,12 @@ route('POST', '/api/admin/applications/:id/items', async (req, res, p) => {
   }
   const baseIndex = app.items.length;
   newItems.forEach((it, n) => {
-    const assess = it._assess || { grade: '', price: null };
+    const assess = it._assess || { grade: '', price: null, note: '', photos: [] };
     delete it._assess;
     app.items.push(it);
     for (let u = 0; u < it.qty; u++) {
-      app.assessmentItems.push({ itemIndex: baseIndex + n, unitIndex: u, name: it.name, grade: assess.grade, price: assess.price, note: '', photos: [], returnStatus: null });
+      /* 写真は1枚目（u=0）の明細にだけ付ける。複数枚で同じ写真が重ならないように */
+      app.assessmentItems.push({ itemIndex: baseIndex + n, unitIndex: u, name: it.name, grade: assess.grade, price: assess.price, note: assess.note || '', photos: u === 0 ? (assess.photos || []) : [], returnStatus: null });
     }
   });
   app.taxMode = app.items.length && app.items.every((i) => i.taxMode === 'excl') ? 'excl'
