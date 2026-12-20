@@ -5050,29 +5050,44 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.
    配信は Cache-Control: no-cache ＋ ETag で、未変更なら 304 を返す
    （デプロイ後は新しい ETag になるので古い画面が残らない） */
 let indexCache = null;
+/* /shop-admin 用HTML：管理フラグとmanifest/アイコン/themeを静的HTMLの時点で管理用に差し替える（§79）。
+   iOSのホーム画面追加はJSで差し替える前の通常manifest（start_url=/）を読むことがあり、
+   その場合アイコンを押してもお客様画面が開いてしまうため、サーバー配信時点で確定させる */
+function adminIndexBody(body) {
+  return Buffer.from(body.toString('utf8')
+    .replace('window.__SHOP_ADMIN__=false', 'window.__SHOP_ADMIN__=true')
+    .replace('href="/icon-192.png"', 'href="/icon-admin-192.png"')
+    .replace('href="/apple-touch-icon.png"', 'href="/apple-touch-icon-admin.png"')
+    .replace('href="/manifest.json"', 'href="/manifest-admin.json"')
+    .replace('<meta name="theme-color" content="#c8102e">', '<meta name="theme-color" content="#222222">'), 'utf8');
+}
 function getIndex() {
   const f = path.join(PUBLIC_DIR, 'index.html');
   const st = fs.statSync(f);
   if (indexCache && indexCache.mtimeMs === st.mtimeMs && indexCache.size === st.size) return indexCache;
   const body = fs.readFileSync(f);
+  const adminBody = adminIndexBody(body);
   indexCache = {
-    mtimeMs: st.mtimeMs, size: st.size, body,
+    mtimeMs: st.mtimeMs, size: st.size, body, adminBody,
     gzip: zlib.gzipSync(body, { level: 9 }),
+    adminGzip: zlib.gzipSync(adminBody, { level: 9 }),
     etag: weakEtag(st.size, st.mtimeMs),
+    adminEtag: weakEtag(adminBody.length, st.mtimeMs).replace(/"$/, '-admin"'),
   };
   return indexCache;
 }
-function serveIndex(req, res) {
+function serveIndex(req, res, admin) {
   const idx = getIndex();
+  const etag = admin ? idx.adminEtag : idx.etag;
   const headers = {
     'Content-Type': 'text/html; charset=utf-8',
     'Cache-Control': 'no-cache',
-    ETag: idx.etag,
+    ETag: etag,
     Vary: 'Accept-Encoding',
   };
-  if (ifNoneMatch(req, idx.etag)) { res.writeHead(304, headers); res.end(); return; }
+  if (ifNoneMatch(req, etag)) { res.writeHead(304, headers); res.end(); return; }
   const gz = acceptsGzip(req);
-  const out = gz ? idx.gzip : idx.body;
+  const out = gz ? (admin ? idx.adminGzip : idx.gzip) : (admin ? idx.adminBody : idx.body);
   if (gz) headers['Content-Encoding'] = 'gzip';
   headers['Content-Length'] = out.length;
   res.writeHead(200, headers);
@@ -5140,7 +5155,7 @@ const server = http.createServer(async (req, res) => {
     if ((req.method === 'GET' || req.method === 'HEAD') && (pathname === '/manifest.json' || pathname === '/manifest.webmanifest')) return serveManifest(req, res, false);
     if ((req.method === 'GET' || req.method === 'HEAD') && (pathname === '/manifest-admin.json' || pathname === '/manifest-admin.webmanifest')) return serveManifest(req, res, true);
     /* 管理画面パス：iOSホーム画面アイコンは #shop-admin を落とすため /shop-admin でも開ける */
-    if ((req.method === 'GET' || req.method === 'HEAD') && (pathname === '/shop-admin' || pathname === '/shop-admin/')) return serveIndex(req, res);
+    if ((req.method === 'GET' || req.method === 'HEAD') && (pathname === '/shop-admin' || pathname === '/shop-admin/')) return serveIndex(req, res, true);
     for (const r of routes) {
       if (r.method !== req.method) continue;
       const m = r.re.exec(pathname);
