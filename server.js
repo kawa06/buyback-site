@@ -435,6 +435,7 @@ function loadDB() {
       if (!['online', 'admin-store'].includes(a.channel)) { a.channel = 'online'; migrated = true; }
       if (a.signature === undefined) a.signature = null;
       if (a.acceptedAt === undefined) a.acceptedAt = null;
+      if (a.paperSignedAt === undefined) a.paperSignedAt = null;
       // 未成年フラグ（申込時に「18歳未満ですか？」で申告。保護者同意書の要確認表示用）。旧申込は false
       if (typeof a.minor !== 'boolean') { a.minor = false; migrated = true; }
       // 取引記録の印刷済み日時（管理画面の一括印刷で記録）。旧申込は未印刷
@@ -1104,7 +1105,7 @@ function buildApplication(body, memberId, channel) {
     taxableBase: 0, taxAmount: 0,
     // ランク買取アップ率は査定保存時に会員の現在ランクで確定する（申込時点では未確定）
     rankTierId: null, rankTierName: '', rankBonusPercent: 0,
-    signature: null, acceptedAt: null,
+    signature: null, acceptedAt: null, paperSignedAt: null,
     paymentPhotos: [], paidAt: null, paymentAmountMemo: null, paidAmount: null,
   };
   db.applications.push(app);
@@ -3659,7 +3660,8 @@ function adminMemberDetail(m) {
     createdAt: a.createdAt, totalAmount: a.totalAmount, payableAmount: payableAmount(a),
     rankTierId: a.rankTierId || null, rankTierName: a.rankTierName || '', rankBonusPercent: rankBonusPercentOf(a),
     taxMode: a.taxMode, taxAmount: a.taxAmount || 0, paidAt: a.paidAt || null, paidAmount: a.paidAmount != null ? a.paidAmount : null,
-    acceptedAt: a.acceptedAt || null, hasSignature: !!a.signature,
+    acceptedAt: a.acceptedAt || null, paperSignedAt: a.paperSignedAt || null, hasSignature: !!a.signature,
+    assessmentItems: (a.assessmentItems || []).map((x) => ({ itemIndex: x.itemIndex, unitIndex: x.unitIndex, name: x.name, grade: x.grade || '', price: x.price, returnStatus: x.returnStatus || null })),
     returnCount: (a.assessmentItems || []).filter((x) => x.returnStatus).length,
     items: (a.items || []).map((i) => ({ name: i.name, kind: i.kind || 'raw', qty: i.qty, unitListPrice: i.unitListPrice, taxMode: i.taxMode || 'incl' })),
   }));
@@ -3734,6 +3736,41 @@ route('POST', '/api/admin/applications/:id/accept-signature', async (req, res, p
   const err = applySignatureAccept(app, b.signature);
   if (err) return send(res, 400, { ok: false, error: err });
   saveDB();
+  send(res, 200, { ok: true, application: { ...app, payableAmount: payableAmount(app) } });
+});
+/* 紙サイン済み・完了（店舗管理のみ）：確定・サイン用A4の店用に手書きサインをもらった場合、
+   サイトでデジタルサインを書かなくてよい。辞める分がある場合は「返した」確認済みの明細
+   （returnedIndexes）が全て揃っていることをサーバーでも確認し、返送済みにする。
+   店頭はその場で代金を渡して終わる想定で支払い完了まで進め（振込写真は不要）、
+   郵送は従来どおり成立・振込待ちへ進める。全明細が辞める分なら返送済みで終了する */
+route('POST', '/api/admin/applications/:id/accept-paper', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const app = db.applications.find((a) => a.id === p.id);
+  if (!app) return send(res, 404, { ok: false, error: '申込が見つかりません' });
+  if (app.status !== '査定額提示済み') return send(res, 400, { ok: false, error: '査定額の提示後にのみ紙サインで完了できます' });
+  const b = await readBody(req);
+  const confirmed = new Set((Array.isArray(b.returnedIndexes) ? b.returnedIndexes : []).map((x) => parseInt(x, 10)));
+  const declined = (app.assessmentItems || []).map((x, i) => ({ x, i })).filter(({ x }) => x.returnStatus);
+  const unconfirmed = declined.filter(({ x, i }) => x.returnStatus !== '返送済み' && !confirmed.has(i));
+  if (unconfirmed.length) return send(res, 400, { ok: false, error: `辞めるカードを返したか確認してください（未確認 ${unconfirmed.length} 枚）` });
+  for (const { x } of declined) x.returnStatus = '返送済み';
+  const now = new Date().toISOString();
+  app.paperSignedAt = now;
+  app.acceptedAt = now;
+  const allReturned = app.assessmentItems.length > 0 && declined.length === app.assessmentItems.length;
+  if (allReturned) {
+    app.status = '返送済み';
+  } else if (app.method === 'store') {
+    refreshAppTax(app);
+    app.paidAt = now;
+    app.paidAmount = payableAmount(app);
+    app.status = '支払い完了';
+    linkApplicationPaid(app);
+  } else {
+    app.status = '成立・振込待ち';
+  }
+  saveDB();
+  if (app.status === '支払い完了') emailApplicationPaid(app);
   send(res, 200, { ok: true, application: { ...app, payableAmount: payableAmount(app) } });
 });
 /* 店頭での辞退（店舗管理のみ）：お客様が査定に同意しない場合に、その場で辞退として記録する */
