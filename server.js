@@ -436,6 +436,8 @@ function loadDB() {
       if (a.signature === undefined) a.signature = null;
       if (a.acceptedAt === undefined) a.acceptedAt = null;
       if (a.paperSignedAt === undefined) a.paperSignedAt = null;
+      // 支払い方法（店頭承諾時に現金／振込を選択。旧申込は未選択）
+      if (!['cash', 'bank'].includes(a.paymentMethod)) { a.paymentMethod = null; migrated = true; }
       // 未成年フラグ（申込時に「18歳未満ですか？」で申告。保護者同意書の要確認表示用）。旧申込は false
       if (typeof a.minor !== 'boolean') { a.minor = false; migrated = true; }
       // 取引記録の印刷済み日時（管理画面の一括印刷で記録）。旧申込は未印刷
@@ -1105,7 +1107,7 @@ function buildApplication(body, memberId, channel) {
     taxableBase: 0, taxAmount: 0,
     // ランク買取アップ率は査定保存時に会員の現在ランクで確定する（申込時点では未確定）
     rankTierId: null, rankTierName: '', rankBonusPercent: 0,
-    signature: null, acceptedAt: null, paperSignedAt: null,
+    signature: null, acceptedAt: null, paperSignedAt: null, paymentMethod: null,
     paymentPhotos: [], paidAt: null, paymentAmountMemo: null, paidAmount: null,
   };
   db.applications.push(app);
@@ -1116,7 +1118,35 @@ function buildApplication(body, memberId, channel) {
 /* 査定への承諾（手書きサイン必須）：お客様のマイページからの承諾と、店頭でお客様ご本人に
    店舗の端末へサインしていただく承諾で共通に使う。成功したら null、失敗したらエラー文を返す。
    呼び出し側で「査定額提示済み」であることを確認してから使うこと */
-function applySignatureAccept(app, signature) {
+/* 承諾時の支払い方法（§86）：店頭は現金（その場で支払い完了）／振込（成立・振込待ち→
+   後で振込写真で支払い完了）を選べる。郵送は振込のみ。未指定は従来どおり
+   （店頭の紙サイン＝現金、それ以外＝振込）。不正値はエラー文を返す */
+function resolvePaymentMethod(app, value, defaultMethod) {
+  if (value === undefined || value === null || value === '') return { method: app.method === 'store' ? defaultMethod : 'bank' };
+  if (!['cash', 'bank'].includes(value)) return { error: '支払い方法は現金または振込で指定してください' };
+  if (app.method !== 'store' && value === 'cash') return { error: '郵送買取の支払いは振込のみです' };
+  return { method: value };
+}
+/* 承諾後の状態を支払い方法で決める。現金＝その場で支払い完了（振込写真不要）、
+   振込＝成立・振込待ち（後で振込写真で完了）。全明細が辞める分なら返送済みで終了。
+   呼び出し側で辞める分の返却確認（現金時）と saveDB・メール送信を行うこと */
+function applyAcceptedPayment(app, paymentMethod, now) {
+  app.paymentMethod = paymentMethod;
+  const declined = (app.assessmentItems || []).filter((x) => x.returnStatus);
+  const allReturned = app.assessmentItems.length > 0 && declined.length === app.assessmentItems.length;
+  if (allReturned) {
+    app.status = '返送済み';
+  } else if (paymentMethod === 'cash') {
+    refreshAppTax(app);
+    app.paidAt = now;
+    app.paidAmount = payableAmount(app);
+    app.status = '支払い完了';
+    linkApplicationPaid(app);
+  } else {
+    app.status = '成立・振込待ち';
+  }
+}
+function applySignatureAccept(app, signature, paymentMethod) {
   const m2 = /^data:image\/(jpeg|png);base64,(.+)$/.exec(signature || '');
   if (!m2) return '承諾にはサインが必要です。サイン欄にサインを描いてから承諾してください';
   const ext = m2[1] === 'jpeg' ? 'jpg' : 'png';
@@ -1124,8 +1154,9 @@ function applySignatureAccept(app, signature) {
   fs.writeFileSync(path.join(UPLOAD_DIR, fname), Buffer.from(m2[2], 'base64'));
   deleteUploadFile(app.signature);
   app.signature = '/uploads/' + fname;
-  app.acceptedAt = new Date().toISOString();
-  app.status = '成立・振込待ち';
+  const now = new Date().toISOString();
+  app.acceptedAt = now;
+  applyAcceptedPayment(app, paymentMethod || 'bank', now);
   return null;
 }
 /* 査定への辞退：全明細を「返送待ち」にし、管理側の返送一覧で返送作業を追えるようにする */
@@ -3660,7 +3691,7 @@ function adminMemberDetail(m) {
     createdAt: a.createdAt, totalAmount: a.totalAmount, payableAmount: payableAmount(a),
     rankTierId: a.rankTierId || null, rankTierName: a.rankTierName || '', rankBonusPercent: rankBonusPercentOf(a),
     taxMode: a.taxMode, taxAmount: a.taxAmount || 0, paidAt: a.paidAt || null, paidAmount: a.paidAmount != null ? a.paidAmount : null,
-    acceptedAt: a.acceptedAt || null, paperSignedAt: a.paperSignedAt || null, hasSignature: !!a.signature,
+    acceptedAt: a.acceptedAt || null, paperSignedAt: a.paperSignedAt || null, hasSignature: !!a.signature, paymentMethod: a.paymentMethod || null,
     assessmentItems: (a.assessmentItems || []).map((x) => ({ itemIndex: x.itemIndex, unitIndex: x.unitIndex, name: x.name, grade: x.grade || '', price: x.price, returnStatus: x.returnStatus || null })),
     returnCount: (a.assessmentItems || []).filter((x) => x.returnStatus).length,
     items: (a.items || []).map((i) => ({ name: i.name, kind: i.kind || 'raw', qty: i.qty, unitListPrice: i.unitListPrice, taxMode: i.taxMode || 'incl' })),
@@ -3733,22 +3764,36 @@ route('POST', '/api/admin/applications/:id/accept-signature', async (req, res, p
   if (!app) return send(res, 404, { ok: false, error: '申込が見つかりません' });
   if (app.status !== '査定額提示済み') return send(res, 400, { ok: false, error: '査定額の提示後にのみ承諾できます' });
   const b = await readBody(req);
-  const err = applySignatureAccept(app, b.signature);
+  const pm = resolvePaymentMethod(app, b.paymentMethod, 'bank');
+  if (pm.error) return send(res, 400, { ok: false, error: pm.error });
+  // 現金でその場完了する場合は、辞める分を返した確認が全て揃っていること（紙サインと同じ）
+  if (pm.method === 'cash') {
+    const confirmed = new Set((Array.isArray(b.returnedIndexes) ? b.returnedIndexes : []).map((x) => parseInt(x, 10)));
+    const declined = (app.assessmentItems || []).map((x, i) => ({ x, i })).filter(({ x }) => x.returnStatus);
+    const unconfirmed = declined.filter(({ x, i }) => x.returnStatus !== '返送済み' && !confirmed.has(i));
+    if (unconfirmed.length) return send(res, 400, { ok: false, error: `辞めるカードを返したか確認してください（未確認 ${unconfirmed.length} 枚）` });
+    for (const { x } of declined) x.returnStatus = '返送済み';
+  }
+  const err = applySignatureAccept(app, b.signature, pm.method);
   if (err) return send(res, 400, { ok: false, error: err });
   saveDB();
+  if (app.status === '支払い完了') emailApplicationPaid(app);
   send(res, 200, { ok: true, application: { ...app, payableAmount: payableAmount(app) } });
 });
 /* 紙サイン済み・完了（店舗管理のみ）：確定・サイン用A4の店用に手書きサインをもらった場合、
    サイトでデジタルサインを書かなくてよい。辞める分がある場合は「返した」確認済みの明細
    （returnedIndexes）が全て揃っていることをサーバーでも確認し、返送済みにする。
-   店頭はその場で代金を渡して終わる想定で支払い完了まで進め（振込写真は不要）、
-   郵送は従来どおり成立・振込待ちへ進める。全明細が辞める分なら返送済みで終了する */
+   店頭は支払い方法を選べる（§86）：現金＝その場で支払い完了（振込写真不要）、
+   振込＝成立・振込待ち（後で振込写真で支払い完了）。郵送は振込のみ。
+   全明細が辞める分なら返送済みで終了する */
 route('POST', '/api/admin/applications/:id/accept-paper', async (req, res, p) => {
   if (!needAdmin(req, res)) return;
   const app = db.applications.find((a) => a.id === p.id);
   if (!app) return send(res, 404, { ok: false, error: '申込が見つかりません' });
   if (app.status !== '査定額提示済み') return send(res, 400, { ok: false, error: '査定額の提示後にのみ紙サインで完了できます' });
   const b = await readBody(req);
+  const pm = resolvePaymentMethod(app, b.paymentMethod, 'cash');
+  if (pm.error) return send(res, 400, { ok: false, error: pm.error });
   const confirmed = new Set((Array.isArray(b.returnedIndexes) ? b.returnedIndexes : []).map((x) => parseInt(x, 10)));
   const declined = (app.assessmentItems || []).map((x, i) => ({ x, i })).filter(({ x }) => x.returnStatus);
   const unconfirmed = declined.filter(({ x, i }) => x.returnStatus !== '返送済み' && !confirmed.has(i));
@@ -3757,18 +3802,7 @@ route('POST', '/api/admin/applications/:id/accept-paper', async (req, res, p) =>
   const now = new Date().toISOString();
   app.paperSignedAt = now;
   app.acceptedAt = now;
-  const allReturned = app.assessmentItems.length > 0 && declined.length === app.assessmentItems.length;
-  if (allReturned) {
-    app.status = '返送済み';
-  } else if (app.method === 'store') {
-    refreshAppTax(app);
-    app.paidAt = now;
-    app.paidAmount = payableAmount(app);
-    app.status = '支払い完了';
-    linkApplicationPaid(app);
-  } else {
-    app.status = '成立・振込待ち';
-  }
+  applyAcceptedPayment(app, pm.method, now);
   saveDB();
   if (app.status === '支払い完了') emailApplicationPaid(app);
   send(res, 200, { ok: true, application: { ...app, payableAmount: payableAmount(app) } });
@@ -4105,6 +4139,7 @@ route('POST', '/api/admin/applications/:id/complete-payment', async (req, res, p
   const photos = Array.isArray(b.photos) ? b.photos.map(imageUrlOrEmpty).filter(Boolean).slice(0, 6) : [];
   if (!photos.length) return send(res, 400, { ok: false, error: '振込完了には振込明細などの写真が必須です' });
   app.paymentPhotos = photos;
+  app.paymentMethod = 'bank';
   app.paidAt = new Date().toISOString();
   if (b.amount !== undefined && b.amount !== '' && b.amount !== null) app.paymentAmountMemo = yen(b.amount);
   refreshAppTax(app);
@@ -4179,23 +4214,29 @@ route('POST', '/api/admin/applications/:id/items', async (req, res, p) => {
     const err = validateApplicationItems(app.method, listedItems);
     if (err) return send(res, 400, { ok: false, error: err });
   }
+  const assessOf = (src) => ({
+    grade: ['A', 'B', 'C', 'D'].includes(src && src.grade) ? src.grade : '',
+    price: src && src.price !== null && src.price !== '' && src.price !== undefined && Number.isFinite(Number(src.price)) ? yen(src.price) : null,
+  });
   const newItems = listedItems.map((it) => {
     const card = db.cards.find((c) => c.id === it.cardId);
     const kind = KIND_KEYS.includes(it.kind) ? it.kind : 'raw';
     return {
       cardId: card.id, name: card.name, category: card.category || '', qty: parseInt(it.qty, 10), kind,
       unitListPrice: yen(kindPrice(card, kind, app.method)), badge: card.badge || '', bonusPercent: yen(card.bonusPercent),
-      image: card.image || '', taxMode: effectiveCardTaxMode(card),
+      image: card.image || '', taxMode: effectiveCardTaxMode(card), _assess: assessOf(it),
     };
   });
   for (const f of freeItems) {
-    newItems.push({ cardId: null, name: String(f.name).trim(), category: 'リスト外', qty: Math.max(1, parseInt(f.qty, 10) || 1), unitListPrice: 0, badge: '', bonusPercent: 0, taxMode: taxModeOf(db.settings.taxMode) });
+    newItems.push({ cardId: null, name: String(f.name).trim(), category: 'リスト外', qty: Math.max(1, parseInt(f.qty, 10) || 1), unitListPrice: 0, badge: '', bonusPercent: 0, taxMode: taxModeOf(db.settings.taxMode), _assess: assessOf(f) });
   }
   const baseIndex = app.items.length;
   newItems.forEach((it, n) => {
+    const assess = it._assess || { grade: '', price: null };
+    delete it._assess;
     app.items.push(it);
     for (let u = 0; u < it.qty; u++) {
-      app.assessmentItems.push({ itemIndex: baseIndex + n, unitIndex: u, name: it.name, grade: '', price: null, note: '', photos: [], returnStatus: null });
+      app.assessmentItems.push({ itemIndex: baseIndex + n, unitIndex: u, name: it.name, grade: assess.grade, price: assess.price, note: '', photos: [], returnStatus: null });
     }
   });
   app.taxMode = app.items.length && app.items.every((i) => i.taxMode === 'excl') ? 'excl'
@@ -4744,7 +4785,7 @@ function buildNumberTicketSlip(app, copyLabel) {
     ...(qty ? [{ text: `枚数：合計 ${qty} 枚` }] : []),
     { text: '-'.repeat(48) },
     { align: 1 },
-    { text: copyLabel === 'お客様用' ? '査定が終わるまでこの番号札をお持ちください。番号でお呼びします。' : 'お品物と一緒に保管し、番号で照合してください。' },
+    { text: copyLabel === 'お客様用' ? '査定が終わるまでこの番号札をお持ちください。番号でお呼びします。バーコードはお客様用・店用どちらも読み取れます。' : 'お品物と一緒に保管し、番号で照合してください。バーコードを読み取ると査定画面が開きます。' },
   ]);
 }
 /* 商品バーコードラベル1枚分（ラベルプリンター用）：カード名・店頭買取価格・バーコード・番号 */
