@@ -246,7 +246,43 @@ img.thumb-s{width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px
 .recordBox img.rcSign{max-width:85mm;max-height:32mm;object-fit:contain;border:.3mm solid #999;background:#fff}
 .recordBox .rcNote{font-size:9pt;margin-top:4mm;border:.3mm solid #999;padding:2.5mm}
 .recordBox tr{break-inside:avoid}
+/* 査定結果票（管理画面のみ・A4。店頭査定後にお客様へ渡す用。
+   返却・辞退分（返送待ち／返送済み）は取り消し線＋別枠で示し、選び直して再印刷できる） */
+.assessSheet{color:#000;background:#fff;font-size:11pt;line-height:1.6}
+.assessSheet .asHead{display:flex;justify-content:space-between;align-items:baseline;gap:4mm;border-bottom:.6mm solid #000;padding-bottom:2mm}
+.assessSheet .asShop{font-size:12pt;font-weight:700}
+.assessSheet .asTitle{font-size:18pt;font-weight:800;letter-spacing:.1em}
+.assessSheet .asNum{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12pt;font-weight:800;white-space:nowrap}
+.assessSheet table{width:100%;border-collapse:collapse;margin-top:3mm}
+.assessSheet th,.assessSheet td{border:.3mm solid #666;padding:1.8mm 2.4mm;font-size:10.5pt;text-align:left;vertical-align:top;overflow-wrap:anywhere}
+.assessSheet th{background:#f3f3f3;font-weight:700}
+.assessSheet table.kv th{width:34mm;white-space:nowrap}
+.assessSheet td.amt,.assessSheet th.amt{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.assessSheet tr{break-inside:avoid}
+.assessSheet tr.asRet td{color:#666;background:#f7f7f7}
+.assessSheet tr.asRet .asStrike{text-decoration:line-through}
+.assessSheet .asRetMark{font-weight:800;color:#c8102e;white-space:nowrap}
+.assessSheet h2{font-size:12.5pt;margin:6mm 0 2mm;border-bottom:.4mm solid #000;padding-bottom:1mm;color:#000;break-after:avoid}
+.assessSheet .asTotals{margin-top:3mm;text-align:right;font-size:11.5pt;line-height:1.9}
+.assessSheet .asTotals .asPay{font-size:15pt;font-weight:800}
+.assessSheet .asNote{font-size:9.5pt;margin-top:4mm;border:.3mm solid #999;padding:2.5mm}
+.assessSheet .asSign{margin-top:8mm;text-align:right;font-size:11.5pt;line-height:2.4}
+.assessSheet .asSign .asBlank{display:inline-block;min-width:75mm;border-bottom:.3mm solid #999}
+.assessSheet img.asSignImg{max-width:85mm;max-height:32mm;object-fit:contain;border:.3mm solid #999;background:#fff;vertical-align:middle}
+/* 番号札（管理画面のみ・A4。お客様用と店用を上下2枚、真ん中の破線で切り取る。
+   受付番号の末尾数字を特大表示し、日付・バーコードも入れる） */
+.ticketSheet{display:grid;grid-template-rows:1fr 1fr;height:277mm;color:#000;background:#fff}
+.ticketCell{border:.4mm dashed #999;padding:8mm 10mm;text-align:center;overflow:hidden;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.ticketCell .tkShop{font-size:13pt;font-weight:700}
+.ticketCell .tkTitle{font-size:20pt;font-weight:800;letter-spacing:.3em;margin:2mm 0}
+.ticketCell .tkCopy{display:inline-block;border:.5mm solid #000;border-radius:2mm;padding:.5mm 5mm;font-size:14pt;font-weight:800;margin-bottom:3mm}
+.ticketCell .tkBig{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:110pt;font-weight:800;line-height:1;letter-spacing:.04em}
+.ticketCell .tkNumber{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:20pt;font-weight:800;letter-spacing:.08em;margin-top:2mm}
+.ticketCell svg{display:block;width:90mm;max-width:100%;height:18mm;background:#fff;margin:3mm 0}
+.ticketCell .tkMeta{font-size:12.5pt;line-height:1.6;font-variant-numeric:tabular-nums}
+.ticketCell .tkNote{font-size:10.5pt;margin-top:2mm}
 @page{size:A4 portrait;margin:15mm}
+@page assess{size:A4 portrait;margin:12mm;@bottom-center{content:"査定結果票　" counter(page) " / " counter(pages) " ページ";font-size:9pt;color:#666}}
 @page record{size:A4 portrait;margin:12mm;@bottom-center{content:"取引記録　" counter(page) " / " counter(pages) " ページ";font-size:9pt;color:#666}}
 @page labels{size:A4 portrait;margin:10mm}
 @page labels-ql62x29{size:62mm 29mm;margin:2mm}
@@ -255,6 +291,7 @@ img.thumb-s{width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px
 @page receipt{size:80mm auto;margin:4mm}
 @page slip16{size:A4 portrait;margin:0}
 @page pricesheet{size:A4 portrait;margin:10mm}
+@page ticket{size:A4 portrait;margin:10mm}
 /* 買取表（店頭掲示用A4印刷） */
 .psSheet{color:#000;background:#fff}
 .psSheetHead{background:#c8102e;color:#fff;padding:4mm 5mm;display:flex;justify-content:space-between;align-items:center;gap:5mm;-webkit-print-color-adjust:exact;print-color-adjust:exact}
@@ -281,7 +318,9 @@ img.thumb-s{width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px
   #printArea.receipt{page:receipt}
   #printArea.slip16{page:slip16}
   #printArea.record{page:record}
+  #printArea.assess{page:assess}
   #printArea.pricesheet{page:pricesheet}
+  #printArea.ticket{page:ticket}
 }
 h2{margin:18px 0 8px}h3{margin:14px 0 6px}
 footer{max-width:960px;margin:0 auto;padding:24px 16px;color:var(--mut);font-size:13px}
@@ -2917,8 +2956,8 @@ function adminAppCardHtml(a,interactive){
     ${adminAppMessageHtml(a)}
     ${interactive?`<div class="row"><select id="st-${a.id}" style="width:auto">${adminData.statuses.filter(s=>s!=='支払い完了'||s===a.status).map(s=>`<option ${s===a.status?'selected':''}>${s}</option>`).join('')}</select>
     <button class="btn" onclick="setStatus('${a.id}')">ステータス変更</button>
-    <button class="btn" onclick="toggleAssess('${a.id}')">査定入力</button>${a.totalAmount!=null?`<button class="btn" onclick="printReceipt('${a.id}')">査定明細レシート印刷</button><button class="btn" onclick="sendAssessmentToPrinter('${a.id}')">プリンターへ送信</button>`:''}</div>
-    <div id="as-${a.id}" class="${openAssessIds.has(a.id)?'':'hidden'}">${assessForm(a)}</div>`:adminAssessReadonlyHtml(a)+(a.totalAmount!=null?`<div class="row" style="margin-top:8px"><button class="btn" onclick="printReceipt('${a.id}')">査定明細レシート印刷</button><button class="btn" onclick="sendAssessmentToPrinter('${a.id}')">プリンターへ送信</button></div>`:'')}</div>`;
+    <button class="btn" onclick="toggleAssess('${a.id}')">査定入力</button>${a.totalAmount!=null?`<button class="btn" onclick="printAssessmentSheet('${a.id}')">査定結果票をA4印刷</button><button class="btn" onclick="printReceipt('${a.id}')">査定明細レシート印刷</button><button class="btn" onclick="sendAssessmentToPrinter('${a.id}')">プリンターへ送信</button>`:''}</div>
+    <div id="as-${a.id}" class="${openAssessIds.has(a.id)?'':'hidden'}">${assessForm(a)}</div>`:adminAssessReadonlyHtml(a)+(a.totalAmount!=null?`<div class="row" style="margin-top:8px"><button class="btn" onclick="printAssessmentSheet('${a.id}')">査定結果票をA4印刷</button><button class="btn" onclick="printReceipt('${a.id}')">査定明細レシート印刷</button><button class="btn" onclick="sendAssessmentToPrinter('${a.id}')">プリンターへ送信</button></div>`:'')}</div>`;
 }
 /* 申込詳細（申込一覧・履歴）内のメッセージ表示と店舗発信フォーム。
    既存スレッドは要約＋未読バッジで出し、タップでお問い合わせ画面のスレッドを開く */
@@ -3327,7 +3366,7 @@ function scanAppHtml(a){
     ${a.status==='支払い完了'?`<br><span class="mut">振込完了：${fmtDate(a.paidAt)}${a.paidAmount!=null?` ｜ ${yen(a.paidAmount)}`:''}</span>`:''}
     <div class="row" style="margin-top:8px">
       ${canAssess?`<button type="button" class="btn" onclick="toggleScanAssess('${a.id}')">査定入力</button>`:''}
-      ${a.totalAmount!=null?`<button type="button" class="btn" onclick="printReceipt('${a.id}')">査定明細レシート印刷</button><button type="button" class="btn" onclick="sendAssessmentToPrinter('${a.id}')">プリンターへ送信</button>`:''}
+      ${a.totalAmount!=null?`<button type="button" class="btn" onclick="printAssessmentSheet('${a.id}')">査定結果票をA4印刷</button><button type="button" class="btn" onclick="printReceipt('${a.id}')">査定明細レシート印刷</button><button type="button" class="btn" onclick="sendAssessmentToPrinter('${a.id}')">プリンターへ送信</button>`:''}
     </div>
     ${slipButtonsHtml(a)}
     <div class="row" style="margin-top:6px;align-items:center"><span class="mut">取引記録：</span><label style="margin:0"><input type="checkbox" id="recIdImg-scan-${a.id}" checked style="width:auto"> 本人確認画像も含める</label><button type="button" class="btn primary" onclick="printTransactionRecord('${a.id}','recIdImg-scan-${a.id}')">取引記録を一括印刷</button></div>
@@ -3625,6 +3664,72 @@ function receiptHtml(app,member,shopName,nowText){
     `${app.status==='支払い完了'&&app.paidAt?`<div class="rcNote">振込完了日時：${esc(fmtDate(app.paidAt))}</div>`:''}`+
     `<p class="rcNote">査定内容はマイページの申込履歴でもご確認いただけます。ありがとうございました。</p></div>`;
 }
+/* 査定結果票（管理画面のみ・A4。店頭査定後にお客様へ渡す紙）。
+   返却・辞退分（returnStatus あり）は明細で取り消し線＋「返却・辞退」表示にし、
+   別枠にもまとめる。印刷時点の返送選択をそのまま反映するので、辞める分を
+   選び直した後にもう一度印刷すれば新しい内容になる（何度でも再印刷可）。
+   取引記録（保存用）とは別物で、本人確認画像・振込証跡は含めない */
+function assessmentSheetHtml(app,shopName,nowText){
+  const c=app.customer||{};
+  const items=app.assessmentItems||[];
+  const retItems=items.filter(x=>x.returnStatus);
+  const retSum=retItems.reduce((n,x)=>n+(x.price||0),0);
+  const up=rankUpliftOf(app);
+  const payable=app.payableAmount!=null?app.payableAmount:(app.totalAmount||0);
+  const paid=app.status==='支払い完了';
+  const rows=items.map((x,i)=>{
+    const it=(app.items||[])[x.itemIndex]||null;
+    const ret=!!x.returnStatus;
+    return `<tr${ret?' class="asRet"':''}><td>${i+1}</td>`+
+      `<td><span${ret?' class="asStrike"':''}>${esc(x.name)}${esc(kindLabel(it))}</span>${x.unitIndex!=null?`<br><span style="font-size:9pt">${x.unitIndex+1}枚目</span>`:''}</td>`+
+      `<td>${x.grade?esc(x.grade):'―'}</td>`+
+      `<td class="amt"><span${ret?' class="asStrike"':''}>${x.price!=null?yen(x.price):'未査定'}</span>${x.price!=null&&itemTaxExcl(app,it)?'<br>（税別）':''}</td>`+
+      `<td>${x.note?esc(x.note):''}</td>`+
+      `<td>${ret?`<span class="asRetMark">返却・辞退</span><br>${esc(x.returnStatus)}`:'買取'}</td></tr>`;
+  }).join('');
+  const retSection=retItems.length
+    ? `<h2>返却・辞退分（お支払い額に含まれません）</h2><table><tr><th>カード名（種類）</th><th style="width:16mm">状態</th><th class="amt" style="width:26mm">査定額</th><th style="width:28mm">区分</th></tr>`+
+      retItems.map(x=>{
+        const it=(app.items||[])[x.itemIndex]||null;
+        return `<tr class="asRet"><td><span class="asStrike">${esc(x.name)}${esc(kindLabel(it))}</span></td><td>${x.grade?esc(x.grade):'―'}</td>`+
+          `<td class="amt"><span class="asStrike">${x.price!=null?yen(x.price):'未査定'}</span></td><td>${esc(x.returnStatus)}</td></tr>`;
+      }).join('')+
+      `<tr><td colspan="2" style="text-align:right;font-weight:700">返却・辞退分 合計（${retItems.length}枚）</td><td class="amt" style="font-weight:700">−${yen(retSum)}</td><td></td></tr></table>`
+    : '';
+  const totals=
+    `<div>査定合計：${yen(app.totalAmount||0)}${app.taxMode==='excl'?'（税別）':''}</div>`+
+    (retItems.length?`<div>返却・辞退分：−${yen(retSum)}<br>返却分を除く小計：${yen(up.base)}${app.taxMode==='excl'?'（税別）':''}</div>`:'')+
+    (up.uplift?`<div>${rankUpliftText(app)}${app.taxMode==='excl'?'（税別）':''}</div>`:'')+
+    (appHasTax(app)?`<div>${app.taxMode==='mixed'?`うち税別カード分（課税対象）：${yen(taxableBaseOf(app))}（税別）<br>`:''}消費税（10%）：${yen(app.taxAmount||0)}</div>`:'')+
+    `<div class="asPay">${paid?'お支払い額':'お支払い予定額'}：${yen(payable)}${appHasTax(app)?'（税込）':''}</div>`+
+    (paid&&app.paidAt?`<div>支払い完了日時：${esc(fmtDate(app.paidAt))}</div>`:'');
+  return `<div class="assessSheet"><div class="asHead">`+
+    `<span class="asShop">${esc(shopName||'カードショップ')}</span><span class="asTitle">査定結果票</span>`+
+    `<span class="asNum">${esc(app.number)}</span></div>`+
+    `<table class="kv">`+
+    `<tr><th>受付番号</th><td><b>${esc(app.number)}</b></td><th style="width:30mm">区分</th><td>${app.method==='store'?'店頭買取':'郵送買取'}${app.channel==='admin-store'?'（店頭受付）':''}</td></tr>`+
+    `<tr><th>お名前</th><td>${esc(c.name||'')} 様${app.memberNumber?`（会員番号：${esc(app.memberNumber)}）`:''}</td><th>状態</th><td>${esc(app.status||'―')}</td></tr>`+
+    `<tr><th>申込日時</th><td>${esc(fmtDate(app.createdAt))}</td><th>印刷日時</th><td>${esc(nowText||'')}</td></tr>`+
+    `</table>`+
+    `<h2>査定明細</h2><table><tr><th style="width:9mm">No.</th><th>カード名（種類）</th><th style="width:16mm">状態</th><th class="amt" style="width:26mm">査定額</th><th>備考</th><th style="width:28mm">区分</th></tr>${rows}</table>`+
+    retSection+
+    `<div class="asTotals">${totals}</div>`+
+    `<p class="asNote">査定額はカードの状態により変わります。返却・辞退分はお支払い額に含まれません。査定内容はマイページの申込履歴でもご確認いただけます。</p>`+
+    `<div class="asSign">`+
+    (app.acceptedAt?`承諾日時：${esc(fmtDate(app.acceptedAt))}（サイン承諾済み）${app.signature?`<br><img class="asSignImg" src="${escAttr(app.signature)}" alt="承諾サイン">`:''}<br>`:'')+
+    `上記査定額に承諾します<br>日付：<span class="asBlank" style="min-width:55mm">&nbsp;</span><br>`+
+    `ご署名：<span class="asBlank">&nbsp;</span></div></div>`;
+}
+window.printAssessmentSheet=aid=>{
+  const a=adminData&&(adminData.applications||[]).find(x=>x.id===aid);
+  if(!a){msg('申込が見つかりません');return;}
+  if(a.totalAmount==null||!(a.assessmentItems||[]).length){msg('査定が保存されていないため、査定結果票は印刷できません');return;}
+  const area=$('#printArea');
+  area.className='assess';
+  area.innerHTML=assessmentSheetHtml(a,adminData.settings&&adminData.settings.shopName,new Date().toLocaleString('ja-JP'));
+  msg('印刷ダイアログでは用紙A4・倍率100%（実際のサイズ）にしてください。返却・辞退分を選び直した後は、もう一度このボタンで印刷し直せます',1);
+  window.print();
+};
 /* 受付票1枚分（A4の1/16・52.5×74.25mm）：店名・受付番号・バーコード（受付番号そのもの）・日時・郵送/店頭・お客様名・枚数合計。
    copyLabel は「お客様用」「店用控え」等の表記（空なら表記なし） */
 function slipHtml(app,shopName,copyLabel,nowText){
@@ -3648,6 +3753,33 @@ function slipSheetHtml(app,shopName,mode,nowText){
   else if(mode==='single')cells=[slipHtml(app,shopName,'',nowText)];
   else cells=Array.from({length:16},()=>slipHtml(app,shopName,'',nowText));
   return `<div class="slipSheet">${cells.join('')}</div>`;
+}
+/* 番号札1枚分：店名・「番号札」・お客様用/店用・受付番号の末尾数字（特大）・
+   受付番号（全体）・バーコード・日付（申込日と印刷日）・お名前・区分・枚数。
+   末尾数字は先行ゼロを落として呼びやすくする（KB-000123 → 123、KB-000000 → 0） */
+function ticketHtml(app,shopName,copyLabel,nowText){
+  const qty=(app.items||[]).reduce((n,i)=>n+Number(i.qty||0),0);
+  const name=(app.customer&&app.customer.name)||'';
+  const digits=String(app.number||'').replace(/\D/g,'');
+  const big=digits?String(parseInt(digits,10)):'';
+  return `<div class="ticketCell"><div class="tkShop">${esc(shopName||'カードショップ')}</div>`+
+    `<div class="tkTitle">番号札</div>`+
+    `<div class="tkCopy">${esc(copyLabel)}</div>`+
+    (big?`<div class="tkBig">${esc(big)}</div>`:'')+
+    `<div class="tkNumber">受付番号：${esc(app.number)}</div>`+
+    code128Svg(app.number)+
+    `<div class="tkMeta">日付：${esc(nowText||fmtDate(app.createdAt))}<br>`+
+    `申込日時：${esc(fmtDate(app.createdAt))} ｜ 区分：${app.method==='store'?'店頭買取':'郵送買取'}${app.channel==='admin-store'?'（店頭受付）':''}`+
+    (name?`<br>お名前：${esc(name)} 様`:'')+
+    (qty?` ｜ 枚数：合計 ${qty} 枚`:'')+`</div>`+
+    `<div class="tkNote">${copyLabel==='お客様用'?'査定が終わるまでこの番号札をお持ちください。番号でお呼びします。':'お品物と一緒に保管し、番号で照合してください。'}</div></div>`;
+}
+/* 番号札シート全体：A4に上下2枚（上=お客様用、下=店用）。真ん中の破線で切り取る */
+function numberTicketHtml(app,shopName,nowText){
+  return `<div class="ticketSheet">`+
+    ticketHtml(app,shopName,'お客様用',nowText)+
+    ticketHtml(app,shopName,'店用',nowText)+
+    `</div>`;
 }
 /* PRINT-END */
 function printLabels(cards,size){
@@ -3701,11 +3833,12 @@ window.printReceipt=aid=>{
 /* 受付票の印刷ボタン群（申込詳細・会員詳細の申込カード共通）。
    郵送は16面付け／1枚を荷物に貼る・同封する用、店頭は2枚（お客様用・店用控え）が基本 */
 function slipButtonsHtml(a){
-  return `<div class="row" style="margin-top:8px;align-items:center"><span class="mut">受付票：</span>`+
+  return `<div class="row" style="margin-top:8px;align-items:center"><span class="mut">受付票・番号札：</span>`+
     `<button type="button" class="btn" onclick="printSlip('${a.id}','sheet16')">16面付け印刷</button>`+
     `<button type="button" class="btn" onclick="printSlip('${a.id}','single')">1枚だけ印刷</button>`+
     `<button type="button" class="btn" onclick="printSlip('${a.id}','pair')">2枚（お客様用・店用）</button>`+
-    `<button type="button" class="btn" onclick="sendSlipToPrinter('${a.id}',${a.method==='store'?2:1})">プリンターへ送信${a.method==='store'?'（2枚）':''}</button></div>`;
+    `<button type="button" class="btn" onclick="sendSlipToPrinter('${a.id}',${a.method==='store'?2:1})">プリンターへ送信${a.method==='store'?'（2枚）':''}</button>`+
+    `<button type="button" class="btn" onclick="printNumberTicket('${a.id}')">番号札を印刷（お客様用・店用）</button></div>`;
 }
 window.printSlip=(aid,mode)=>{
   const a=adminData&&(adminData.applications||[]).find(x=>x.id===aid);
@@ -3714,6 +3847,16 @@ window.printSlip=(aid,mode)=>{
   area.className='slip16';
   area.innerHTML=slipSheetHtml(a,adminData.settings&&adminData.settings.shopName,mode,new Date().toLocaleString('ja-JP'));
   msg('印刷ダイアログでは用紙A4・倍率100%（実際のサイズ）・余白なしにしてください（1枚がA4の1/16サイズになります）',1);
+  window.print();
+};
+/* 番号札の印刷（管理画面のみ）。何度でも再印刷でき、印刷済み記録は付けない */
+window.printNumberTicket=aid=>{
+  const a=adminData&&(adminData.applications||[]).find(x=>x.id===aid);
+  if(!a){msg('申込が見つかりません');return;}
+  const area=$('#printArea');
+  area.className='ticket';
+  area.innerHTML=numberTicketHtml(a,adminData.settings&&adminData.settings.shopName,new Date().toLocaleString('ja-JP'));
+  msg('印刷ダイアログでは用紙A4・倍率100%（実際のサイズ）にしてください。真ん中の破線で切り取ると、お客様用と店用の番号札になります',1);
   window.print();
 };
 /* お客様側の受付票印刷：本人の画面に表示された申込（customerSlipApps）のみ。
