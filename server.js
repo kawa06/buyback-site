@@ -1057,9 +1057,11 @@ function buildApplication(body, memberId, channel) {
   if (listedItems.length) {
     const err = validateApplicationItems(method, listedItems);
     if (err) return { error: err };
-  } else if (!hasFreeItems) {
+  } else if (!hasFreeItems && channel !== 'admin-store') {
     return { error: '申込カードがありません' };
   }
+  // 店頭査定（admin-store）は明細0件でも開始できる（先に番号札を出して明細は後から追加する流れ）。
+  // オンライン申込は従来どおりカード必須
   const cust = body.customer || {};
   if (!cust.name || !cust.phone) return { error: 'お名前と電話番号は必須です' };
   const items = listedItems.map((it) => {
@@ -1079,7 +1081,7 @@ function buildApplication(body, memberId, channel) {
     // リスト外（自由記入）はカード設定が無いため、従来どおり全体設定の税区分で扱う
     if (f && f.name) items.push({ cardId: null, name: String(f.name), category: 'リスト外', qty: Math.max(1, parseInt(f.qty, 10) || 1), unitListPrice: 0, badge: '', bonusPercent: 0, taxMode: taxModeOf(db.settings.taxMode) });
   }
-  if (!items.length) return { error: '申込カードがありません' };
+  if (!items.length && channel !== 'admin-store') return { error: '申込カードがありません' };
   db.settings.appSeq += 1;
   const number = 'KB-' + String(db.settings.appSeq).padStart(6, '0');
   // 1枚ごとに査定できるよう、数量分に展開した査定行を用意
@@ -1098,7 +1100,7 @@ function buildApplication(body, memberId, channel) {
     // 申込時点の税区分をスナップショットとして保存する（明細ごとの taxMode が正）。
     // 申込全体の taxMode は要約：全て税別='excl'／税別なし='incl'／混在='mixed'。
     // 課税対象額（taxableBase）と税額は査定確定後・返送切替時に更新される
-    taxMode: items.every((i) => i.taxMode === 'excl') ? 'excl' : (items.some((i) => i.taxMode === 'excl') ? 'mixed' : 'incl'),
+    taxMode: items.length && items.every((i) => i.taxMode === 'excl') ? 'excl' : (items.some((i) => i.taxMode === 'excl') ? 'mixed' : 'incl'),
     taxableBase: 0, taxAmount: 0,
     // ランク買取アップ率は査定保存時に会員の現在ランクで確定する（申込時点では未確定）
     rankTierId: null, rankTierName: '', rankBonusPercent: 0,
@@ -4122,6 +4124,54 @@ route('POST', '/api/admin/applications/:id/photo', async (req, res, p) => {
   fs.writeFileSync(path.join(UPLOAD_DIR, fname), Buffer.from(m[2], 'base64'));
   send(res, 200, { ok: true, url: '/uploads/' + fname });
 });
+/* 明細の後追加（店舗管理のみ）：明細0件で開始した店頭査定や査定途中に、リスト内カード／
+   リスト外カードを追加する。査定保存後に追加した場合は査定を未提示に戻す（再保存が必要）。
+   承諾後・支払い完了・キャンセル・辞退後は追加できない */
+route('POST', '/api/admin/applications/:id/items', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const app = db.applications.find((a) => a.id === p.id);
+  if (!app) return send(res, 404, { ok: false, error: '申込が見つかりません' });
+  if (!['受付済み', '査定額提示済み'].includes(app.status)) {
+    return send(res, 400, { ok: false, error: `状態「${app.status}」の申込には明細を追加できません` });
+  }
+  const b = await readBody(req);
+  const listedItems = Array.isArray(b.items) ? b.items : [];
+  const freeItems = (Array.isArray(b.freeItems) ? b.freeItems : []).filter((f) => f && String(f.name || '').trim());
+  if (!listedItems.length && !freeItems.length) return send(res, 400, { ok: false, error: '追加するカードがありません' });
+  if (listedItems.length) {
+    const err = validateApplicationItems(app.method, listedItems);
+    if (err) return send(res, 400, { ok: false, error: err });
+  }
+  const newItems = listedItems.map((it) => {
+    const card = db.cards.find((c) => c.id === it.cardId);
+    const kind = KIND_KEYS.includes(it.kind) ? it.kind : 'raw';
+    return {
+      cardId: card.id, name: card.name, category: card.category || '', qty: parseInt(it.qty, 10), kind,
+      unitListPrice: yen(kindPrice(card, kind, app.method)), badge: card.badge || '', bonusPercent: yen(card.bonusPercent),
+      image: card.image || '', taxMode: effectiveCardTaxMode(card),
+    };
+  });
+  for (const f of freeItems) {
+    newItems.push({ cardId: null, name: String(f.name).trim(), category: 'リスト外', qty: Math.max(1, parseInt(f.qty, 10) || 1), unitListPrice: 0, badge: '', bonusPercent: 0, taxMode: taxModeOf(db.settings.taxMode) });
+  }
+  const baseIndex = app.items.length;
+  newItems.forEach((it, n) => {
+    app.items.push(it);
+    for (let u = 0; u < it.qty; u++) {
+      app.assessmentItems.push({ itemIndex: baseIndex + n, unitIndex: u, name: it.name, grade: '', price: null, note: '', photos: [], returnStatus: null });
+    }
+  });
+  app.taxMode = app.items.length && app.items.every((i) => i.taxMode === 'excl') ? 'excl'
+    : (app.items.some((i) => i.taxMode === 'excl') ? 'mixed' : 'incl');
+  if (app.totalAmount != null) {
+    // 査定提示後に明細が増えたら、合計が合わなくなるため未提示に戻して再査定してもらう
+    app.totalAmount = null; app.taxableBase = 0; app.taxAmount = 0;
+    app.rankTierId = null; app.rankTierName = ''; app.rankBonusPercent = 0;
+    app.status = '受付済み';
+  }
+  saveDB();
+  send(res, 200, { ok: true, application: { ...app, payableAmount: payableAmount(app) } });
+});
 route('POST', '/api/admin/applications/:id/assessment', async (req, res, p) => {
   if (!needAdmin(req, res)) return;
   const app = db.applications.find((a) => a.id === p.id);
@@ -4568,6 +4618,98 @@ function buildReceptionSlip(app, copyLabel) {
     { text: app.method === 'store' ? '査定が終わるまでこの票をお持ちください' : 'この票を荷物に貼るか同封してください' },
   ]);
 }
+/* 査定結果票スリップ（レシートプリンター用・幅48文字）。A4版と同じ内容：
+   返却・辞退分は価格も示して別枠にまとめ、お支払い予定額と承諾サイン欄（日付・ご署名）付き */
+function buildAssessmentSheetSlip(app) {
+  const member = app.memberId ? db.members.find((m) => m.id === app.memberId) : null;
+  const memberName = (member && !member.withdrawn && member.name) || (app.customer && app.customer.name) || '';
+  const memberNumber = member && !member.withdrawn ? (member.memberNumber || '') : '';
+  const payable = payableAmount(app);
+  const tax = Math.floor(Math.max(0, taxableBaseAmount(app)) / 10);
+  const hasTax = app.taxMode === 'excl' || app.taxMode === 'mixed';
+  const retItems = (app.assessmentItems || []).filter((x) => x.returnStatus);
+  const retSum = retItems.reduce((n, x) => n + (x.price || 0), 0);
+  const paid = app.status === '支払い完了';
+  const parts = [
+    { align: 1 }, { bold: true }, { text: db.settings.shopName || 'カードショップ' },
+    { text: '査定結果票' }, { bold: false },
+    { align: 0 }, { text: '-'.repeat(48) },
+    { text: `受付番号：${app.number}（${app.method === 'store' ? '店頭買取' : '郵送買取'}${app.channel === 'admin-store' ? '・店頭受付' : ''}）` },
+    ...(memberName ? [{ text: `お名前：${memberName} 様` }] : []),
+    ...(memberNumber ? [{ text: `会員番号：${memberNumber}` }] : []),
+    { text: `状態：${app.status}` },
+    { text: `申込日時：${app.createdAt ? cpJstDateTime(new Date(app.createdAt)) : ''}` },
+    { text: `印刷日時：${cpJstDateTime(new Date())}` },
+    { text: '-'.repeat(48) },
+  ];
+  (app.assessmentItems || []).forEach((x, i) => {
+    const it = (app.items || [])[x.itemIndex];
+    const name = (it && it.name) || x.name || 'カード';
+    const kind = it && it.cardId ? `（${kindDef(it.kind).label}）` : '';
+    parts.push({ lines: cpWrap(`${i + 1}. ${name}${kind}${x.unitIndex != null ? `（${x.unitIndex + 1}枚目）` : ''}`, 48) });
+    const priceText = x.price != null ? cpYen(x.price) + (itemTaxModeOf(app, x) === 'excl' ? '（税別）' : '') : '未査定';
+    parts.push({ lines: cpLineLR(`  状態：${x.grade || '―'}`, priceText, 48) });
+    if (x.note) parts.push({ lines: cpWrap(`  備考：${x.note}`, 48) });
+    if (x.returnStatus) parts.push({ text: `  返却・辞退（${x.returnStatus}）` });
+  });
+  if (retItems.length) {
+    parts.push({ text: '-'.repeat(48) });
+    parts.push({ bold: true }, { text: '返却・辞退分（お支払い額に含まれません）' }, { bold: false });
+    for (const x of retItems) {
+      const it = (app.items || [])[x.itemIndex];
+      const name = (it && it.name) || x.name || 'カード';
+      const kind = it && it.cardId ? `（${kindDef(it.kind).label}）` : '';
+      parts.push({ lines: cpWrap(`${name}${kind}（状態：${x.grade || '―'}・${x.returnStatus}）`, 48) });
+      parts.push({ lines: cpLineLR('', x.price != null ? cpYen(x.price) : '未査定', 48) });
+    }
+    parts.push({ lines: cpLineLR(`返却・辞退分 合計（${retItems.length}枚）`, '-' + cpYen(retSum), 48) });
+  }
+  parts.push({ text: '-'.repeat(48) });
+  parts.push({ lines: cpLineLR('査定合計', cpYen(app.totalAmount) + (app.taxMode === 'excl' ? '（税別）' : ''), 48) });
+  const bd = payableBreakdown(app);
+  if (retItems.length) parts.push({ lines: cpLineLR('返却分を除く小計', cpYen(bd.base) + (app.taxMode === 'excl' ? '（税別）' : ''), 48) });
+  if (bd.uplift > 0) parts.push({ lines: cpLineLR(`ランクアップ（${app.rankTierName || ''} +${rankBonusPercentOf(app)}%）`, cpYen(bd.uplift), 48) });
+  if (app.taxMode === 'mixed') parts.push({ lines: cpLineLR('うち税別カード分（課税対象）', cpYen(taxableBaseAmount(app)) + '（税別）', 48) });
+  if (hasTax) parts.push({ lines: cpLineLR('消費税（10%）', cpYen(tax), 48) });
+  parts.push({ bold: true });
+  parts.push({ lines: cpLineLR(paid ? 'お支払い額' : 'お支払い予定額', cpYen(payable) + (hasTax ? '（税込）' : ''), 48) });
+  parts.push({ bold: false });
+  if (paid && app.paidAt) parts.push({ text: `支払い完了日時：${cpJstDateTime(new Date(app.paidAt))}` });
+  parts.push({ text: '査定額はカードの状態により変わります。返却・辞退分はお支払い額に含まれません。' });
+  if (app.acceptedAt) parts.push({ text: `承諾日時：${cpJstDateTime(new Date(app.acceptedAt))}（サイン承諾済み）` });
+  parts.push({ align: 2 }, { feed: 1 }, { text: '上記査定額に承諾します' });
+  parts.push({ text: '日付：＿＿＿＿＿＿＿＿＿＿' });
+  parts.push({ text: 'ご署名：＿＿＿＿＿＿＿＿＿＿' });
+  parts.push({ align: 1 }, { feed: 1 }, { barcode: app.number }, { text: app.number });
+  parts.push({ text: 'ありがとうございました' });
+  return buildStarPrnt(parts);
+}
+/* 番号札スリップ（レシートプリンター用）：店名・「番号札」・お客様用/店用・
+   受付番号の末尾数字（大きく）・受付番号・バーコード・日付・お名前・枚数。金額は載せない */
+function buildNumberTicketSlip(app, copyLabel) {
+  const member = app.memberId ? db.members.find((m) => m.id === app.memberId) : null;
+  const memberName = (member && !member.withdrawn && member.name) || (app.customer && app.customer.name) || '';
+  const qty = (app.items || []).reduce((n, i) => n + Number(i.qty || 0), 0);
+  const digits = String(app.number || '').replace(/\D/g, '');
+  const big = digits ? String(parseInt(digits, 10)) : '';
+  return buildStarPrnt([
+    { align: 1 }, { bold: true }, { text: db.settings.shopName || 'カードショップ' },
+    { text: `番号札（${copyLabel}）` }, { bold: false },
+    { align: 0 }, { text: '-'.repeat(48) },
+    ...(big ? [{ align: 1 }, { bold: true }, { text: big.split('').join(' ') }, { bold: false }] : []),
+    { align: 1 }, { bold: true }, { text: `受付番号：${app.number}` }, { bold: false },
+    { barcode: app.number }, { text: app.number },
+    { align: 0 },
+    { text: `日付：${cpJstDateTime(new Date())}` },
+    { text: `申込日時：${app.createdAt ? cpJstDateTime(new Date(app.createdAt)) : ''}` },
+    { text: `区分：${app.method === 'store' ? '店頭買取' : '郵送買取'}${app.channel === 'admin-store' ? '（店頭受付）' : ''}` },
+    ...(memberName ? [{ text: `お名前：${memberName} 様` }] : []),
+    ...(qty ? [{ text: `枚数：合計 ${qty} 枚` }] : []),
+    { text: '-'.repeat(48) },
+    { align: 1 },
+    { text: copyLabel === 'お客様用' ? '査定が終わるまでこの番号札をお持ちください。番号でお呼びします。' : 'お品物と一緒に保管し、番号で照合してください。' },
+  ]);
+}
 /* 商品バーコードラベル1枚分（ラベルプリンター用）：カード名・店頭買取価格・バーコード・番号 */
 function buildCardLabel(card) {
   const taxExcl = effectiveCardTaxMode(card) === 'excl';
@@ -4759,6 +4901,29 @@ route('POST', '/api/admin/cloudprnt/print-slip', async (req, res) => {
   const jobs = labels.map((label) => {
     const { buf, preview } = buildReceptionSlip(app, label);
     return enqueuePrintJob('receipt', 'slip', `受付票 ${app.number}${label ? `（${label}）` : ''}`, buf, preview);
+  });
+  send(res, 200, { ok: true, queued: jobs.length, jobs: jobs.map(publicPrintJob) });
+});
+/* 査定結果票をレシートプリンターへ送る（査定入力済み＝totalAmount がある申込のみ） */
+route('POST', '/api/admin/cloudprnt/print-assessment-sheet', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const b = await readBody(req);
+  const app = db.applications.find((a) => a.id === b.applicationId);
+  if (!app) return send(res, 404, { ok: false, error: '申込が見つかりません' });
+  if (app.totalAmount == null || !(app.assessmentItems || []).length) return send(res, 400, { ok: false, error: '先に査定を入力してください' });
+  const { buf, preview } = buildAssessmentSheetSlip(app);
+  const job = enqueuePrintJob('receipt', 'assessment-sheet', `査定結果票 ${app.number}`, buf, preview);
+  send(res, 200, { ok: true, job: publicPrintJob(job), queued: 1 });
+});
+/* 番号札をレシートプリンターへ送る（お客様用＋店用の2ジョブ。査定前・明細0件でも送れる） */
+route('POST', '/api/admin/cloudprnt/print-number-ticket', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const b = await readBody(req);
+  const app = db.applications.find((a) => a.id === b.applicationId);
+  if (!app) return send(res, 404, { ok: false, error: '申込が見つかりません' });
+  const jobs = ['お客様用', '店用'].map((label) => {
+    const { buf, preview } = buildNumberTicketSlip(app, label);
+    return enqueuePrintJob('receipt', 'number-ticket', `番号札 ${app.number}（${label}）`, buf, preview);
   });
   send(res, 200, { ok: true, queued: jobs.length, jobs: jobs.map(publicPrintJob) });
 });
