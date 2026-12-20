@@ -279,6 +279,14 @@ img.thumb-s{width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px
 .assessSheet .asSign{margin-top:8mm;text-align:right;font-size:11.5pt;line-height:2.4}
 .assessSheet .asSign .asBlank{display:inline-block;min-width:75mm;border-bottom:.3mm solid #999}
 .assessSheet img.asSignImg{max-width:85mm;max-height:32mm;object-fit:contain;border:.3mm solid #999;background:#fff;vertical-align:middle}
+.assessSheet .asCopy{display:inline-block;border:.5mm solid #000;border-radius:2mm;padding:.5mm 5mm;font-size:13pt;font-weight:800;white-space:nowrap}
+.assessSheet.asPageBreak{break-before:page;page-break-before:always}
+.assessSheet .asSignBox{margin-top:8mm;border:.5mm solid #000;padding:5mm 6mm}
+.assessSheet .asSignBox .asSignLead{font-weight:800;font-size:12pt;margin-bottom:3mm}
+.assessSheet .asSignBox table{margin-top:0}
+.assessSheet .asSignBox th{width:30mm;white-space:nowrap;background:#fff}
+.assessSheet .asSignBox td{height:14mm}
+.assessSheet .asSignBox td.asSignCell{height:22mm}
 /* 番号札（管理画面のみ・A4。お客様用と店用を上下2枚、真ん中の破線で切り取る。
    受付番号の末尾数字を特大表示し、日付・バーコードも入れる） */
 .ticketSheet{display:grid;grid-template-rows:1fr 1fr;height:277mm;color:#000;background:#fff}
@@ -902,7 +910,7 @@ tr.memberHit td{background:var(--acc-soft)}
           <button type="button" class="btn primary" id="aScanBtn">読み取る</button>
           <button type="button" class="btn hidden" id="aCameraScanBtn">カメラで読み取る</button>
         </div>
-        <p class="mut">会員証（M始まり）を読み取ると会員の登録情報・申込履歴が開き、その場で店頭査定を開始できます。商品ラベル（C始まり）を読み取ると、そのカードの編集・価格・上限確認が開きます。受付票（KB始まり）を読み取ると、その申込の査定画面が直接開きます。手入力してEnterでも同じです（KB000001のようにハイフンなしでも可）。</p>
+        <p class="mut">会員証（M始まり）を読み取ると会員画面が開き、大きな「店頭受付」ボタンで番号札2枚をレシートプリンターから出して査定画面へ進めます。商品ラベル（C始まり）を読み取ると、そのカードの編集・価格・上限確認が開きます。受付票（KB始まり）を読み取ると、その申込の査定画面が直接開きます。手入力してEnterでも同じです（KB000001のようにハイフンなしでも可）。</p>
         <div id="aScanMsg"></div>
         <div id="aCameraScan" class="hidden">
           <video id="scanVideo" playsinline muted></video>
@@ -1120,7 +1128,7 @@ tr.memberHit td{background:var(--acc-soft)}
           <button type="button" class="btn primary" id="aMemberLookupBtn">会員を開く</button>
           <button type="button" class="btn" id="aMemberSearchClear">クリア</button>
         </div>
-        <p class="mut">会員番号を入力してEnterを押すと、その会員の登録情報・本人確認・申込履歴が開き、その場で店頭査定を開始できます（上の共通読み取り欄でも同じです）。会員番号だけではお客様としてログインできません（本人確認は別途行ってください）。</p>
+        <p class="mut">会員番号を入力してEnterを押すと会員画面が開き、大きな「店頭受付」ボタンで番号札2枚を出して査定画面へ進めます（上の共通読み取り欄でも同じです）。会員番号だけではお客様としてログインできません（本人確認は別途行ってください）。</p>
       </div>
       <div id="aMemberDetail"></div>
       <div id="aMembers"></div>
@@ -3329,6 +3337,12 @@ function renderScanMemberDetail(m,focusAppId){
       <tr><th>登録日</th><td colspan="3">${m.createdAt?fmtDate(m.createdAt):'-'} ｜ 申込履歴 ${m.appCount} 件（直近${Math.min(20,m.appCount)}件を下に表示）</td></tr>
       <tr><th>メール認証</th><td colspan="3">${m.emailVerified?'<span class="badge">メール認証済み</span>'+(m.emailVerifiedAt?' ｜ '+fmtDate(m.emailVerifiedAt):''):'<span class="badge stop">メール未認証</span>'}</td></tr>
     </table>
+    <div style="margin:14px 0">
+      <button type="button" class="btn primary" style="width:100%;font-size:20px;padding:16px" onclick="startStoreAssessment()">店頭受付（番号札2枚を印刷）</button>
+      <p class="mut" style="margin:6px 0 0">押すと受付が作られ、番号札（お客様用・店用）がレシートプリンターから2枚出て、査定画面に進みます。カードは査定画面で何枚でも追加できます。</p>
+      <label>備考（任意）</label><input id="scanNote" placeholder="店頭受付の備考">
+      <div id="scanStartMsg"></div>
+    </div>
     <h4>店舗からメッセージを送る</h4>
     <p class="mut">この会員宛てにサイト内メッセージを送ります。お客様がサイトを見た時に表示されます（メールは送信されません）。マイページの「メッセージ・お問い合わせ履歴」に表示され、申込に紐付けた場合はその申込詳細にも表示されます。お客様の返信は「お問い合わせ」画面に届きます。</p>
     <label>紐付ける申込（任意）</label>
@@ -3339,30 +3353,9 @@ function renderScanMemberDetail(m,focusAppId){
     <div class="row"><button type="button" class="btn primary" onclick="sendAdminMemberMessage()">この会員へ送信</button></div>
     <div id="admMsgResult"></div>
     ${(m.messages&&m.messages.length)?'<h4>この会員とのメッセージ・お問い合わせ（直近）</h4>'+m.messages.map(adminThreadSummaryHtml).join(''):''}
-    <h4>店頭査定を開始する</h4>
-    <p class="mut">持ち込まれたカードを選んで追加し、「店頭査定を開始する」を押すと、この会員の申込として作成され、その場で1枚ごとの査定（状態A〜D・査定額・満額・写真・備考・一部返送）ができます。カード未追加のままでも開始できます（先に番号札を出して、明細は査定入力画面から後で追加できます）。お客様のマイページ履歴にも通常の申込として表示されます。</p>
-    ${activeCards.length?`<div class="row">
-      <select id="scanCardSel" style="flex:2;min-width:200px;margin:0">${activeCards.map(c=>`<option value="${c.id}">${esc(c.name)}（店頭 ${yen(c.storePrice)}${c.barcodeNumber?` ／ ${esc(c.barcodeNumber)}`:''}${c.soldOut?' ／ 受付終了（上限到達）':c.remainingCount!=null?` ／ 残り受付 ${c.remainingCount} 枚`:''}${c.badge==='郵送買取限定'?' ／ 郵送買取限定':''}）</option>`).join('')}</select>
-      <select id="scanKindSel" style="width:auto;margin:0"></select>
-      <input id="scanQty" type="number" min="1" value="1" style="width:80px;margin:0" aria-label="枚数">
-      <button type="button" class="btn" onclick="scanAddListed()">カードを追加</button>
-    </div>`:'<p class="mut">公開中の買取カードがありません。リスト外カードとして下から追加できます。</p>'}
-    <div class="row" style="margin-top:8px">
-      <input id="scanFreeName" placeholder="リスト外カード名" style="flex:2;min-width:180px;margin:0">
-      <input id="scanFreeQty" type="number" min="1" value="1" style="width:80px;margin:0" aria-label="枚数">
-      <button type="button" class="btn" onclick="scanAddFree()">リスト外を追加</button>
-    </div>
-    <div id="scanItemList" style="margin-top:8px"></div>
-    <label>備考（任意）</label><input id="scanNote" placeholder="店頭査定の備考">
-    <div class="row"><button type="button" class="btn primary" onclick="startStoreAssessment()">店頭査定を開始する</button></div>
-    <div id="scanStartMsg"></div>
     <h4>申込履歴（直近）</h4>
     ${m.applications&&m.applications.length?m.applications.map(a=>scanAppHtml(a)).join(''):'<p class="mut">申込履歴はまだありません。</p>'}
   </div>`;
-  renderScanItems();
-  updateScanKindOptions();
-  const sel=$('#scanCardSel');
-  if(sel)sel.onchange=updateScanKindOptions;
   initSigPads();
   if(focusAppId)toggleScanAssess(focusAppId,true);
 }
@@ -3460,13 +3453,25 @@ window.startStoreAssessment=async()=>{
   if(!scanMember||scanMember.withdrawn)return;
   try{
     const r=await api(`/api/admin/members/${scanMember.id}/applications`,{method:'POST',headers:aHead(),
-      body:JSON.stringify({items:scanItems,freeItems:scanFreeItems,note:($('#scanNote')||{}).value||''})});
+      body:JSON.stringify({items:[],freeItems:[],note:($('#scanNote')||{}).value||''})});
     scanItems=[]; scanFreeItems=[];
-    msg(`店頭査定を開始しました（受付番号：${r.number}）。番号札・受付票は申込カードのボタンから印刷できます。明細は査定入力画面から後で追加できます`,1);
     await loadAdmin(); loadPublic();
+    /* 番号札2枚を自動で出す（プリンター設定済み=送信／未設定=レシート印刷） */
+    let ticketMsg='';
+    try{
+      if(await receiptPrinterEnabled()){
+        const q=await api('/api/admin/cloudprnt/print-number-ticket',{method:'POST',headers:aHead(),body:JSON.stringify({applicationId:r.application.id})});
+        ticketMsg=`番号札${q.queued}枚をプリンターへ送信しました。`;
+        loadCloudPrnt();
+      }else{
+        printNumberTicketReceipt(r.application.id);
+        ticketMsg='番号札2枚をレシート印刷しました。';
+      }
+    }catch(e){ticketMsg='番号札の印刷に失敗しました（申込カードの「番号札（レシート2枚）」から出し直せます）。';}
+    msg(`店頭受付しました（受付番号：${r.number}）。${ticketMsg}カードは下の査定画面で何枚でも追加できます`,1);
     await lookupMemberByNumber(scanMember.memberNumber,r.application.id);
-    const detail=$('#aMemberDetail');
-    if(detail)detail.scrollIntoView({behavior:'smooth',block:'start'});
+    const box=$('#scan-as-'+r.application.id);
+    if(box)box.scrollIntoView({behavior:'smooth',block:'start'});
   }catch(e){scanStartMsg(e.message);}
 };
 window.clearScanSig=aid=>{
@@ -3674,11 +3679,19 @@ function receiptHtml(app,member,shopName,nowText){
     `<p class="rcNote">査定内容はマイページの申込履歴でもご確認いただけます。ありがとうございました。</p></div>`;
 }
 /* 査定結果票（管理画面のみ・A4。店頭査定後にお客様へ渡す紙）。
+   流れ（§84）：①査定結果票 A4 1枚（サイン欄なし）を渡す
+   → 辞める分を査定入力で「辞める（返却する）」に選ぶ
+   → ②確定・サイン用 A4 2枚（お客様用＋店用、店用だけサイン欄あり）を印刷し、
+   店用にサインしてもらって終わり。
    返却・辞退分（returnStatus あり）は明細で取り消し線＋「返却・辞退」表示にし、
    別枠にもまとめる。印刷時点の返送選択をそのまま反映するので、辞める分を
    選び直した後にもう一度印刷すれば新しい内容になる（何度でも再印刷可）。
-   取引記録（保存用）とは別物で、本人確認画像・振込証跡は含めない */
-function assessmentSheetHtml(app,shopName,nowText){
+   取引記録（保存用）とは別物で、本人確認画像・振込証跡は含めない。
+   opts: {copyLabel:'お客様用'|'店用'|'', signature:bool（既定true）,
+          final:bool（確定票）, pageBreak:bool（2枚目を新しいページから）} */
+function assessmentSheetHtml(app,shopName,nowText,opts){
+  const o=opts||{};
+  const withSign=o.signature!==false;
   const c=app.customer||{};
   const items=app.assessmentItems||[];
   const retItems=items.filter(x=>x.returnStatus);
@@ -3712,8 +3725,19 @@ function assessmentSheetHtml(app,shopName,nowText){
     (appHasTax(app)?`<div>${app.taxMode==='mixed'?`うち税別カード分（課税対象）：${yen(taxableBaseOf(app))}（税別）<br>`:''}消費税（10%）：${yen(app.taxAmount||0)}</div>`:'')+
     `<div class="asPay">${paid?'お支払い額':'お支払い予定額'}：${yen(payable)}${appHasTax(app)?'（税込）':''}</div>`+
     (paid&&app.paidAt?`<div>支払い完了日時：${esc(fmtDate(app.paidAt))}</div>`:'');
-  return `<div class="assessSheet"><div class="asHead">`+
-    `<span class="asShop">${esc(shopName||'カードショップ')}</span><span class="asTitle">査定結果票</span>`+
+  const note=o.final
+    ? 'こちらが確定内容です。返却・辞退分はお支払い額に含まれません。査定内容はマイページの申込履歴でもご確認いただけます。'
+    : '査定額はカードの状態により変わります。辞めるカードがある場合はお知らせください。辞める分を除いた確定票を、あらためて2枚（お客様用・店用）印刷します。';
+  const signBlock=withSign
+    ? `<div class="asSignBox"><div class="asSignLead">上記査定額に承諾します</div>`+
+      (app.acceptedAt?`<p>承諾日時：${esc(fmtDate(app.acceptedAt))}（サイン承諾済み）${app.signature?`<br><img class="asSignImg" src="${escAttr(app.signature)}" alt="承諾サイン">`:''}</p>`:'')+
+      `<table><tr><th>日付</th><td>&nbsp;</td></tr>`+
+      `<tr><th>お名前</th><td>&nbsp;</td></tr>`+
+      `<tr><th>ご署名</th><td class="asSignCell">&nbsp;</td></tr></table></div>`
+    : (app.acceptedAt?`<p class="asNote">承諾日時：${esc(fmtDate(app.acceptedAt))}（サイン承諾済み）</p>`:'');
+  return `<div class="assessSheet${o.pageBreak?' asPageBreak':''}"><div class="asHead">`+
+    `<span class="asShop">${esc(shopName||'カードショップ')}</span><span class="asTitle">${o.final?'査定結果票（確定）':'査定結果票'}</span>`+
+    (o.copyLabel?`<span class="asCopy">${esc(o.copyLabel)}</span>`:'')+
     `<span class="asNum">${esc(app.number)}</span></div>`+
     `<table class="kv">`+
     `<tr><th>受付番号</th><td><b>${esc(app.number)}</b></td><th style="width:30mm">区分</th><td>${app.method==='store'?'店頭買取':'郵送買取'}${app.channel==='admin-store'?'（店頭受付）':''}</td></tr>`+
@@ -3723,30 +3747,58 @@ function assessmentSheetHtml(app,shopName,nowText){
     `<h2>査定明細</h2><table><tr><th style="width:9mm">No.</th><th>カード名（種類）</th><th style="width:16mm">状態</th><th class="amt" style="width:26mm">査定額</th><th>備考</th><th style="width:28mm">区分</th></tr>${rows}</table>`+
     retSection+
     `<div class="asTotals">${totals}</div>`+
-    `<p class="asNote">査定額はカードの状態により変わります。返却・辞退分はお支払い額に含まれません。査定内容はマイページの申込履歴でもご確認いただけます。</p>`+
-    `<div class="asSign">`+
-    (app.acceptedAt?`承諾日時：${esc(fmtDate(app.acceptedAt))}（サイン承諾済み）${app.signature?`<br><img class="asSignImg" src="${escAttr(app.signature)}" alt="承諾サイン">`:''}<br>`:'')+
-    `上記査定額に承諾します<br>日付：<span class="asBlank" style="min-width:55mm">&nbsp;</span><br>`+
-    `ご署名：<span class="asBlank">&nbsp;</span></div></div>`;
+    `<p class="asNote">${note}</p>`+
+    signBlock+`</div>`;
 }
-window.printAssessmentSheet=aid=>{
+/* 確定・サイン用：お客様用（サイン欄なし）＋店用（サイン欄あり）のA4 2枚。
+   辞める分の選択（returnStatus）を反映した内容で、2枚目は新しいページから */
+function assessmentSheetFinalHtml(app,shopName,nowText){
+  return assessmentSheetHtml(app,shopName,nowText,{copyLabel:'お客様用',signature:false,final:true})+
+    assessmentSheetHtml(app,shopName,nowText,{copyLabel:'店用',signature:true,final:true,pageBreak:true});
+}
+function assessPrintApp(aid){
   const a=adminData&&(adminData.applications||[]).find(x=>x.id===aid);
-  if(!a){msg('申込が見つかりません');return;}
-  if(a.totalAmount==null||!(a.assessmentItems||[]).length){msg('査定が保存されていないため、査定結果票は印刷できません');return;}
+  if(!a){msg('申込が見つかりません');return null;}
+  if(a.totalAmount==null||!(a.assessmentItems||[]).length){msg('査定が保存されていないため、査定結果票は印刷できません');return null;}
+  return a;
+}
+/* ①査定結果票 A4 1枚（サイン欄なし）。渡した後、辞める分を選んでもらう */
+window.printAssessmentSheet=aid=>{
+  const a=assessPrintApp(aid); if(!a)return;
   const area=$('#printArea');
   area.className='assess';
-  area.innerHTML=assessmentSheetHtml(a,adminData.settings&&adminData.settings.shopName,new Date().toLocaleString('ja-JP'));
-  msg('印刷ダイアログでは用紙A4・倍率100%（実際のサイズ）にしてください。返却・辞退分を選び直した後は、もう一度このボタンで印刷し直せます',1);
+  area.innerHTML=assessmentSheetHtml(a,adminData.settings&&adminData.settings.shopName,new Date().toLocaleString('ja-JP'),{signature:false});
+  msg('A4で1枚印刷してください。辞める分は査定入力で「辞める（返却する）」を選んでから、「確定・サイン用 A4 2枚」を印刷してください',1);
   window.print();
 };
-/* 査定まわりの印刷ボタン群（申込詳細・履歴・会員詳細の店頭査定カード共通）。
-   査定結果票はA4と80mmレシートの両方、CloudPRNT送信も結果票／明細それぞれ用意する */
+/* ②確定・サイン用 A4 2枚（お客様用・店用）。店用にサインしてもらって終わり */
+window.printAssessmentSheetFinal=aid=>{
+  const a=assessPrintApp(aid); if(!a)return;
+  const area=$('#printArea');
+  area.className='assess';
+  area.innerHTML=assessmentSheetFinalHtml(a,adminData.settings&&adminData.settings.shopName,new Date().toLocaleString('ja-JP'));
+  msg('A4で2枚印刷してください（1枚目＝お客様用、2枚目＝店用）。店用にサインを書いてもらったら終わりです',1);
+  window.print();
+};
+/* 査定結果票の印刷ボタン（申込詳細・履歴・会員詳細共通）。
+   ①A4 1枚 → 辞める分を選択 → ②確定・サイン用A4 2枚（§84）。
+   番号札はレシート2枚だけ（§83）で、査定結果票のレシート版ボタンは出さない */
 function assessPrintButtonsHtml(a){
-  return `<button type="button" class="btn" onclick="printAssessmentSheet('${a.id}')">査定結果票をA4印刷</button>`+
-    `<button type="button" class="btn" onclick="printAssessmentSheetReceipt('${a.id}')">査定結果票レシート印刷</button>`+
-    `<button type="button" class="btn" onclick="sendAssessmentSheetToPrinter('${a.id}')">査定結果票をプリンターへ送信</button>`+
-    `<button type="button" class="btn" onclick="printReceipt('${a.id}')">査定明細レシート印刷</button>`+
-    `<button type="button" class="btn" onclick="sendAssessmentToPrinter('${a.id}')">査定明細をプリンターへ送信</button>`;
+  return `<button type="button" class="btn primary" onclick="printAssessmentSheet('${a.id}')">査定結果票 A4 1枚</button>`+
+    `<button type="button" class="btn primary" onclick="printAssessmentSheetFinal('${a.id}')">確定・サイン用 A4 2枚（お客様用・店用）</button>`+
+    `<span class="mut">①まず1枚 → 辞める分は査定入力で「辞める（返却する）」→ ②確定2枚、店用にサイン</span>`;
+}
+/* 査定結果票：レシートプリンター設定済みなら送信、なければ80mmブラウザ印刷 */
+window.printAssessmentSheetAuto=async aid=>{
+  if(await receiptPrinterEnabled())return sendAssessmentSheetToPrinter(aid);
+  printAssessmentSheetReceipt(aid);
+};
+/* レシートプリンター（CloudPRNT）が有効かどうか */
+async function receiptPrinterEnabled(){
+  try{
+    if(!cloudPrntState)cloudPrntState=await api('/api/admin/cloudprnt',{headers:aHead()});
+    return !!(cloudPrntState.roles&&cloudPrntState.roles.receipt&&cloudPrntState.roles.receipt.enabled);
+  }catch(e){return false;}
 }
 /* 査定結果票の80mmレシート版（A4版と同じ内容をレシート幅に組み直したもの）。
    返却・辞退分は取り消し線＋別枠、承諾サイン欄（日付・ご署名の空欄）付き */
@@ -3902,18 +3954,16 @@ window.printReceipt=aid=>{
   area.innerHTML=receiptHtml(a,member,adminData.settings&&adminData.settings.shopName,new Date().toLocaleString('ja-JP'));
   window.print();
 };
-/* 受付票の印刷ボタン群（申込詳細・会員詳細の申込カード共通）。
-   郵送は16面付け／1枚を荷物に貼る・同封する用、店頭は2枚（お客様用・店用控え）が基本 */
+/* 番号札の印刷ボタン（申込詳細・会員詳細の申込カード共通）。レシート2枚だけ（§83） */
 function slipButtonsHtml(a){
-  return `<div class="row" style="margin-top:8px;align-items:center"><span class="mut">受付票・番号札：</span>`+
-    `<button type="button" class="btn" onclick="printSlip('${a.id}','sheet16')">16面付け印刷</button>`+
-    `<button type="button" class="btn" onclick="printSlip('${a.id}','single')">1枚だけ印刷</button>`+
-    `<button type="button" class="btn" onclick="printSlip('${a.id}','pair')">2枚（お客様用・店用）</button>`+
-    `<button type="button" class="btn" onclick="sendSlipToPrinter('${a.id}',${a.method==='store'?2:1})">プリンターへ送信${a.method==='store'?'（2枚）':''}</button>`+
-    `<button type="button" class="btn" onclick="printNumberTicket('${a.id}')">番号札をA4印刷（お客様用・店用）</button>`+
-    `<button type="button" class="btn" onclick="printNumberTicketReceipt('${a.id}')">番号札レシート印刷（2枚）</button>`+
-    `<button type="button" class="btn" onclick="sendNumberTicketToPrinter('${a.id}')">番号札をプリンターへ送信（2枚）</button></div>`;
+  return `<div class="row" style="margin-top:8px;align-items:center"><span class="mut">番号札：</span>`+
+    `<button type="button" class="btn primary" onclick="printNumberTicketAuto('${a.id}')">番号札（レシート2枚）</button></div>`;
 }
+/* 番号札：レシートプリンター設定済みなら2枚送信、なければ80mmブラウザ印刷で2枚 */
+window.printNumberTicketAuto=async aid=>{
+  if(await receiptPrinterEnabled())return sendNumberTicketToPrinter(aid);
+  printNumberTicketReceipt(aid);
+};
 window.printSlip=(aid,mode)=>{
   const a=adminData&&(adminData.applications||[]).find(x=>x.id===aid);
   if(!a){msg('申込が見つかりません');return;}
@@ -4712,14 +4762,14 @@ window.printIdDoc=async mid=>{
 function addAppItemsHtml(a,p){
   if(['支払い完了','キャンセル','成立・振込待ち','振込手続き中','承諾済み','辞退（返送）','返送済み'].includes(a.status))return '';
   const activeCards=(adminData&&adminData.cards||[]).filter(c=>c.active);
-  return `<div class="card"><b>明細を追加</b><p class="mut">番号札を先に出した場合など、後から明細を追加できます。査定保存後に追加すると、査定は未提示に戻るので再保存してください。</p>`+
+  return `<div class="card"><b style="font-size:17px">査定するカードを追加</b><p class="mut">カードを選ぶかリスト外カード名を入れて追加してください。何枚でも追加できます。査定保存後に追加すると、査定は未提示に戻るので再保存してください。</p>`+
     (activeCards.length?`<div class="row"><select id="addCardSel-${p}${a.id}" style="flex:2;min-width:200px;margin:0">${activeCards.map(c=>`<option value="${c.id}">${esc(c.name)}（店頭 ${yen(c.storePrice)}${c.soldOut?' ／ 受付終了（上限到達）':''}${c.badge==='郵送買取限定'?' ／ 郵送買取限定':''}）</option>`).join('')}</select>`+
     `<select id="addKindSel-${p}${a.id}" style="width:auto;margin:0">${KIND_DEFS.map(k=>`<option value="${k.key}">${k.label}</option>`).join('')}</select>`+
     `<input id="addQty-${p}${a.id}" type="number" min="1" value="1" style="width:80px;margin:0" aria-label="枚数">`+
-    `<button type="button" class="btn" onclick="addAppListedItem('${a.id}','${p}')">カードを追加</button></div>`:'')+
+    `<button type="button" class="btn primary" style="font-size:16px;padding:10px 18px" onclick="addAppListedItem('${a.id}','${p}')">カードを追加</button></div>`:'')+
     `<div class="row" style="margin-top:8px"><input id="addFreeName-${p}${a.id}" placeholder="リスト外カード名" style="flex:2;min-width:180px;margin:0">`+
     `<input id="addFreeQty-${p}${a.id}" type="number" min="1" value="1" style="width:80px;margin:0" aria-label="枚数">`+
-    `<button type="button" class="btn" onclick="addAppFreeItem('${a.id}','${p}')">リスト外を追加</button></div></div>`;
+    `<button type="button" class="btn primary" style="font-size:16px;padding:10px 18px" onclick="addAppFreeItem('${a.id}','${p}')">リスト外を追加</button></div></div>`;
 }
 async function postAppItems(aid,p,body){
   try{
@@ -4745,19 +4795,20 @@ function assessForm(a,prefix){
   const p=prefix||'';
   const addItemsHtml=addAppItemsHtml(a,p);
   const rankNote=a.memberRankBonusPercent?`<p class="mut">会員ランク「${esc(a.memberRank||'')}」の買取アップ率 +${a.memberRankBonusPercent}% は、査定保存時に返送分を除く査定合計へ自動加算されます。査定額はアップ前の金額で入力してください。</p>`:'';
-  return addItemsHtml+rankNote+(a.assessmentItems.length?a.assessmentItems.map((x,i)=>`<div class="card"><b>${esc(x.name)}${kindLabel(a.items[x.itemIndex])}（${x.unitIndex+1}枚目）</b>
+  const flowNote=a.totalAmount!=null?`<p class="mut">査定結果票をA4で1枚渡した後、辞めるカードは下の明細で「辞める（返却する）」を選んでください。選び終わったら「確定・サイン用 A4 2枚（お客様用・店用）」を印刷し、店用にサインを書いてもらったら終わりです。</p>`:'';
+  return addItemsHtml+rankNote+flowNote+(a.assessmentItems.length?a.assessmentItems.map((x,i)=>`<div class="card"><b>${esc(x.name)}${kindLabel(a.items[x.itemIndex])}（${x.unitIndex+1}枚目）</b>
     <div class="row">状態：${['A','B','C','D'].map(g=>`<button type="button" class="btn" id="gr-${p}${a.id}-${i}-${g}" onclick="setGrade('${a.id}',${i},'${g}','${p}')">${g}</button>`).join('')}<span id="grv-${p}${a.id}-${i}">${x.grade||'未選択'}</span></div>
     <div class="row"><input type="number" placeholder="査定額（円${itemTaxExcl(a,a.items[x.itemIndex])?'・税別':''}）" id="pr-${p}${a.id}-${i}" value="${x.price??''}" style="width:150px">
     <button type="button" class="btn" onclick="fullPrice('${a.id}',${i},'${p}')">満額</button>
     <span class="mut">掲載価格（${kindDefOf(a.items[x.itemIndex].kind).label}・${a.method==='store'?'店頭':'郵送'}${itemTaxExcl(a,a.items[x.itemIndex])?'・税別':''}）：${yen(a.items[x.itemIndex].unitListPrice)}</span></div>
     <input placeholder="備考" id="nt-${p}${a.id}-${i}" value="${escAttr(x.note||'')}">
-    <div class="row"><span>返送：</span>${x.returnStatus?`<span class="badge stop">${x.returnStatus}</span>`:'<span class="mut">買取対象</span>'}
-    ${x.returnStatus!=='返送待ち'?`<button type="button" class="btn" onclick="setReturnItem('${a.id}',${i},'返送待ち')">返送対象にする</button>`:''}
-    ${x.returnStatus==='返送待ち'?`<button type="button" class="btn" onclick="setReturnItem('${a.id}',${i},'返送済み')">返送済みにする</button>`:''}
+    <div class="row"><span>辞める／返却：</span>${x.returnStatus?`<span class="badge stop">辞める（${x.returnStatus}）</span>`:'<span class="mut">買取対象</span>'}
+    ${x.returnStatus!=='返送待ち'?`<button type="button" class="btn" onclick="setReturnItem('${a.id}',${i},'返送待ち')">辞める（返却する）</button>`:''}
+    ${x.returnStatus==='返送待ち'?`<button type="button" class="btn" onclick="setReturnItem('${a.id}',${i},'返送済み')">返却済みにする</button>`:''}
     ${x.returnStatus?`<button type="button" class="btn" onclick="setReturnItem('${a.id}',${i},null)">買取に戻す</button>`:''}
-    <span class="mut">返送対象にすると買取上限の枠に戻り、お支払い額から外れます</span></div>
+    <span class="mut">辞めると買取上限の枠に戻り、お支払い額から外れます</span></div>
     <div class="row"><input type="file" accept="image/jpeg,image/png" multiple id="ph-${p}${a.id}-${i}" style="width:auto"><span class="mut">写真は最大6枚</span></div>
-    <div id="phv-${p}${a.id}-${i}">${(x.photos||[]).map(ph=>`<img class="photo" loading="lazy" decoding="async" src="${ph}">`).join('')}</div></div>`).join(''):'<p class="mut">明細がまだありません。上の「明細を追加」からカードを追加してください。</p>')+
+    <div id="phv-${p}${a.id}-${i}">${(x.photos||[]).map(ph=>`<img class="photo" loading="lazy" decoding="async" src="${ph}">`).join('')}</div></div>`).join(''):'<p class="mut">明細がまだありません。上の「査定するカードを追加」からカードを追加してください。</p>')+
     (a.assessmentItems.length?`<button class="btn primary" onclick="saveAssess('${a.id}','${p}')">査定を保存して提示する</button>`:'');
 }
 const grades={}, photoCache={};
