@@ -309,6 +309,26 @@ function ticketBigNumber(app) {
 function ticketDateLabel(app) {
   return app && isTicketDateKey(app.ticketDate) ? app.ticketDate.replace(/-/g, '/') : '';
 }
+/* お客様向け査定待ち表示（§105）：査定が終わる前（受付済み・査定中）も、
+   番号札と待ち順が分かるようにする。待ち順は管理画面の店頭査定待ちキュー
+   （店頭・受付済み／査定中・査定合計未提示を受付順）とまったく同じ定義で数え、
+   本人の申込にだけ「何番目か・前に何件か・待ち全体で何件か」を付ける。
+   他のお客様の名前・受付番号は返さない。郵送・査定提示後は待ち順なし（null） */
+function storeAssessmentQueue() {
+  return (db.applications || [])
+    .filter((a) => a && a.method === 'store' && (a.status === '受付済み' || a.status === '査定中') && a.totalAmount == null)
+    .sort((x, y) => String(x.createdAt || '').localeCompare(String(y.createdAt || ''))
+      || String(x.number || '').localeCompare(String(y.number || '')));
+}
+function customerQueueInfo(app, queue) {
+  const none = { queuePosition: null, queueAhead: null, queueTotal: null };
+  if (!app || app.method !== 'store') return none;
+  if (!['受付済み', '査定中'].includes(app.status) || app.totalAmount != null) return none;
+  const list = Array.isArray(queue) ? queue : storeAssessmentQueue();
+  const i = list.findIndex((a) => a.id === app.id);
+  if (i < 0) return none;
+  return { queuePosition: i + 1, queueAhead: i, queueTotal: list.length };
+}
 function defaultDB() {
   return {
     settings: {
@@ -2901,9 +2921,10 @@ route('GET', '/api/member/me', async (req, res) => {
   if (!m || m.withdrawn) return send(res, 401, { ok: false, error: 'ログインが必要です' });
   // 申込履歴は終了したものも含め全件を時系列（新しい順）で返す。件数制限・自動削除はしない
   // 振込写真は管理側の記録用なのでお客様側には含めない（状態と完了日時のみ返す）
+  const queue = storeAssessmentQueue(); /* 査定待ちの待ち順（§105。本人の分だけ付ける） */
   const apps = db.applications.filter((a) => a.memberId === m.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     .map((a) => {
-      const c = { ...a, payableAmount: payableAmount(a) };
+      const c = { ...a, payableAmount: payableAmount(a), ...customerQueueInfo(a, queue) };
       delete c.paymentPhotos;
       // 申込に紐付いた店舗発信メッセージ等を申込詳細にそのまま出す（本人の申込のみ）。
       // ここでは既読にしない：マイページを開いただけでは読んだことにならず、
@@ -2984,7 +3005,7 @@ route('POST', '/api/lookup', async (req, res) => {
   const app = db.applications.find((a) => a.number === b.number && a.customer.phone === b.phone);
   if (!app) return send(res, 404, { ok: false, error: '申込が見つかりません' });
   // 状況確認にはサイン画像・振込写真を含めない（サインは本人のマイページと管理画面でのみ、振込写真は管理画面でのみ表示）
-  const pub = { ...app, payableAmount: payableAmount(app) };
+  const pub = { ...app, payableAmount: payableAmount(app), ...customerQueueInfo(app) };
   delete pub.signature;
   delete pub.paymentPhotos;
   // 申込に紐付いたメッセージも申込詳細に出す。受付番号＋電話番号で本人が開いた時点で
