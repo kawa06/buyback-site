@@ -3993,6 +3993,8 @@ window.clearScanSig=aid=>{
 window.acceptScanSign=async aid=>{
   const cv=$('#scan-sig-'+aid);
   if(!cv||!sigState['scan-'+aid]||!sigState['scan-'+aid].drawn){msg('サイン欄をタップしてお客様にサインしていただいてから承諾してください');return;}
+  if(selectedPayMethod('scan',aid)==='bank'&&!bankRegisteredForApp(findAppForBankCheck(aid))
+    &&!confirm('振込先が未登録です。このまま振込待ちにしますか？（お客様が帰る前にマイページで振込先を登録してもらうと確実です）'))return;
   try{
     const r=await api(`/api/admin/applications/${aid}/accept-signature`,{method:'POST',headers:aHead(),
       body:JSON.stringify({signature:cv.toDataURL('image/png'),paymentMethod:selectedPayMethod('scan',aid),returnedIndexes:checkedReturnedIndexes('scan',aid)})});
@@ -4311,12 +4313,37 @@ window.printAssessmentSheetFinal=aid=>{
    紙サイン済みならサイトで書かなくてよく、管理が「紙サイン済み・完了にする」で完了できる。
    サイトでサインされた場合は「更新」で最新状態を読み直す */
 function declinedItemsOf(a){return (a.assessmentItems||[]).map((x,i)=>({...x,_i:i})).filter(x=>x.returnStatus);}
-/* 支払い方法の選択（§86）：店頭のみ現金（その場で完了）／振込（振込待ち）を選べる */
+/* 支払い方法の選択（§86）：店頭のみ現金（その場で完了）／振込（振込待ち）を選べる。
+   振込先の登録状況（§98）：申込の customer.bank（受付時点のスナップショット）と、
+   会員の現在の bank のどちらかに入っていれば登録済み。会員詳細の申込要約には
+   customer/memberId が無いため、その場合は開いている会員（scanMember）で判定する */
+function bankRegisteredForApp(a){
+  if(!a)return false;
+  if(a.customer&&String(a.customer.bank||'').trim())return true;
+  let m=null;
+  if(a.memberId&&typeof adminData!=='undefined'&&adminData&&Array.isArray(adminData.members))
+    m=adminData.members.find(x=>x.id===a.memberId)||null;
+  if(!m&&typeof scanMember!=='undefined'&&scanMember&&(!a.memberId||scanMember.id===a.memberId))m=scanMember;
+  if(!m)return false;
+  if(String(m.bank||'').trim())return true;
+  const bd=m.bankDetail||{};
+  return !!(bd.name||bd.branch||bd.type||bd.number||bd.holder);
+}
+function findAppForBankCheck(aid){
+  const a=(typeof adminData!=='undefined'&&adminData&&(adminData.applications||[]).find(x=>x.id===aid))||null;
+  if(a)return a;
+  if(typeof scanMember!=='undefined'&&scanMember)
+    return (scanMember.applications||[]).find(x=>x.id===aid)||null;
+  return null;
+}
 function payMethodChoiceHtml(a,ctx){
   if(a.method!=='store')return '';
+  const bankNote=bankRegisteredForApp(a)
+    ?'<div class="mut" style="margin-top:4px">振込先：登録済み</div>'
+    :'<div class="err" style="margin-top:6px;font-size:16px">⚠ 振込先が未登録です。振込にする場合は、お客様が帰る前にマイページで振込先を登録してもらってください（登録したら「更新」を押すと反映されます）</div>';
   return `<div style="margin:8px 0"><b>支払い方法：</b>
     <label style="margin:0 12px 0 4px;font-size:16px"><input type="radio" name="payMethod-${ctx}-${a.id}" value="cash" checked style="width:auto;transform:scale(1.3);margin-right:4px">現金（その場で完了）</label>
-    <label style="margin:0;font-size:16px"><input type="radio" name="payMethod-${ctx}-${a.id}" value="bank" style="width:auto;transform:scale(1.3);margin-right:4px">振込（後で振込）</label></div>`;
+    <label style="margin:0;font-size:16px"><input type="radio" name="payMethod-${ctx}-${a.id}" value="bank" style="width:auto;transform:scale(1.3);margin-right:4px">振込（後で振込）</label>${bankNote}</div>`;
 }
 function selectedPayMethod(ctx,aid){
   const el=document.querySelector(`input[name="payMethod-${ctx}-${aid}"]:checked`);
@@ -4358,7 +4385,9 @@ function checkedReturnedIndexes(ctx,aid){
 }
 window.acceptPaper=async(aid,ctx)=>{
   const paymentMethod=selectedPayMethod(ctx,aid);
-  if(!confirm(paymentMethod==='bank'?'店用の紙にサインをもらいましたか？紙サイン済み・振込待ちにします（後で振込写真で完了）。':'店用の紙にサインをもらいましたか？紙サイン済みとして完了にします。'))return;
+  const bankWarn=paymentMethod==='bank'&&!bankRegisteredForApp(findAppForBankCheck(aid))
+    ?'\n⚠ 振込先が未登録です。このまま振込待ちにしますか？（お客様が帰る前にマイページで振込先を登録してもらうと確実です）':'';
+  if(!confirm((paymentMethod==='bank'?'店用の紙にサインをもらいましたか？紙サイン済み・振込待ちにします（後で振込写真で完了）。':'店用の紙にサインをもらいましたか？紙サイン済みとして完了にします。')+bankWarn))return;
   try{
     const r=await api(`/api/admin/applications/${aid}/accept-paper`,{method:'POST',headers:aHead(),
       body:JSON.stringify({returnedIndexes:checkedReturnedIndexes(ctx,aid),paymentMethod})});
