@@ -197,11 +197,124 @@ function normalizeLabel72295(v) {
   const st = parseInt(o.start, 10);
   return { offsetX: off(o.offsetX), offsetY: off(o.offsetY), start: Number.isInteger(st) ? Math.min(95, Math.max(1, st)) : 1 };
 }
+/* 店頭番号札の日次連番（§101）：番号札の大きな数字は受付番号（KB-…）の末尾ではなく、
+   日本時間（Asia/Tokyo）の日付ごとに1番から振り直す。申込に ticketDate（YYYY-MM-DD）と
+   ticketDailyNo を保存し、バーコード・照合は従来どおり受付番号（KB-…）のままにする
+   （日が変わって同じ「1番」がいても、バーコードで申込を特定できる）。
+   連番の現在値は settings.storeTicketDaily（{date, seq}）に持ち、申込を削除しても
+   その日の番号は再利用しない。郵送申込には番号札番号を付けない（null） */
+function jstDateKey(d) {
+  const date = d instanceof Date ? d : new Date(d);
+  if (!Number.isFinite(date.getTime())) return '';
+  const parts = new Intl.DateTimeFormat('ja-JP', {
+    timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(date);
+  const g = (t) => (parts.find((x) => x.type === t) || {}).value || '';
+  return `${g('year')}-${g('month')}-${g('day')}`;
+}
+function isTicketDateKey(v) {
+  if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+  const [y, m, d] = v.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+function normalizeStoreTicketDaily(v) {
+  const o = (v && typeof v === 'object') ? v : {};
+  const seq = Number(o.seq);
+  return {
+    date: isTicketDateKey(o.date) ? o.date : '',
+    seq: Number.isInteger(seq) && seq > 0 ? seq : 0,
+  };
+}
+/* 既存の店頭申込へ日次番号を補完し、連番の現在値を実データ以上にそろえる。
+   既に付いている正しい番号（その日で重複していないもの）は印刷済みの札と
+   食い違わないようそのまま残し、無い・不正・重複している申込には、その日の
+   最大番号の後ろから受付順に割り当てる。旧申込の日付は申込日時の日本時間の日付。
+   変更があれば true（マイグレーション保存判定用） */
+function ensureStoreTicketNumbers(now) {
+  let changed = false;
+  const before = JSON.stringify(db.settings.storeTicketDaily || null);
+  db.settings.storeTicketDaily = normalizeStoreTicketDaily(db.settings.storeTicketDaily);
+  if (JSON.stringify(db.settings.storeTicketDaily) !== before) changed = true;
+  if (!Array.isArray(db.applications)) db.applications = [];
+  const storeApps = db.applications.filter((a) => a && a.method === 'store')
+    .sort((x, y) => String(x.createdAt || '').localeCompare(String(y.createdAt || ''))
+      || String(x.number || '').localeCompare(String(y.number || '')));
+  const usedByDate = new Map(); // date -> Set(番号)
+  const maxByDate = new Map(); // date -> 最大番号
+  const noteUsed = (date, no) => {
+    if (!usedByDate.has(date)) usedByDate.set(date, new Set());
+    usedByDate.get(date).add(no);
+    if (no > (maxByDate.get(date) || 0)) maxByDate.set(date, no);
+  };
+  for (const a of storeApps) {
+    const date = isTicketDateKey(a.ticketDate) ? a.ticketDate : jstDateKey(a.createdAt);
+    const no = Number(a.ticketDailyNo);
+    if (date && Number.isInteger(no) && no > 0 && !(usedByDate.get(date) || new Set()).has(no)) {
+      if (a.ticketDate !== date) { a.ticketDate = date; changed = true; }
+      noteUsed(date, no);
+    } else {
+      // 補完対象：一旦外して後段でその日の最大番号の後ろから割り当てる
+      a._ticketDatePending = date || jstDateKey(now || new Date());
+      if (a.ticketDate !== null || a.ticketDailyNo !== null) changed = true;
+      a.ticketDate = null; a.ticketDailyNo = null;
+    }
+  }
+  for (const a of storeApps) {
+    if (!a._ticketDatePending) continue;
+    const date = a._ticketDatePending;
+    delete a._ticketDatePending;
+    const no = (maxByDate.get(date) || 0) + 1;
+    a.ticketDate = date; a.ticketDailyNo = no;
+    noteUsed(date, no);
+    changed = true;
+  }
+  for (const a of db.applications) {
+    if (a && a.method !== 'store' && (a.ticketDate !== null || a.ticketDailyNo !== null)) {
+      a.ticketDate = null; a.ticketDailyNo = null; changed = true;
+    }
+  }
+  // 連番の現在値：今日の分は既存申込の最大番号と保存済み連番（削除済み申込の分を含む）の
+  // 大きい方にそろえる。日が変わっていたら今日の最大番号（無ければ0）から始める
+  const today = jstDateKey(now || new Date());
+  const todayMax = maxByDate.get(today) || 0;
+  const keptSeq = db.settings.storeTicketDaily.date === today ? db.settings.storeTicketDaily.seq : 0;
+  const next = { date: today, seq: Math.max(todayMax, keptSeq) };
+  if (JSON.stringify(db.settings.storeTicketDaily) !== JSON.stringify(next)) {
+    db.settings.storeTicketDaily = next; changed = true;
+  }
+  return changed;
+}
+/* 新しい店頭申込へ今日（日本時間）の次の番号を付ける。日が変われば1番に戻る */
+function assignStoreTicketNumber(app, now) {
+  if (!app || app.method !== 'store') {
+    if (app) { app.ticketDate = null; app.ticketDailyNo = null; }
+    return app;
+  }
+  ensureStoreTicketNumbers(now);
+  const today = jstDateKey(now || new Date());
+  if (db.settings.storeTicketDaily.date !== today) db.settings.storeTicketDaily = { date: today, seq: 0 };
+  db.settings.storeTicketDaily.seq += 1;
+  app.ticketDate = today;
+  app.ticketDailyNo = db.settings.storeTicketDaily.seq;
+  return app;
+}
+/* 番号札の大きな数字：日次番号があればそれ、無ければ従来どおり受付番号の末尾数字 */
+function ticketBigNumber(app) {
+  const no = Number(app && app.ticketDailyNo);
+  if (Number.isInteger(no) && no > 0) return String(no);
+  const digits = String((app && app.number) || '').replace(/\D/g, '');
+  return digits ? String(parseInt(digits, 10)) : '';
+}
+function ticketDateLabel(app) {
+  return app && isTicketDateKey(app.ticketDate) ? app.ticketDate.replace(/-/g, '/') : '';
+}
 function defaultDB() {
   return {
     settings: {
       shopName: 'カードショップ', shopIcon: '', shopIconSquare: '', shopIconSquareAdmin: '', headerDisplay: 'logo', /* ヘッダー表示 logo/logoName/name、初期値ロゴのみ */ taxMode: 'incl', address: '', hours: '', permitNumber: '', shippingAddress: '',
       adminPassHash: null, appSeq: 0, inquirySeq: 0, memberSeq: 0, cardBarcodeSeq: 0,
+      storeTicketDaily: { date: '', seq: 0 }, // 店頭番号札の日次連番（日本時間の日付ごとに1番から）
       adminEmail: '', mailAuthEnabled: false,
       // Star CloudPRNT（レシート／ラベルプリンター連携）。トークンは店舗管理だけに表示し、公開APIには絶対に含めない
       cloudPrnt: {
@@ -480,6 +593,9 @@ function loadDB() {
         }
       }
     }
+    // 店頭番号札の日次連番（§101）は後から追加した項目。既存の店頭申込には
+    // 申込日時の日本時間の日付ごとに受付順で1番から補完し、連番の現在値をそろえる
+    if (ensureStoreTicketNumbers()) migrated = true;
     // ランクアイコンは後から追加した項目。旧データは icon='' で補完し、表示は従来どおり
     {
       const before = JSON.stringify(db.rankTiers);
@@ -1092,10 +1208,13 @@ function buildApplication(body, memberId, channel) {
   items.forEach((it, idx) => {
     for (let u = 0; u < it.qty; u++) assessmentItems.push({ itemIndex: idx, unitIndex: u, name: it.name, grade: '', price: null, note: '', photos: [], returnStatus: null });
   });
+  const now = new Date();
   const app = {
     id: uid(), number, method, channel: channel === 'admin-store' ? 'admin-store' : 'online', memberId: memberId || null,
+    // 店頭番号札の日次番号（§101。assignStoreTicketNumber で付ける。郵送は null）
+    ticketDate: null, ticketDailyNo: null,
     customer: { name: cust.name, phone: cust.phone, email: cust.email || '', address: cust.address || '', bank: cust.bank || '', note: cust.note || '' },
-    items, assessmentItems, status: '受付済み', totalAmount: null, createdAt: new Date().toISOString(),
+    items, assessmentItems, status: '受付済み', totalAmount: null, createdAt: now.toISOString(),
     // 未成年（18歳未満）申告：保護者同意書の同封・持参が必要な申込として管理画面で要確認表示する
     minor: body.minor === true,
     // 取引記録（保存用A4）の印刷済み日時。印刷完了を確認してから管理APIで記録する
@@ -1110,6 +1229,7 @@ function buildApplication(body, memberId, channel) {
     signature: null, acceptedAt: null, paperSignedAt: null, paymentMethod: null,
     paymentPhotos: [], paidAt: null, paymentAmountMemo: null, paidAmount: null,
   };
+  assignStoreTicketNumber(app, now); // 店頭は日本時間の日付ごとに1番から（郵送は付けない）
   db.applications.push(app);
   saveDB();
   return { app };
@@ -3256,6 +3376,7 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
     // 会員・カードも全消去されるため、会員番号・商品バーコードの連番も最初に戻す
     // （データ保持モードでは番号・連番とも保持する）
     db.settings.appSeq = 0; db.settings.inquirySeq = 0; db.settings.memberSeq = 0; db.settings.cardBarcodeSeq = 0;
+    db.settings.storeTicketDaily = { date: '', seq: 0 }; // 番号札の日次連番も最初に戻す
     db.sessions = [];
     for (const f of fs.readdirSync(UPLOAD_DIR)) { try { fs.unlinkSync(path.join(UPLOAD_DIR, f)); } catch {} }
     // 本人確認書類の画像も個人情報のため、全消去時は一緒に削除する
@@ -3352,6 +3473,7 @@ route('POST', '/api/admin/duplicate-reset', async (req, res) => {
   db.pendingRegistrations = [];
   db.sessions = []; // 管理・会員とも全セッション無効化
   db.settings.appSeq = 0; db.settings.inquirySeq = 0; db.settings.cardBarcodeSeq = 0;
+  db.settings.storeTicketDaily = { date: '', seq: 0 }; // 番号札の日次連番も最初に戻す
   // ---- 会員 ----
   let membersKept = 0;
   if (inheritMembers) {
@@ -4799,13 +4921,14 @@ function buildAssessmentSheetSlip(app) {
   return buildStarPrnt(parts);
 }
 /* 番号札スリップ（レシートプリンター用）：店名・「番号札」・お客様用/店用・
-   受付番号の末尾数字（大きく）・受付番号・バーコード・日付・お名前・枚数。金額は載せない */
+   日次番号（大きく。日本時間の日付ごとに1番から）・番号札の日付・受付番号・
+   バーコード（受付番号KB-…のまま照合用）・お名前・枚数。金額は載せない */
 function buildNumberTicketSlip(app, copyLabel) {
   const member = app.memberId ? db.members.find((m) => m.id === app.memberId) : null;
   const memberName = (member && !member.withdrawn && member.name) || (app.customer && app.customer.name) || '';
   const qty = (app.items || []).reduce((n, i) => n + Number(i.qty || 0), 0);
-  const digits = String(app.number || '').replace(/\D/g, '');
-  const big = digits ? String(parseInt(digits, 10)) : '';
+  const big = ticketBigNumber(app);
+  const ticketDate = ticketDateLabel(app);
   return buildStarPrnt([
     { align: 1 }, { bold: true }, { text: db.settings.shopName || 'カードショップ' },
     { text: `番号札（${copyLabel}）` }, { bold: false },
@@ -4814,7 +4937,8 @@ function buildNumberTicketSlip(app, copyLabel) {
     { align: 1 }, { bold: true }, { text: `受付番号：${app.number}` }, { bold: false },
     { barcode: app.number }, { text: app.number },
     { align: 0 },
-    { text: `日付：${cpJstDateTime(new Date())}` },
+    // 日付は番号札の日付（再印刷が翌日でも、その日の1番と分かるように）。無ければ印刷日時
+    { text: `日付：${ticketDate || cpJstDateTime(new Date())}` },
     { text: `申込日時：${app.createdAt ? cpJstDateTime(new Date(app.createdAt)) : ''}` },
     { text: `区分：${app.method === 'store' ? '店頭買取' : '郵送買取'}${app.channel === 'admin-store' ? '（店頭受付）' : ''}` },
     ...(memberName ? [{ text: `お名前：${memberName} 様` }] : []),
@@ -5037,7 +5161,8 @@ route('POST', '/api/admin/cloudprnt/print-number-ticket', async (req, res) => {
   if (!app) return send(res, 404, { ok: false, error: '申込が見つかりません' });
   const jobs = ['お客様用', '店用'].map((label) => {
     const { buf, preview } = buildNumberTicketSlip(app, label);
-    return enqueuePrintJob('receipt', 'number-ticket', `番号札 ${app.number}（${label}）`, buf, preview);
+    const daily = ticketBigNumber(app);
+    return enqueuePrintJob('receipt', 'number-ticket', `番号札 ${daily ? daily + '番 ' : ''}${app.number}（${label}）`, buf, preview);
   });
   send(res, 200, { ok: true, queued: jobs.length, jobs: jobs.map(publicPrintJob) });
 });
