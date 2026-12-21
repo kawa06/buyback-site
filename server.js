@@ -3757,6 +3757,23 @@ route('POST', '/api/admin/members/:memberId/applications', async (req, res, p) =
   if (!m) return send(res, 404, { ok: false, error: '会員が見つかりません' });
   if (m.withdrawn) return send(res, 400, { ok: false, error: `会員番号 ${m.memberNumber || ''} は退会済みのため、店頭査定を開始できません` });
   const b = await readBody(req);
+  // 会員証の連続読み取り等で同じお客様を二重受付しない（§99）。
+  // 明細なしの受付作成で、同じ会員の店頭申込が受付〜査定額提示の途中なら既存を返す。
+  // 承諾後（振込待ち等）や明細付き作成は従来どおり新規作成できる。
+  const reqItems = Array.isArray(b.items) ? b.items : [];
+  const reqFreeItems = Array.isArray(b.freeItems) ? b.freeItems : [];
+  if (!reqItems.length && !reqFreeItems.length) {
+    const existing = db.applications
+      .filter((a) => a.memberId === m.id && a.method === 'store'
+        && ['受付済み', '査定中', '査定額提示済み'].includes(a.status))
+      .sort((x, y) => String(x.createdAt || '').localeCompare(String(y.createdAt || '')))[0];
+    if (existing) {
+      return send(res, 200, {
+        ok: true, duplicate: true, number: existing.number,
+        application: { ...existing, payableAmount: payableAmount(existing), memberNumber: m.memberNumber || '' },
+      });
+    }
+  }
   const note = String(b.note != null ? b.note : ((b.customer && b.customer.note) || '')).trim();
   const { app, error } = buildApplication({
     method: 'store',
