@@ -935,7 +935,7 @@ tr.memberHit td{background:var(--acc-soft)}
           <button type="button" class="btn primary" id="aScanBtn">読み取る</button>
           <button type="button" class="btn hidden" id="aCameraScanBtn">カメラで読み取る</button>
         </div>
-        <p class="mut">会員証（M始まり）を読み取ると会員画面が開き、大きな「店頭受付」ボタンで番号札2枚をレシートプリンターから出して査定画面へ進めます。商品ラベル（C始まり）を読み取ると、そのカードの編集・価格・上限確認が開きます。受付票（KB始まり）を読み取ると、その申込の査定画面が直接開きます。手入力してEnterでも同じです（KB000001のようにハイフンなしでも可）。</p>
+        <p class="mut">会員証（M始まり）を読み取ると自動で店頭受付し、番号札2枚（お客様用・店用）が繋いでいるレシートプリンターから自動で出て、査定画面へ進みます（プリンター未接続時は番号の画面表示のみで止まりません。受付済みの人をもう一度読み取っても二重には出しません）。商品ラベル（C始まり）を読み取ると、そのカードの編集・価格・上限確認が開きます。受付票（KB始まり）を読み取ると、その申込の査定画面が直接開きます。手入力してEnterでも同じです（KB000001のようにハイフンなしでも可）。</p>
         <div id="aScanMsg"></div>
         <div id="aCameraScan" class="hidden">
           <video id="scanVideo" playsinline muted></video>
@@ -1155,7 +1155,7 @@ tr.memberHit td{background:var(--acc-soft)}
           <button type="button" class="btn primary" id="aMemberLookupBtn">会員を開く</button>
           <button type="button" class="btn" id="aMemberSearchClear">クリア</button>
         </div>
-        <p class="mut">会員番号を入力してEnterを押すと会員画面が開き、大きな「店頭受付」ボタンで番号札2枚を出して査定画面へ進めます（上の共通読み取り欄でも同じです）。会員番号だけではお客様としてログインできません（本人確認は別途行ってください）。</p>
+        <p class="mut">会員番号を入力してEnterを押すと会員画面が開き、大きな「店頭受付」ボタンで番号札2枚を出して査定画面へ進めます（上の共通読み取り欄で会員証を読み取ると、ボタンなしで自動受付・自動発行します）。会員番号だけではお客様としてログインできません（本人確認は別途行ってください）。</p>
       </div>
       <div id="aMemberDetail"></div>
       <div id="aMembers"></div>
@@ -3048,7 +3048,7 @@ window.openQueueAssessment=aid=>{
 window.nextCustomerReception=()=>{
   captureAssessDrafts();
   showAdminSec('aSecMembers');
-  scanMsg('次のお客様の会員証を読み取ってください（会員番号の手入力・下の一覧から選択でも大丈夫です）。入力中の査定は保持されています。',true);
+  scanMsg('次のお客様の会員証を読み取ってください。読み取ると自動で受付して番号札が出て、査定中の画面に戻ります。入力中の査定は保持されています。',true);
   const input=$('#aScanInput');
   if(input)input.value='';
   scrollToScanInput();
@@ -3068,7 +3068,7 @@ async function goNextAfterStoreDone(finishedAid,doneMsg){
   currentAssessAppId=null;
   showAdminSec('aSecMembers');
   renderStoreWizard();
-  scanMsg('査定待ちのお客様はいません。次のお客様の会員証を読み取ってください。',true);
+  scanMsg('査定待ちのお客様はいません。次のお客様の会員証を読み取ると自動で受付して番号札が出ます。',true);
   msg(`${doneMsg} 査定待ちはいないので店頭受付画面に戻りました`,1);
   const input=$('#aScanInput');
   if(input)input.value='';
@@ -3110,7 +3110,7 @@ function renderStoreWizard(){
   const big=(label,onclick,cls)=>`<button type="button" id="wizardMainBtn" class="btn ${cls||'primary'}" style="width:100%;font-size:22px;padding:18px;font-weight:800" onclick="${onclick}">${label}</button>`;
   if(step===1){
     title=hasMember?`1 受付：${esc(scanMember.name)} さん`:'1 受付：お客様の会員証を読み取る';
-    desc=hasMember?'ボタンを押すと番号札（お客様用・店用）が2枚出て、査定に進みます。':'下の読み取り欄で会員証を読み取るか、会員番号を入力してください。';
+    desc=hasMember?'ボタンを押すと番号札（お客様用・店用）が2枚出て、査定に進みます。':'会員証を読み取ると自動で受付して番号札が出ます（下の読み取り欄・何も押していない状態のどちらでも）。';
     action=hasMember?big('店頭受付する（番号札2枚）','startStoreAssessment()'):big('会員証を読み取る','wizardFocusScan()');
     if(queue.length)extra=`<button type="button" class="btn" style="width:100%;font-size:18px;padding:14px;margin-top:8px" onclick="openQueueAssessment('${queue[0].id}')">査定待ちから始める（${queue.length}件・先頭 番号札${esc(queueTicketNo(queue[0]))}）</button>`;
   }else if(step===2){
@@ -3682,11 +3682,14 @@ function scanMsg(t,ok){
   const el=$('#aScanMsg');
   if(el)el.innerHTML=t?`<div class="${ok?'ok':'err'}">${esc(t)}</div>`:'';
 }
-async function routeScanInput(raw){
+async function routeScanInput(raw,opts){
   const kind=scanRouteKind(raw);
   if(kind==='application')return lookupApplicationByNumber(raw);
   if(kind==='card')return lookupCardByBarcode(raw);
-  if(kind==='member')return lookupMemberByNumber(raw);
+  /* 会員証の読み取り（共通欄・査定待ち欄・カメラ・フォーカスなし読み取り）は
+     そのまま店頭受付して番号札を自動で出す（§99）。会員検索欄・一覧からの
+     手動オープン（opts.autoReception===false）は従来どおり開くだけ */
+  if(kind==='member')return lookupMemberByNumber(raw,null,{autoReception:!(opts&&opts.autoReception===false)});
   scanMsg('バーコード番号の形式が正しくありません（会員証はM始まり、商品ラベルはC始まり、受付票はKB始まりです）');
   return false;
 }
@@ -3740,10 +3743,14 @@ async function lookupMemberByNumber(raw,focusAppId,opts){
     if(searchEl)searchEl.value=number;
     renderScanMemberDetail(r.member,focusAppId);
     renderAdminMembers();
-    scanMsg(r.member.withdrawn?`会員番号 ${number} は退会済みです`:`会員 ${r.member.name} さん（${number}）を開きました`,!r.member.withdrawn);
-    /* 会員証を読み取ったら、次に押すボタン（店頭受付／次のお客様を受け付ける）へすぐ飛ぶ。
+    if(r.member.withdrawn){scanMsg(`会員番号 ${number} は退会済みです`);return true;}
+    /* 会員証の読み取りはそのまま自動受付（§99）：番号札を出して査定へ／
+       査定中なら番号札を出して査定中の画面へ戻る。受付済みの人は二重に出さない */
+    if(opts&&opts.autoReception)return startStoreAssessment({auto:true});
+    scanMsg(`会員 ${r.member.name} さん（${number}）を開きました`,true);
+    /* 手動で開いたら、次に押すボタン（店頭受付／次のお客様を受け付ける）へすぐ飛ぶ。
        更新（refreshScanDetail）経由では飛ばさない */
-    if(!opts&&!r.member.withdrawn)scrollToWizardAction(!!currentStoreApp());
+    if(!opts)scrollToWizardAction(!!currentStoreApp());
     return true;
   }catch(e){
     /* 見つからない会員で前の会員の詳細が残ると誤って査定しかねないため、詳細を閉じる */
@@ -3819,7 +3826,7 @@ function renderScanMemberDetail(m,focusAppId){
   el.innerHTML=`<div class="card">
     <h3 style="margin-top:0">${esc(m.name)} さん <span class="memberNumberCell">${esc(m.memberNumber)}</span> ${idvBadge(iv.status)}</h3>
     <div style="margin:14px 0">
-      <p class="mut" style="margin:0">店頭受付は上の手順のボタンから（番号札2枚が出て査定に進みます）。</p>
+      <p class="mut" style="margin:0">会員証を読み取ると自動で受付して番号札が出ます。手動で開いた場合は上の手順のボタンから受付してください。</p>
       <label>備考（店頭受付用・任意）</label><input id="scanNote" placeholder="店頭受付の備考">
       <div id="scanStartMsg"></div>
     </div>
@@ -3945,44 +3952,107 @@ function renderScanItems(){
     `<div class="row"><span>${esc(f.name)}（リスト外）× ${f.qty}</span><button type="button" class="btn" onclick="scanRemoveFree(${idx})">外す</button></div>`));
   el.innerHTML=lines.join('')+(estimate?`<p class="mut">掲載価格の合計（目安）：${yen(estimate)}</p>`:'');
 }
-window.startStoreAssessment=async()=>{
-  if(!scanMember||scanMember.withdrawn)return;
-  captureAssessDrafts();
-  const priorWaiting=assessQueueList(); /* 先に査定待ちがいたら、受付後はそちらへ戻る */
-  const returnTarget=priorWaiting.find(a=>a.id===currentAssessAppId)||priorWaiting[0]||null; /* 査定中だったお客様を優先して戻る */
+/* ---- 会員証読み取りで自動受付・番号札自動発行（§99）----
+   読み取ったら受付を作成し、繋いでいるレシートプリンター（CloudPRNT）へ
+   番号札2枚（お客様用・店用）を自動送信する。プリンター未接続・送信失敗でも
+   印刷ダイアログで止めず、番号を画面表示してそのまま査定へ進む
+   （出し直しは申込カードの「番号札（レシート2枚）」ボタンで従来どおり）。
+   同じ会員の受付〜査定額提示が進行中なら二重受付・二重発行しない */
+const ACTIVE_RECEPTION_STATUSES=['受付済み','査定中','査定額提示済み'];
+function activeStoreReceptionOf(member){
+  if(!member)return null;
+  const fromDetail=(member.applications||[]).filter(a=>a.method==='store'&&ACTIVE_RECEPTION_STATUSES.includes(a.status));
+  const fromAdmin=((adminData&&adminData.applications)||[]).filter(a=>a.memberId===member.id&&a.method==='store'&&ACTIVE_RECEPTION_STATUSES.includes(a.status));
+  const all=[...fromDetail,...fromAdmin.filter(a=>!fromDetail.some(x=>x.id===a.id))]; /* 読み取り直後の会員詳細を優先 */
+  return all.sort((x,y)=>String(x.createdAt||'').localeCompare(String(y.createdAt||'')))[0]||null;
+}
+async function autoPrintNumberTicket(app){
+  const ticketNo=queueTicketNo(app);
   try{
-    const r=await api(`/api/admin/members/${scanMember.id}/applications`,{method:'POST',headers:aHead(),
-      body:JSON.stringify({items:[],freeItems:[],note:($('#scanNote')||{}).value||''})});
-    scanItems=[]; scanFreeItems=[];
-    await loadAdmin(); loadPublic();
-    /* 番号札2枚を自動で出す（プリンター設定済み=送信／未設定=レシート印刷） */
-    let ticketMsg='';
-    try{
-      if(await receiptPrinterEnabled()){
-        const q=await api('/api/admin/cloudprnt/print-number-ticket',{method:'POST',headers:aHead(),body:JSON.stringify({applicationId:r.application.id})});
-        ticketMsg=`番号札${q.queued}枚をプリンターへ送信しました。`;
-        loadCloudPrnt();
-      }else{
-        printNumberTicketReceipt(r.application.id);
-        ticketMsg='番号札2枚をレシート印刷しました。';
-      }
-    }catch(e){ticketMsg='番号札の印刷に失敗しました（申込カードの「番号札（レシート2枚）」から出し直せます）。';}
-    if(returnTarget){
-      /* 査定の途中で受け付けた分は査定待ちに入れ、番号札を出し終わったら
-         すぐに査定中だったお客様の査定入力へ戻る（同じ人を二重受付しないよう会員詳細は閉じる） */
-      msg(`店頭受付しました（受付番号：${r.number}）。${ticketMsg}このお客様は査定待ちに入れました。査定中だったお客様の画面に戻ります`,1);
+    if(await receiptPrinterEnabled()){
+      const q=await api('/api/admin/cloudprnt/print-number-ticket',{method:'POST',headers:aHead(),body:JSON.stringify({applicationId:app.id})});
+      loadCloudPrnt();
+      return `番号札${ticketNo}を${q.queued}枚プリンターへ送信しました。`;
+    }
+  }catch(e){
+    return `番号札${ticketNo}のプリンター送信に失敗したので画面表示のみです（申込カードの「番号札（レシート2枚）」から出し直せます）。`;
+  }
+  return `レシートプリンター未接続のため番号札${ticketNo}は画面表示のみです。`;
+}
+let storeReceptionBusy=false; /* 連続読み取り・二度押しで二重受付しない */
+window.startStoreAssessment=async(opts)=>{
+  if(!scanMember||scanMember.withdrawn)return false;
+  if(storeReceptionBusy)return false;
+  storeReceptionBusy=true;
+  try{
+    captureAssessDrafts();
+    const member=scanMember;
+    const priorWaiting=assessQueueList(); /* 先に査定待ちがいたら、受付後はそちらへ戻る */
+    const inProgress=currentStoreApp();
+    /* 査定中（結果票・辞める選択の途中含む）のお客様がいたら、番号札を出し終わったら
+       その画面へすぐ戻る。いなければ査定待ちの先頭へ戻る */
+    const returnTarget=(inProgress&&inProgress.memberId!==member.id&&ACTIVE_RECEPTION_STATUSES.includes(inProgress.status))
+      ?inProgress
+      :(priorWaiting.find(a=>a.id===currentAssessAppId)||priorWaiting[0]||null);
+    const clearScanInputs=()=>{['aScanInput','aQueueScanInput'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});};
+    const goReturnTarget=async(text)=>{
+      msg(text,1); scanMsg(text,true); queueScanMsg(text,true);
       scanMember=null; scanItems=[]; scanFreeItems=[];
       const detail=$('#aMemberDetail'); if(detail)detail.innerHTML='';
+      clearScanInputs();
       currentAssessAppId=returnTarget.id;
       await lookupApplicationByNumber(returnTarget.number);
       scrollToAssessment(returnTarget.id);
-      return;
+      msg(text,1); /* lookup側の番号一致表示で上書きされないよう最後にも出す */
+      return true;
+    };
+    /* 既に受付済みの人をもう一度読み取ったら、新規受付・番号札の再発行はしない */
+    const existing=activeStoreReceptionOf(member);
+    if(existing){
+      const text=`${member.name} さんは番号札${queueTicketNo(existing)}（${existing.number}）で受付済みです。二重に番号札は出しません。`;
+      if(returnTarget&&returnTarget.id!==existing.id)
+        return goReturnTarget(`${text}査定中だったお客様の画面に戻ります`);
+      msg(text,1); scanMsg(text,true); queueScanMsg(text,true);
+      clearScanInputs();
+      currentAssessAppId=existing.id;
+      if(existing.totalAmount==null)wizardStage[existing.id]=2;
+      if(!adminData||!(adminData.applications||[]).some(a=>a.id===existing.id)){await loadAdmin();loadPublic();}
+      renderStoreWizard(); renderAssessQueue();
+      toggleScanAssess(existing.id,true);
+      return true;
     }
-    msg(`店頭受付しました（受付番号：${r.number}）。${ticketMsg}カードは下の査定画面で何枚でも追加できます`,1);
+    const r=await api(`/api/admin/members/${member.id}/applications`,{method:'POST',headers:aHead(),
+      body:JSON.stringify({items:[],freeItems:[],note:($('#scanNote')||{}).value||''})});
+    scanItems=[]; scanFreeItems=[];
+    await loadAdmin(); loadPublic();
+    if(r.duplicate){
+      /* サーバー側でも二重受付を止めた場合（画面のデータが古かった等）：印刷しない */
+      const text=`${member.name} さんは番号札${queueTicketNo(r.application)}（${r.number}）で受付済みです。二重に番号札は出しません。`;
+      if(returnTarget&&returnTarget.id!==r.application.id)
+        return goReturnTarget(`${text}査定中だったお客様の画面に戻ります`);
+      msg(text,1); scanMsg(text,true); queueScanMsg(text,true);
+      clearScanInputs();
+      currentAssessAppId=r.application.id;
+      await lookupMemberByNumber(member.memberNumber,r.application.id,{switchSection:true});
+      scrollToAssessment(r.application.id);
+      return true;
+    }
+    const ticketMsg=await autoPrintNumberTicket(r.application);
+    clearScanInputs();
+    if(returnTarget){
+      /* 査定の途中で受け付けた分は査定待ちに入れ、番号札を出し終わったら
+         すぐに査定中だったお客様の査定入力へ戻る（会員詳細は閉じる） */
+      return goReturnTarget(`店頭受付しました（番号札${queueTicketNo(r.application)}・受付番号：${r.number}）。${ticketMsg}このお客様は査定待ちに入れました。査定中だったお客様の画面に戻ります`);
+    }
+    const text=`店頭受付しました（番号札${queueTicketNo(r.application)}・受付番号：${r.number}）。${ticketMsg}カードは下の査定画面で何枚でも追加できます`;
+    msg(text,1); scanMsg(text,true); queueScanMsg(text,true);
     currentAssessAppId=r.application.id; wizardStage[r.application.id]=2;
-    await lookupMemberByNumber(scanMember.memberNumber,r.application.id,{switchSection:true});
+    await lookupMemberByNumber(member.memberNumber,r.application.id,{switchSection:true});
     scrollToAssessment(r.application.id);
-  }catch(e){scanStartMsg(e.message);}
+    msg(text,1); scanMsg(text,true);
+    return true;
+  }catch(e){scanStartMsg(e.message);scanMsg(e.message);return false;}
+  finally{storeReceptionBusy=false;}
 };
 window.clearScanSig=aid=>{
   const cv=$('#scan-sig-'+aid); if(!cv)return;
@@ -4029,11 +4099,11 @@ function bindScanInputs(){
   if(search){
     search.addEventListener('input',()=>renderAdminMembers());
     search.addEventListener('keydown',e=>{
-      if(e.key==='Enter'){e.preventDefault();routeScanInput(search.value);}
+      if(e.key==='Enter'){e.preventDefault();routeScanInput(search.value,{autoReception:false});} /* 検索欄は開くだけ（自動受付しない） */
     });
   }
   const lookupBtn=$('#aMemberLookupBtn');
-  if(lookupBtn)lookupBtn.onclick=()=>routeScanInput(($('#aMemberSearch')||{}).value||'');
+  if(lookupBtn)lookupBtn.onclick=()=>routeScanInput(($('#aMemberSearch')||{}).value||'',{autoReception:false});
   const clearBtn=$('#aMemberSearchClear');
   if(clearBtn)clearBtn.onclick=()=>{
     if(search)search.value='';
@@ -5425,11 +5495,11 @@ function addDraft(aid,p){
 function syncFreeDraft(aid,p){
   const d=addDraft(aid,p),rows=[];
   document.querySelectorAll(`[data-free-row="${p}${aid}"]`).forEach(row=>{
-    rows.push({name:row.querySelector('.addFreeName').value,qty:Math.max(1,parseInt(row.querySelector('.addFreeQty').value,10)||1),grade:row.querySelector('.addFreeGrade').value,price:row.querySelector('.addFreePrice').value});
+    rows.push({name:row.querySelector('.addFreeName').value,qty:Math.min(999,Math.max(1,parseInt(row.querySelector('.addFreeQty').value,10)||1)),grade:row.querySelector('.addFreeGrade').value,price:row.querySelector('.addFreePrice').value});
   });
   if(rows.length)d.free=rows;
   const cnt=document.getElementById('addFreeCount-'+p+aid);
-  if(cnt)cnt.textContent=d.free.filter(f=>f.name.trim()).length;
+  if(cnt)cnt.textContent=d.free.filter(f=>f.name.trim()).reduce((n,f)=>n+(f.qty||1),0);
   return d;
 }
 function freeRowsHtml(aid,p){
@@ -5437,7 +5507,7 @@ function freeRowsHtml(aid,p){
   return d.free.map((f,i)=>`<div class="row" data-free-row="${p}${aid}" style="margin-top:6px;flex-wrap:nowrap">`+
     `<input class="addFreeName" id="addFreeName-${p}${aid}-${i}" placeholder="リスト外カード名 ${i+1}" value="${escAttr(f.name)}" style="flex:2;min-width:140px;margin:0" oninput="syncFreeDraft('${aid}','${p}')" onkeydown="addFreeKey(event,'${aid}','${p}',${i},'name')" onpaste="addFreePaste(event,'${aid}','${p}',${i})">`+
     `<button type="button" class="btn" style="padding:8px 10px" onclick="stepFreeQty('${aid}','${p}',${i},-1)" aria-label="枚数を減らす">−</button>`+
-    `<input class="addFreeQty" id="addFreeQty-${p}${aid}-${i}" type="number" min="1" value="${f.qty}" style="width:64px;margin:0;text-align:center" aria-label="枚数" oninput="syncFreeDraft('${aid}','${p}')" onkeydown="addFreeKey(event,'${aid}','${p}',${i},'qty')">`+
+    `<input class="addFreeQty" id="addFreeQty-${p}${aid}-${i}" type="number" min="1" max="999" inputmode="numeric" value="${f.qty||1}" style="width:64px;margin:0;text-align:center" aria-label="枚数（デフォルト1枚）" oninput="syncFreeDraft('${aid}','${p}')" onkeydown="addFreeKey(event,'${aid}','${p}',${i},'qty')">`+
     `<button type="button" class="btn" style="padding:8px 10px" onclick="stepFreeQty('${aid}','${p}',${i},1)" aria-label="枚数を増やす">＋</button>`+
     `<select class="addFreeGrade" id="addFreeGrade-${p}${aid}-${i}" style="width:auto;margin:0" aria-label="状態" onchange="syncFreeDraft('${aid}','${p}')" onkeydown="addFreeKey(event,'${aid}','${p}',${i},'grade')">${['','A','B','C','D'].map(g=>`<option value="${g}"${f.grade===g?' selected':''}>${g||'状態'}</option>`).join('')}</select>`+
     `<input class="addFreePrice" id="addFreePrice-${p}${aid}-${i}" type="number" min="0" placeholder="査定額" value="${escAttr(f.price??'')}" style="width:92px;margin:0" aria-label="査定額（1枚）" oninput="syncFreeDraft('${aid}','${p}')" onkeydown="addFreeKey(event,'${aid}','${p}',${i},'price')">`+
@@ -5466,7 +5536,7 @@ window.removeFreeRow=(aid,p,i)=>{
 };
 window.stepFreeQty=(aid,p,i,delta)=>{
   const d=syncFreeDraft(aid,p);
-  d.free[i].qty=Math.max(1,(d.free[i].qty||1)+delta);
+  d.free[i].qty=Math.min(999,Math.max(1,(d.free[i].qty||1)+delta));
   renderFreeRows(aid,p,i,'qty');
 };
 /* Enterで次へ進む（名前→枚数→次の行の名前。最後の行なら行を増やす）。
@@ -5500,13 +5570,22 @@ function syncListedDraft(aid,p){
   const kind=document.getElementById('addKindSel-'+p+aid);
   if(kind)d.kind=kind.value;
   const qty=document.getElementById('addQty-'+p+aid);
-  if(qty)d.qty=Math.max(1,parseInt(qty.value,10)||1);
+  if(qty)d.qty=Math.min(999,Math.max(1,parseInt(qty.value,10)||1));
   const grade=document.getElementById('addGradeSel-'+p+aid);
   if(grade)d.grade=grade.value;
   const price=document.getElementById('addPrice-'+p+aid);
   if(price)d.price=price.value;
   return d;
 }
+window.stepListedQty=(aid,p,delta)=>{
+  const d=syncListedDraft(aid,p); syncFreeDraft(aid,p);
+  d.qty=Math.min(999,Math.max(1,(d.qty||1)+delta));
+  const qty=document.getElementById('addQty-'+p+aid);
+  if(qty)qty.value=d.qty;
+  const a=adminData&&(adminData.applications||[]).find(x=>x.id===aid);
+  const box=document.getElementById('addCardCandidates-'+p+aid);
+  if(a&&box)box.innerHTML=cardCandidatesHtml(a,p);
+};
 window.addListedKey=(ev,aid,p)=>{
   if(ev.key!=='Enter'||ev.isComposing||ev.keyCode===229)return;
   ev.preventDefault();
@@ -5533,7 +5612,7 @@ function cardCandidatesHtml(a,p){
     const price=cardKindPrice(c,d.kind,a.method);
     const disabled=c.soldOut||(a.method==='store'&&c.badge==='郵送買取限定')||(a.method==='mail'&&c.badge==='店頭買取限定')||price==null;
     const note=c.soldOut?'受付終了（上限到達）':a.method==='store'&&c.badge==='郵送買取限定'?'郵送買取限定':a.method==='mail'&&c.badge==='店頭買取限定'?'店頭買取限定':price==null?'この種類は受付なし':'';
-    return `<button type="button" class="btn" ${disabled?'disabled':''} style="width:100%;text-align:left;font-size:17px;padding:13px 14px;margin-top:6px" onclick="addAppSearchedCard('${a.id}','${p}','${c.id}')"><b>${esc(c.name)}</b>${c.category?` <span class="mut">${esc(c.category)}</span>`:''}<span style="float:right;font-weight:800">${price==null?'':yen(price)}</span>${note?`<br><span class="mut">${note}</span>`:''}</button>`;
+    return `<button type="button" class="btn" ${disabled?'disabled':''} style="width:100%;text-align:left;font-size:17px;padding:13px 14px;margin-top:6px" onclick="addAppSearchedCard('${a.id}','${p}','${c.id}')"><b>${esc(c.name)}</b>${c.category?` <span class="mut">${esc(c.category)}</span>`:''}${(d.qty||1)>1?` <b>× ${d.qty}枚で追加</b>`:''}<span style="float:right;font-weight:800">${price==null?'':yen(price)}</span>${note?`<br><span class="mut">${note}</span>`:''}</button>`;
   }).join('');
 }
 window.renderCardCandidates=(aid,p)=>{
@@ -5559,18 +5638,23 @@ function addAppItemsHtml(a,p){
   const d=addDraft(a.id,p);
   return `<div class="card"><b style="font-size:17px">査定するカードを追加</b>`+
     `<button type="button" class="btn primary" style="width:100%;font-size:19px;padding:16px;margin:8px 0 4px" onclick="startContCapture('${a.id}','${p}')">📸 連続撮影で査定する（撮る→入れる→次へ）</button>`+
-    `<p class="mut" style="margin:4px 0 8px">1個ずつ写真を撮って、名前・状態・査定額を入れて「次へ」を押すと、すぐ次の撮影になります。</p>`+
+    `<p class="mut" style="margin:4px 0 8px">1個ずつ写真を撮って、名前・枚数・状態・査定額を入れて「次へ」を押すと、すぐ次の撮影になります。同じカードが複数枚ある時は枚数を入れてください（デフォルト1枚）。</p>`+
     `<p class="mut">リスト外は複数行まとめて追加できます。名前→Enter→枚数→Enter→査定額→Enterで次の行へ進みます。状態と査定額もその場で入れられます（複数枚は同じ状態・査定額になります）。複数行の貼り付けも行ごとに分かれます。査定保存後に追加すると、査定は未提示に戻るので再保存してください。</p>`+
     (activeCards.length?`<label style="font-size:16px;font-weight:700">買取表から探す（カード名を入力→候補をタップで追加）</label>`+
     `<input id="addCardSearch-${p}${a.id}" placeholder="カード名を入力（例：ピカチュウ）" autocomplete="off" value="${escAttr(d.search||'')}" style="font-size:18px;padding:13px;margin:4px 0" oninput="renderCardCandidates('${a.id}','${p}')">`+
-    `<div class="row"><select id="addKindSel-${p}${a.id}" style="width:auto;margin:0" aria-label="種類" onchange="renderCardCandidates('${a.id}','${p}')">${KIND_DEFS.map(k=>`<option value="${k.key}"${d.kind===k.key?' selected':''}>${k.label}</option>`).join('')}</select>`+
-    `<input id="addQty-${p}${a.id}" type="number" min="1" value="${d.qty}" style="width:64px;margin:0" aria-label="枚数" oninput="syncListedDraft('${a.id}','${p}')">`+
+    `<p class="mut" style="margin:6px 0 0">同じカードが複数枚ある時は、先に枚数を入れてから候補をタップしてください（デフォルト1枚・査定額は1枚の金額）。</p>`+
+    `<div class="row" style="align-items:center"><select id="addKindSel-${p}${a.id}" style="width:auto;margin:0" aria-label="種類" onchange="renderCardCandidates('${a.id}','${p}')">${KIND_DEFS.map(k=>`<option value="${k.key}"${d.kind===k.key?' selected':''}>${k.label}</option>`).join('')}</select>`+
+    `<b>枚数</b><button type="button" class="btn" style="padding:10px 14px;font-size:18px" onclick="stepListedQty('${a.id}','${p}',-1)" aria-label="枚数を減らす">−</button>`+
+    `<input id="addQty-${p}${a.id}" type="number" min="1" max="999" inputmode="numeric" value="${d.qty||1}" style="width:64px;margin:0;text-align:center;font-size:18px" aria-label="枚数（デフォルト1枚）" oninput="syncListedDraft('${a.id}','${p}');renderCardCandidates('${a.id}','${p}')">`+
+    `<button type="button" class="btn" style="padding:10px 14px;font-size:18px" onclick="stepListedQty('${a.id}','${p}',1)" aria-label="枚数を増やす">＋</button><span>枚</span>`+
     `<select id="addGradeSel-${p}${a.id}" style="width:auto;margin:0" aria-label="状態" onchange="syncListedDraft('${a.id}','${p}')">${['','A','B','C','D'].map(g=>`<option value="${g}"${d.grade===g?' selected':''}>${g||'状態'}</option>`).join('')}</select>`+
     `<input id="addPrice-${p}${a.id}" type="number" min="0" placeholder="査定額（空欄=買取表価格）" value="${escAttr(d.price??'')}" style="width:170px;margin:0" aria-label="査定額（1枚・空欄なら買取表価格）" oninput="syncListedDraft('${a.id}','${p}')"></div>`+
     `<div id="addCardCandidates-${p}${a.id}">${cardCandidatesHtml(a,p)}</div>`:'')+
+    `<label style="font-size:16px;font-weight:700;display:block;margin-top:14px">リスト外（名前・枚数・状態・査定額）</label>`+
+    `<p class="mut" style="margin:2px 0 0">同じカードは枚数を入れてください（デフォルト1枚・査定額は1枚の金額）。</p>`+
     `<div id="addFreeRows-${p}${a.id}">${freeRowsHtml(a.id,p)}</div>`+
     `<div class="row" style="margin-top:8px"><button type="button" class="btn" style="font-size:15px;padding:10px 14px" onclick="addFreeRow('${a.id}','${p}')">＋ 行を追加</button>`+
-    `<button type="button" class="btn primary" style="font-size:16px;padding:10px 18px" onclick="addAppFreeItems('${a.id}','${p}')">リスト外をまとめて追加（<span id="addFreeCount-${p}${a.id}">${d.free.filter(f=>f.name.trim()).length}</span>件）</button></div></div>`;
+    `<button type="button" class="btn primary" style="font-size:16px;padding:10px 18px" onclick="addAppFreeItems('${a.id}','${p}')">リスト外をまとめて追加（<span id="addFreeCount-${p}${a.id}">${d.free.filter(f=>f.name.trim()).reduce((n,f)=>n+(f.qty||1),0)}</span>枚）</button></div></div>`;
 }
 async function postAppItems(aid,p,body,focusId){
   try{
@@ -5649,7 +5733,7 @@ function contCapOverlay(){
 }
 window.startContCapture=(aid,p)=>{
   const a=adminData&&adminData.applications.find(x=>x.id===aid); if(!a)return;
-  contCap={aid,p,count:0,photos:[],name:'',grade:'',price:'',note:'',
+  contCap={aid,p,count:0,photos:[],name:'',qty:1,grade:'',price:'',note:'',
     keepName:false,keepGrade:true,keepPrice:true,prev:null,saving:null,busy:false};
   renderContCapture('start');
   const input=document.getElementById('contCapFile');
@@ -5658,7 +5742,7 @@ window.startContCapture=(aid,p)=>{
 function contCapPrevLabel(){
   if(!contCap||!contCap.prev)return '';
   const pv=contCap.prev;
-  return `前：${esc(pv.name)}${pv.grade?'／状態'+pv.grade:''}${pv.price!==''&&pv.price!=null?'／'+yen(pv.price):''}`;
+  return `前：${esc(pv.name)}${pv.qty>1?' × '+pv.qty+'枚':''}${pv.grade?'／状態'+pv.grade:''}${pv.price!==''&&pv.price!=null?'／'+yen(pv.price):''}`;
 }
 function renderContCapture(phase){
   const el=contCapOverlay();
@@ -5666,7 +5750,7 @@ function renderContCapture(phase){
   const a=adminData&&adminData.applications.find(x=>x.id===contCap.aid);
   const head=`<div class="row" style="align-items:center;justify-content:space-between">
     <b style="font-size:20px">📸 連続撮影で査定</b>
-    <span class="mut">${contCap.count?contCap.count+'個 保存済み':''}</span>
+    <span class="mut">${contCap.count?contCap.count+'枚 保存済み':''}</span>
     <button type="button" class="btn" style="padding:10px 16px" onclick="closeContCapture()">やめる</button></div>
     ${contCap.prev?`<p class="mut" style="margin:4px 0">${contCapPrevLabel()}</p>`:''}
     ${contCap.error?`<div class="err" style="margin:6px 0">${esc(contCap.error)}</div>`:''}`;
@@ -5687,9 +5771,14 @@ function renderContCapture(phase){
      <label style="font-size:16px;font-weight:700">名前（買取表の候補をタップでもOK）</label>
      <input id="contCapName" placeholder="カード名・品名" autocomplete="off" value="${escAttr(c.name)}" style="font-size:20px;padding:14px;margin:4px 0" oninput="contCap.name=this.value;renderContCandidates()">
      <div id="contCapCandidates">${candidates.map(cd=>{const pr=cardKindPrice(cd,'raw',a?a.method:'store');return `<button type="button" class="btn" style="width:100%;text-align:left;font-size:17px;padding:12px;margin-top:6px" onclick="contCapPickCard('${cd.id}')"><b>${esc(cd.name)}</b>${pr!=null?`<span style="float:right;font-weight:800">${yen(pr)}</span>`:''}</button>`;}).join('')}</div>
+     <div class="row" style="margin-top:12px;align-items:center"><b style="font-size:16px">枚数</b>
+       <button type="button" class="btn" style="font-size:22px;padding:12px 20px" onclick="contCapStepQty(-1)" aria-label="枚数を減らす">−</button>
+       <input id="contCapQty" type="number" min="1" max="999" inputmode="numeric" value="${c.qty||1}" style="width:80px;margin:0;text-align:center;font-size:24px;padding:10px" aria-label="枚数（デフォルト1枚）" oninput="contCap.qty=Math.min(999,Math.max(1,parseInt(this.value,10)||1))">
+       <button type="button" class="btn" style="font-size:22px;padding:12px 20px" onclick="contCapStepQty(1)" aria-label="枚数を増やす">＋</button>
+       <span>枚（同じカードが複数枚の時・デフォルト1枚）</span></div>
      <div class="row" style="margin-top:12px;align-items:center"><b style="font-size:16px">状態</b>
        ${['A','B','C','D'].map(g=>`<button type="button" class="btn" id="contCapGrade-${g}" style="font-size:20px;padding:14px 20px;${c.grade===g?'background:#c8102e;color:#fff;border-color:#c8102e;':''}" onclick="contCapSetGrade('${g}')">${g}</button>`).join('')}</div>
-     <label style="font-size:16px;font-weight:700;display:block;margin-top:12px">査定額（円）</label>
+     <label style="font-size:16px;font-weight:700;display:block;margin-top:12px">査定額（1枚・円）</label>
      <input id="contCapPrice" type="number" min="0" inputmode="numeric" placeholder="査定額" value="${escAttr(c.price)}" style="font-size:24px;padding:14px;margin:4px 0" oninput="contCap.price=this.value" onkeydown="if(event.key==='Enter'&&!event.isComposing){event.preventDefault();contCapNext();}">
      <input id="contCapNote" placeholder="備考（任意）" value="${escAttr(c.note)}" style="font-size:16px;padding:11px;margin:4px 0" oninput="contCap.note=this.value">
      <div class="row" style="margin:10px 0;gap:16px">
@@ -5720,6 +5809,12 @@ window.contCapPickCard=(cardId)=>{
   const priceEl=document.getElementById('contCapPrice');
   if(priceEl){priceEl.focus();priceEl.select();}
 };
+window.contCapStepQty=(delta)=>{
+  if(!contCap)return;
+  contCap.qty=Math.min(999,Math.max(1,(contCap.qty||1)+delta));
+  const el=document.getElementById('contCapQty');
+  if(el)el.value=contCap.qty;
+};
 window.contCapSetGrade=(g)=>{
   if(!contCap)return;
   contCap.grade=contCap.grade===g?'':g;
@@ -5745,17 +5840,17 @@ window.contCapPhoto=async(input,add)=>{
 function contCapCurrentItem(){
   const c=contCap;
   const name=(c.name||'').trim()||(c.prev&&c.keepName?c.prev.name:'')||'写真の品';
-  return {name,qty:1,grade:c.grade||'',price:c.price===''?null:Number(c.price),note:c.note||'',photos:c.photos.slice()};
+  return {name,qty:Math.min(999,Math.max(1,parseInt(c.qty,10)||1)),grade:c.grade||'',price:c.price===''?null:Number(c.price),note:c.note||'',photos:c.photos.slice()};
 }
 async function contCapSave(item){
   await api(`/api/admin/applications/${contCap.aid}/items`,{method:'POST',headers:aHead(),body:JSON.stringify({freeItems:[item]})});
-  contCap.count++;
-  contCap.prev={name:item.name,grade:item.grade,price:item.price};
+  contCap.count+=item.qty||1;
+  contCap.prev={name:item.name,qty:item.qty||1,grade:item.grade,price:item.price};
 }
 function contCapResetForNext(item){
   const c=contCap;
-  c.prev={name:item.name,grade:item.grade,price:item.price}; /* 保存完了前でも引き継げるよう先に覚える */
-  c.photos=[]; c.note='';
+  c.prev={name:item.name,qty:item.qty||1,grade:item.grade,price:item.price}; /* 保存完了前でも引き継げるよう先に覚える */
+  c.photos=[]; c.note=''; c.qty=1; /* 次の品はデフォルト1枚に戻す */
   c.name=c.keepName?item.name:'';
   c.grade=c.keepGrade?item.grade:'';
   c.price=(c.keepPrice&&item.price!=null)?String(item.price):'';
@@ -5786,14 +5881,14 @@ window.contCapFinish=async()=>{
     await contCapSave(item);
     const n=contCap.count;
     await closeContCapture();
-    msg(n+'個を保存しました。査定を保存して提示してください',1);
+    msg(n+'枚を保存しました。査定を保存して提示してください',1);
   }catch(e){msg(e.message); if(contCap)contCap.busy=false;}
 };
 window.contCapDiscard=async()=>{
   if(!contCap)return;
   const n=contCap.count;
   await closeContCapture();
-  if(n)msg(n+'個を保存しました',1);
+  if(n)msg(n+'枚を保存しました',1);
 };
 window.closeContCapture=async()=>{
   const aid=contCap&&contCap.aid, p=contCap&&contCap.p;
