@@ -1127,6 +1127,17 @@ function resolvePaymentMethod(app, value, defaultMethod) {
   if (app.method !== 'store' && value === 'cash') return { error: '郵送買取の支払いは振込のみです' };
   return { method: value };
 }
+/* 振込で承諾するとき（§98）：申込の customer.bank は受付時点のスナップショットなので、
+   受付後に会員がマイページで登録した口座を申込側へ取り込む（振込待ち一覧で見えるように）。
+   申込側に既に入っている場合は上書きしない。未登録のままでも止めない（従来どおり振込待ち） */
+function importMemberBankForTransfer(app, paymentMethod) {
+  if (paymentMethod !== 'bank' || !app.customer) return;
+  if (String(app.customer.bank || '').trim()) return;
+  const mem = app.memberId ? db.members.find((x) => x.id === app.memberId) : null;
+  if (!mem) return;
+  const bank = String(mem.bank || '').trim() || composeBank(mem.bankDetail);
+  if (bank) app.customer.bank = bank;
+}
 /* 承諾後の状態を支払い方法で決める。現金＝その場で支払い完了（振込写真不要）、
    振込＝成立・振込待ち（後で振込写真で完了）。全明細が辞める分なら返送済みで終了。
    呼び出し側で辞める分の返却確認（現金時）と saveDB・メール送信を行うこと */
@@ -3776,6 +3787,7 @@ route('POST', '/api/admin/applications/:id/accept-signature', async (req, res, p
   }
   const err = applySignatureAccept(app, b.signature, pm.method);
   if (err) return send(res, 400, { ok: false, error: err });
+  importMemberBankForTransfer(app, pm.method);
   saveDB();
   if (app.status === '支払い完了') emailApplicationPaid(app);
   send(res, 200, { ok: true, application: { ...app, payableAmount: payableAmount(app) } });
@@ -3803,6 +3815,7 @@ route('POST', '/api/admin/applications/:id/accept-paper', async (req, res, p) =>
   app.paperSignedAt = now;
   app.acceptedAt = now;
   applyAcceptedPayment(app, pm.method, now);
+  importMemberBankForTransfer(app, pm.method);
   saveDB();
   if (app.status === '支払い完了') emailApplicationPaid(app);
   send(res, 200, { ok: true, application: { ...app, payableAmount: payableAmount(app) } });
