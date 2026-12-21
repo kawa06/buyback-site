@@ -489,6 +489,11 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--ink);box
 .noticeCard .noticeTitle{font-size:20px;font-weight:800;line-height:1.4}
 .noticeCard .noticeAmount{font-size:24px;font-weight:800;margin:4px 0}
 .noticeCard .btn{width:100%;margin-top:10px;font-size:17px;font-weight:700;padding:14px}
+/* 査定待ち（査定が終わる前・§105）：査定完了の赤枠と見分けられるよう青枠にする。
+   番号札の番号は店頭で渡された札と照合できるよう大きく出す */
+.noticeBanner.waiting,.noticeCard.waiting{background:#eef4ff;border-color:#2563eb}
+.noticeTicket{font-size:26px;font-weight:800;line-height:1.3;margin:4px 0}
+.noticeBanner .noticeTicket{font-size:22px}
 
 .appMsgThread{margin-top:10px;border:1px solid var(--line);border-radius:8px;padding:10px;background:#fbfcfe}
 .appMsgThread summary{cursor:pointer;font-weight:700}
@@ -2075,7 +2080,7 @@ $('#submitApp').onclick=async()=>{
     if(r.application)customerSlipApps[r.application.number]=r.application;
     $('#appResult').innerHTML=`<div class="ok">申込を受け付けました。受付番号：<b>${r.number}</b>（電話番号と合わせて状況確認ができます）${method==='mail'?`<br><b>受付票を印刷して、段ボールの外側に貼ってください。</b>受付票が貼られていない場合、確認に時間がかかり査定が遅れる場合があります。<br><span class="mut">印刷できない場合は受付番号を大きく書いて貼ってください。</span><div class="row" style="margin-top:8px"><button type="button" class="btn primary" onclick="printCustomerSlip('${r.number}')">受付票を印刷</button></div>`:`<br>店頭へお越しの際は、この受付番号をお伝えください。`}${minor?`<br><br><b>【18歳未満の方】印刷した保護者同意書を${method==='mail'?'梱包時にお品物へ同封':'ご来店時に持参'}してください。</b><br><span class="mut">保護者の方に記入・署名してもらい、未成年者本人と保護者の本人確認書類の${method==='mail'?'コピーも同封':'原本も持参'}してください。確認できない場合、買取をお断りすることがあります。</span><div class="row" style="margin-top:8px"><button type="button" class="btn primary" onclick="printConsentForm('${r.number}')">保護者同意書を印刷</button></div>`:''}</div>`;
     myMember=null; /* 住所・振込先がプロフィールに自動保存された場合に備え、次回は最新情報を読み直す */
-    cart={}; freeItems=[]; updateCartCount(); renderCart(); loadPublic();
+    cart={}; freeItems=[]; updateCartCount(); renderCart(); loadPublic(); loadCustomerNotices(); /* 査定待ちバナーをすぐ出す（§105） */
   }catch(e){$('#appResult').innerHTML=`<div class="err">${e.message}</div>`;}
 };
 /* 返送されるカードの内訳（お客様向け）：どのカードが・何枚・返送済みかどうか */
@@ -2099,6 +2104,7 @@ function assessmentHtml(a){
 function appHtml(a,respond){
   customerSlipApps[a.number]=a;
   return `<div class="card" id="myApp-${escAttr(a.id)}"><b>${a.number}</b> ｜ ${a.method==='store'?'店頭買取':'郵送買取'}${a.channel==='admin-store'?'（店頭で受付）':''} ｜ 状態：${a.status}<br>
+  ${['受付済み','査定中'].includes(a.status)?(()=>{const w=noticeWaitingFrom([a])[0];return `<div style="background:#eef4ff;border:2px solid #2563eb;border-radius:8px;padding:10px;margin:6px 0"><b>${noticeWaitingTitle(w)}</b>${noticeTicketLabel(w)?`<div class="noticeTicket">${esc(noticeTicketLabel(w))}</div>`:''}<span class="mut">${noticeWaitingSub(w)}</span></div>`;})():''}
   ${a.method==='mail'&&['受付済み','査定中'].includes(a.status)?`<div style="background:#fff7e6;border:1px solid #e5c07b;border-radius:8px;padding:10px;margin:6px 0"><b>受付票を印刷して、段ボールの外側に貼ってください。</b><br><span class="mut">受付票が貼られていない場合、確認に時間がかかり査定が遅れる場合があります。<br>印刷できない場合は受付番号を大きく書いて貼ってください。</span><div class="row" style="margin-top:8px"><button type="button" class="btn primary" onclick="printCustomerSlip('${escAttr(a.number)}')">受付票を印刷</button></div></div>`:''}
   <div data-barcode-zoom="${escAttr(a.number)}" data-barcode-label="受付番号" role="button" tabindex="0" aria-label="受付番号バーコードを大きく表示" style="max-width:240px;margin:6px 0;cursor:pointer">${code128Svg(a.number)}<div class="mut" style="text-align:center;font-size:12px">${esc(a.number)}（タップで拡大）</div></div>
   ${a.minor?`<div style="background:#fff7e6;border:1px solid #e5c07b;border-radius:8px;padding:10px;margin:6px 0"><b>【18歳未満の方】印刷した保護者同意書を${a.method==='mail'?'梱包時にお品物へ同封':'ご来店時に持参'}してください。</b><br><span class="mut">保護者の方に記入・署名してもらい、未成年者本人と保護者の本人確認書類の${a.method==='mail'?'コピーも同封':'原本も持参'}してください。確認できない場合、買取をお断りすることがあります。</span><div class="row" style="margin-top:8px"><button type="button" class="btn primary" onclick="printConsentForm('${escAttr(a.number)}')">保護者同意書を印刷</button></div></div>`:''}
@@ -2373,45 +2379,96 @@ async function initContact(){
   loadMyInqList();
 }
 /* 会員用：自分のお問い合わせ一覧（お問い合わせページとマイページの両方に同じものを出す） */
-/* ---- お客様へのお知らせ（§102）：査定完了・未読メッセージを分かりやすく ----
-   査定額提示済み（承諾待ち）の申込と未読メッセージを、画面上部バナー・
-   マイページ先頭の大きなカード・下部ナビのバッジ件数で知らせる。
-   査定結果のメッセージが未読でも二重に数えない（受付番号で突き合わせる） */
-var noticeUnreadCount=0, noticeUnreadAppNumbers=[], noticeReadyApps=[];
+/* ---- お客様へのお知らせ（§102・§105）：査定待ち・査定完了・未読を分かりやすく ----
+   査定が終わる前（受付済み・査定中）も上に出す（§105）：店頭は番号札の日次番号と
+   待ち順（サーバーが本人の分だけ返す queuePosition 等）、郵送は受付番号だけを出し、
+   「査定が終わったらお知らせします」と伝える。査定額提示済み（承諾待ち）と
+   未読メッセージも同じく、画面上部バナー・マイページ先頭の大きなカード・
+   下部ナビのバッジ件数で知らせる。査定結果のメッセージが未読でも二重に数えない
+   （受付番号で突き合わせる）。査定待ちの間は30秒ごとに読み直して待ち順と
+   査定完了への切り替わりを追う（管理画面・非表示タブでは読み直さない） */
+var noticeUnreadCount=0, noticeUnreadAppNumbers=[], noticeReadyApps=[], noticeWaitingApps=[], noticePollTimer=null;
 function noticeReadyFrom(apps){
   return (apps||[]).filter(a=>a&&a.status==='査定額提示済み')
     .map(a=>({id:a.id,number:a.number,method:a.method,amount:(a.payableAmount!=null?a.payableAmount:a.totalAmount)}));
 }
+function noticeWaitingFrom(apps){
+  const pos=v=>{const n=Number(v);return Number.isInteger(n)&&n>0?n:null;};
+  return (apps||[]).filter(a=>a&&['受付済み','査定中'].includes(a.status))
+    .map(a=>({id:a.id,number:a.number,method:a.method,status:a.status,createdAt:a.createdAt||'',
+      ticketDailyNo:pos(a.ticketDailyNo),ticketDate:/^\d{4}-\d{2}-\d{2}$/.test(String(a.ticketDate||''))?String(a.ticketDate):'',
+      queuePosition:pos(a.queuePosition),queueAhead:(a.queueAhead!=null&&Number.isInteger(Number(a.queueAhead))&&Number(a.queueAhead)>=0?Number(a.queueAhead):null),queueTotal:pos(a.queueTotal)}))
+    .sort((x,y)=>String(x.createdAt).localeCompare(String(y.createdAt))||String(x.number||'').localeCompare(String(y.number||'')));
+}
+/* 番号札の表示（店頭のみ）：日付＋日次番号。日次番号が無い旧申込は受付番号の末尾数字 */
+function noticeTicketLabel(a){
+  if(!a||a.method!=='store')return '';
+  let no=a.ticketDailyNo;
+  if(!no){const m=String(a.number||'').match(/(\d+)$/);no=m?parseInt(m[1],10):null;}
+  if(!no)return '';
+  const date=a.ticketDate?a.ticketDate.replace(/-/g,'/')+' ':'';
+  return `番号札 ${date}${no}番`;
+}
+function noticeWaitingSub(a){
+  const parts=[`受付番号 ${esc(a.number)}`,a.method==='store'?'店頭買取':'郵送買取',esc(a.status)];
+  if(a.method==='store'&&a.queuePosition){
+    const ahead=a.queueAhead!=null?a.queueAhead:a.queuePosition-1;
+    parts.push(`査定待ち ${a.queuePosition}番目${ahead>0?`（前に${ahead}件）`:'（次に査定します）'}`);
+  }
+  return parts.join('｜')+'<br>査定が終わったらお知らせします。';
+}
+function noticeWaitingTitle(a){
+  const ticket=noticeTicketLabel(a);
+  return `🕐 査定待ちです${ticket?`（${esc(ticket)}）`:''}`;
+}
 function noticeBadgeTotal(){
   const readyNums=noticeReadyApps.map(a=>a.number);
   const overlap=noticeUnreadAppNumbers.filter(n=>readyNums.includes(n)).length;
-  return noticeReadyApps.length+Math.max(0,noticeUnreadCount-overlap);
+  return noticeReadyApps.length+noticeWaitingApps.length+Math.max(0,noticeUnreadCount-overlap);
 }
-function updateNoticeApps(apps){noticeReadyApps=noticeReadyFrom(apps);renderCustomerNotices();}
+function syncNoticePolling(){
+  const should=!!memberToken&&noticeWaitingApps.length>0;
+  if(should&&!noticePollTimer){
+    noticePollTimer=setInterval(()=>{
+      if(!memberToken||!noticeWaitingApps.length||document.hidden)return;
+      const admin=$('#view-admin'); if(admin&&!admin.classList.contains('hidden'))return;
+      loadCustomerNotices();
+    },30000);
+  }else if(!should&&noticePollTimer){clearInterval(noticePollTimer);noticePollTimer=null;}
+}
+function updateNoticeApps(apps){noticeReadyApps=noticeReadyFrom(apps);noticeWaitingApps=noticeWaitingFrom(apps);syncNoticePolling();renderCustomerNotices();}
 function renderCustomerNotices(){
   const total=noticeBadgeTotal();
   const bn=$('#bnMyCount'); if(bn){bn.textContent=total>99?'99+':(total||'');bn.classList.toggle('hidden',!total);}
   const b2=$('#drawerMyBadge'); if(b2)b2.textContent=total?`(${total})`:'';
-  const ready=noticeReadyApps, unread=noticeUnreadCount;
+  const ready=noticeReadyApps, waiting=noticeWaitingApps, unread=noticeUnreadCount;
   /* 未読が査定完了申込についてのメッセージだけなら、査定カードと重なるのでメッセージ行は出さない */
   const showUnread=unread>noticeUnreadAppNumbers.filter(n=>ready.map(a=>a.number).includes(n)).length;
-  const first=ready[0];
+  const first=ready[0], firstWait=waiting[0];
   const banner=$('#customerNoticeBanner');
   if(banner){
     const myVisible=!$('#view-mypage').classList.contains('hidden');
     const adminVisible=!$('#view-admin').classList.contains('hidden');
-    if((!ready.length&&!showUnread)||myVisible||adminVisible){banner.innerHTML='';banner.classList.add('hidden');}
+    if((!ready.length&&!waiting.length&&!showUnread)||myVisible||adminVisible){banner.innerHTML='';banner.classList.add('hidden');}
     else{
       banner.classList.remove('hidden');
-      banner.innerHTML='<div class="noticeBanner" role="alert">'
-        +(first?`<div class="noticeTitle">🔔 査定が終わりました！</div><div class="noticeSub">お支払い額：<b>${first.amount!=null?yen(first.amount):'―'}</b>（受付番号 ${esc(first.number)}）${ready.length>1?`／ほか${ready.length-1}件の査定結果があります`:''}${first.method==='store'?'<br>店頭買取のため、この画面でのサインは不要です。店頭で紙にサインをお願いします。':''}</div><button type="button" class="btn primary" onclick="openNoticeApp('${escAttr(first.id)}')">${first.method==='store'?'金額を確認する':'金額を確認・承諾する'}</button>`:'')
-        +(showUnread?`<div class="noticeTitle" style="margin-top:${first?'12px':'0'}">💬 店舗から新しいメッセージが${unread}件あります</div><button type="button" class="btn ${first?'':'primary'}" onclick="openNoticeMessages()">メッセージを見る</button>`:'')
-        +'</div>';
+      banner.innerHTML=(first?'<div class="noticeBanner" role="alert">'
+        +`<div class="noticeTitle">🔔 査定が終わりました！</div><div class="noticeSub">お支払い額：<b>${first.amount!=null?yen(first.amount):'―'}</b>（受付番号 ${esc(first.number)}）${ready.length>1?`／ほか${ready.length-1}件の査定結果があります`:''}${first.method==='store'?'<br>店頭買取のため、この画面でのサインは不要です。店頭で紙にサインをお願いします。':''}</div><button type="button" class="btn primary" onclick="openNoticeApp('${escAttr(first.id)}')">${first.method==='store'?'金額を確認する':'金額を確認・承諾する'}</button>`
+        +'</div>':'')
+        +(firstWait?'<div class="noticeBanner waiting" role="status">'
+        +`<div class="noticeTitle">${noticeWaitingTitle(firstWait)}</div>`
+        +(noticeTicketLabel(firstWait)?`<div class="noticeTicket">${esc(noticeTicketLabel(firstWait))}</div>`:'')
+        +`<div class="noticeSub">${noticeWaitingSub(firstWait)}${waiting.length>1?`<br>ほか${waiting.length-1}件の査定待ちがあります`:''}</div><button type="button" class="btn" onclick="openNoticeApp('${escAttr(firstWait.id)}')">申込を確認する</button>`
+        +'</div>':'')
+        +(showUnread?'<div class="noticeBanner" role="alert">'
+        +`<div class="noticeTitle">💬 店舗から新しいメッセージが${unread}件あります</div><button type="button" class="btn ${first||firstWait?'':'primary'}" onclick="openNoticeMessages()">メッセージを見る</button>`
+        +'</div>':'');
     }
   }
   const card=$('#myNoticeCard');
   if(card){
     card.innerHTML=ready.map(a=>`<div class="noticeCard" role="alert"><div class="noticeTitle">🔔 査定が終わりました！</div><div class="noticeAmount">お支払い額：${a.amount!=null?yen(a.amount):'―'}</div><div>受付番号 ${esc(a.number)}｜${a.method==='store'?'店頭買取のため、この画面でのサインは不要です。内容をご確認のうえ、店頭で紙にサインをお願いします。':'内容をご確認のうえ、サインして承諾してください。'}</div><button type="button" class="btn primary" onclick="scrollToMyApp('${escAttr(a.id)}')">${a.method==='store'?'金額を確認する':'金額を確認・承諾する'}</button></div>`).join('')
+      +waiting.map(a=>`<div class="noticeCard waiting" role="status"><div class="noticeTitle">${noticeWaitingTitle(a)}</div>${noticeTicketLabel(a)?`<div class="noticeTicket">${esc(noticeTicketLabel(a))}</div>`:''}<div>${noticeWaitingSub(a)}</div><button type="button" class="btn" onclick="scrollToMyApp('${escAttr(a.id)}')">申込を見る</button></div>`).join('')
       +(showUnread?`<div class="noticeCard" role="alert"><div class="noticeTitle">💬 店舗から新しいメッセージが${unread}件あります</div><button type="button" class="btn primary" onclick="openNoticeMessages()">メッセージを見る</button></div>`:'');
   }
 }
