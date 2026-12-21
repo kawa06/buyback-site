@@ -837,7 +837,7 @@ tr.memberHit td{background:var(--acc-soft)}
       <h3>第3条（買取申込の流れと契約の成立）</h3>
       <p>1. お客様は、本サイトの買取リストからカードを選んでカートに入れ、またはリストにないカードを自由記入して、買取申込を行います。</p>
       <p>2. 当店は、申込内容および実物（店頭買取の場合はお持ち込みいただいたカード、郵送買取の場合は到着したカード）を査定し、査定額をお客様に提示します。</p>
-      <p>3. お客様が、提示された査定内容を確認し、本サイト上のサイン欄に手書きサインを入力して承諾ボタンを押した時点で、当店とお客様との間に買取契約が成立します。</p>
+      <p>3. 郵送買取では、お客様が提示された査定内容を確認し、本サイト上のサイン欄に手書きサインを入力して承諾ボタンを押した時点で、当店とお客様との間に買取契約が成立します。店頭買取ではサイト上のサインは行わず、店頭で確定票（店用）に手書きサインをいただいた時点で成立します。買取する物が無い場合は、身分証明書で本人確認のうえ、お品物を返却します。</p>
       <p>4. 郵送買取の場合、お客様には契約成立後（または当店が案内する手順に従い）お品物を当店の宅配送付先へご発送いただき、当店での到着確認および内容確認をもって、代金のお支払い手続きに進みます。</p>
       <h3>第4条（査定と買取価格の確定）</h3>
       <p>1. 買取リストに表示される価格は参考価格（目安）であり、その金額での買取を保証するものではありません。買取上限枚数が設定されているカードは、受付状況により申込を締め切る場合があります。</p>
@@ -2079,8 +2079,9 @@ function memberReturnBoxHtml(a){
   if(!rs.length)return '';
   const g={};
   for(const x of rs){const k=x.name+'|'+(x.grade||'')+'|'+x.returnStatus; g[k]=g[k]||{name:x.name,grade:x.grade,st:x.returnStatus,n:0}; g[k].n++;}
-  const lines=Object.values(g).map(v=>`${v.name}${v.grade?`（状態${v.grade}）`:''} × ${v.n}枚（${v.returnStatus==='返送済み'?'返送済み':'返送予定'}）`).join('、');
-  return `<div style="background:#fff7e6;border:1px solid #e5c07b;border-radius:8px;padding:10px;margin-top:8px"><b>返送されるカード：</b>${lines}<br><span class="mut">上記のカードは買取対象外となり、店舗からご登録の住所へ返送されます。お支払い額は返送分を除いた金額です。</span></div>`;
+  const lines=Object.values(g).map(v=>`${v.name}${v.grade?`（状態${v.grade}）`:''} × ${v.n}枚（${v.returnStatus==='返送済み'?(a.method==='store'?'返却済み':'返送済み'):(a.method==='store'?'返却予定':'返送予定')}）`).join('、');
+  const store=a.method==='store';
+  return `<div style="background:#fff7e6;border:1px solid #e5c07b;border-radius:8px;padding:10px;margin-top:8px"><b>${store?'返却されるカード':'返送されるカード'}：</b>${lines}<br><span class="mut">上記のカードは買取対象外となり、${store?'店頭でそのままお返しします。買取する物が無い場合は、身分証で本人確認のうえ返却します':'店舗からご登録の住所へ返送されます'}。お支払い額は${store?'返却':'返送'}分を除いた金額です。</span></div>`;
 }
 function assessmentHtml(a){
   if(!a.assessmentItems||!a.assessmentItems.some(x=>x.price!=null))return '';
@@ -2100,12 +2101,17 @@ function appHtml(a,respond){
   ${a.signature?`<div class="row" style="margin-top:8px"><span class="mut">承諾サイン：</span><img class="photo" loading="lazy" decoding="async" src="${a.signature}"><span class="mut">承諾日時：${fmtDate(a.acceptedAt)}</span></div>`:''}
   ${a.status==='支払い完了'&&a.paidAt?`<div class="ok" style="margin-top:8px">お支払いが完了しました（振込完了日時：${fmtDate(a.paidAt)}${a.paidAmount!=null?` ｜ お支払い金額：${yen(a.paidAmount)}`:''}）</div>`:''}
   ${appMessagesHtml(a,respond)}
-  ${respond&&a.status==='査定額提示済み'?`<div style="margin-top:10px">
+  ${respond&&a.status==='査定額提示済み'?(a.method==='store'
+    ?`<div style="margin-top:10px;background:#eef4ff;border:1px solid #c9d8f2;border-radius:8px;padding:10px">
+    <b>店頭買取のため、この画面でのサインは不要です。</b><br>
+    <span class="mut">査定内容をご確認のうえ、辞める物があれば店頭でお知らせください。確定票（店用）に紙でサインをいただいて完了します。買取する物が無い場合は、身分証で本人確認のうえ、その場でお品物をお返しします。</span>
+    <div class="row" style="margin-top:8px"><button class="btn" onclick="respondApp('${a.id}','decline')">全部辞退する（店頭で返却してもらう）</button></div></div>`
+    :`<div style="margin-top:10px">
     <p class="mut">査定内容をご確認のうえ、下のサイン欄をタップして全画面でサインを描き、「サインして承諾する」を押してください。サインをもって承諾が成立し、振込手続きが開始されます。</p>
     <canvas class="sigpad" id="sig-${a.id}" data-sigid="${a.id}" width="900" height="420" style="width:100%;height:min(52vh,340px);min-height:260px;border:2px solid var(--line);border-radius:8px;background:#fff;touch-action:none;display:block"></canvas>
     <div class="row"><button class="btn" onclick="clearSig('${a.id}')" style="font-size:17px;padding:12px 18px">サインを消す（書き直し）</button>
     <button class="btn green" onclick="acceptWithSign('${a.id}')">サインして承諾する</button>
-    <button class="btn" onclick="respondApp('${a.id}','decline')">辞退する（返送）</button></div></div>`:''}</div>`;
+    <button class="btn" onclick="respondApp('${a.id}','decline')">辞退する（返送）</button></div></div>`):''}</div>`;
 }
 /* 手書きサイン欄（§92）：欄をタップすると全画面サイン画面が開く。
    小さい欄で書くと青い選択表示が出たり画面がスクロールして書きにくいため、
@@ -2230,8 +2236,9 @@ window.acceptWithSign=async id=>{
   const cv=$('#sig-'+id);
   if(!cv||!sigState[id]||!sigState[id].drawn){msg('サイン欄をタップしてサインを描いてから承諾してください');return;}
   try{
-    await api(`/api/member/applications/${id}/respond`,{method:'POST',headers:mHead(),body:JSON.stringify({action:'accept',signature:cv.toDataURL('image/png')})});
-    msg('サインして承諾しました。店舗で振込手続きを開始します',1); loadMypage();
+    const r=await api(`/api/member/applications/${id}/respond`,{method:'POST',headers:mHead(),body:JSON.stringify({action:'accept',signature:cv.toDataURL('image/png')})});
+    if(!r.application||!r.application.signature)throw new Error('サインが店舗に届きませんでした。もう一度「サインして承諾する」を押してください');
+    msg('サインが店舗に届きました。承諾が成立し、振込手続きが開始されます',1); loadMypage();
   }catch(e){msg(e.message);}
 };
 let guestAppCtx=null; /* 状況確認で開いている申込 {number,phone}（申込紐付けメッセージへの返信で使う） */
@@ -2316,7 +2323,7 @@ function adminMessageTemplate(kind,ctx){
   const lines=[name+'査定結果をご案内いたします。'];
   if(number)lines.push('申込受付番号：'+number);
   if(total!=null&&Number.isFinite(total))lines.push('査定合計：'+yen(total)+(payable!=null&&Number.isFinite(payable)&&payable!==total?'（お支払い額：'+yen(payable)+'）':''));
-  lines.push('明細はマイページ（または申込状況の確認）でご確認ください。内容にご承諾いただける場合は、サインして承諾をお願いいたします。');
+  lines.push(c.method==='store'?'明細はマイページ（または申込状況の確認）でご確認ください。店頭買取のためサイトでのサインは不要です。店頭で確定票（店用）に紙でサインをお願いいたします。':'明細はマイページ（または申込状況の確認）でご確認ください。内容にご承諾いただける場合は、サインして承諾をお願いいたします。');
   lines.push('ご不明な点があれば、このメッセージへご返信ください。');
   return {subject:number?'査定結果のご案内（'+number+'）':'査定結果のご案内',body:lines.join('\n')};
 }
@@ -2368,7 +2375,7 @@ async function initContact(){
 var noticeUnreadCount=0, noticeUnreadAppNumbers=[], noticeReadyApps=[];
 function noticeReadyFrom(apps){
   return (apps||[]).filter(a=>a&&a.status==='査定額提示済み')
-    .map(a=>({id:a.id,number:a.number,amount:(a.payableAmount!=null?a.payableAmount:a.totalAmount)}));
+    .map(a=>({id:a.id,number:a.number,method:a.method,amount:(a.payableAmount!=null?a.payableAmount:a.totalAmount)}));
 }
 function noticeBadgeTotal(){
   const readyNums=noticeReadyApps.map(a=>a.number);
@@ -2392,14 +2399,14 @@ function renderCustomerNotices(){
     else{
       banner.classList.remove('hidden');
       banner.innerHTML='<div class="noticeBanner" role="alert">'
-        +(first?`<div class="noticeTitle">🔔 査定が終わりました！</div><div class="noticeSub">お支払い額：<b>${first.amount!=null?yen(first.amount):'―'}</b>（受付番号 ${esc(first.number)}）${ready.length>1?`／ほか${ready.length-1}件の査定結果があります`:''}</div><button type="button" class="btn primary" onclick="openNoticeApp('${escAttr(first.id)}')">金額を確認・承諾する</button>`:'')
+        +(first?`<div class="noticeTitle">🔔 査定が終わりました！</div><div class="noticeSub">お支払い額：<b>${first.amount!=null?yen(first.amount):'―'}</b>（受付番号 ${esc(first.number)}）${ready.length>1?`／ほか${ready.length-1}件の査定結果があります`:''}${first.method==='store'?'<br>店頭買取のため、この画面でのサインは不要です。店頭で紙にサインをお願いします。':''}</div><button type="button" class="btn primary" onclick="openNoticeApp('${escAttr(first.id)}')">${first.method==='store'?'金額を確認する':'金額を確認・承諾する'}</button>`:'')
         +(showUnread?`<div class="noticeTitle" style="margin-top:${first?'12px':'0'}">💬 店舗から新しいメッセージが${unread}件あります</div><button type="button" class="btn ${first?'':'primary'}" onclick="openNoticeMessages()">メッセージを見る</button>`:'')
         +'</div>';
     }
   }
   const card=$('#myNoticeCard');
   if(card){
-    card.innerHTML=ready.map(a=>`<div class="noticeCard" role="alert"><div class="noticeTitle">🔔 査定が終わりました！</div><div class="noticeAmount">お支払い額：${a.amount!=null?yen(a.amount):'―'}</div><div>受付番号 ${esc(a.number)}｜内容をご確認のうえ、サインして承諾してください。</div><button type="button" class="btn primary" onclick="scrollToMyApp('${escAttr(a.id)}')">金額を確認・承諾する</button></div>`).join('')
+    card.innerHTML=ready.map(a=>`<div class="noticeCard" role="alert"><div class="noticeTitle">🔔 査定が終わりました！</div><div class="noticeAmount">お支払い額：${a.amount!=null?yen(a.amount):'―'}</div><div>受付番号 ${esc(a.number)}｜${a.method==='store'?'店頭買取のため、この画面でのサインは不要です。内容をご確認のうえ、店頭で紙にサインをお願いします。':'内容をご確認のうえ、サインして承諾してください。'}</div><button type="button" class="btn primary" onclick="scrollToMyApp('${escAttr(a.id)}')">${a.method==='store'?'金額を確認する':'金額を確認・承諾する'}</button></div>`).join('')
       +(showUnread?`<div class="noticeCard" role="alert"><div class="noticeTitle">💬 店舗から新しいメッセージが${unread}件あります</div><button type="button" class="btn primary" onclick="openNoticeMessages()">メッセージを見る</button></div>`:'');
   }
 }
@@ -2589,7 +2596,7 @@ $('#withdrawExecBtn').onclick=async()=>{
     show('list');msg('退会が完了しました。ご利用ありがとうございました。',1);
   }catch(e){$('#withdrawMsg').innerHTML=`<div class="err">${e.message}</div>`;}
 };
-window.respondApp=async(id,action)=>{try{await api(`/api/member/applications/${id}/respond`,{method:'POST',headers:mHead(),body:JSON.stringify({action})});loadMypage();}catch(e){msg(e.message);}};
+window.respondApp=async(id,action)=>{if(action==='decline'&&!confirm('この査定を辞退しますか？（全て返却・返送の対象になります）'))return;try{await api(`/api/member/applications/${id}/respond`,{method:'POST',headers:mHead(),body:JSON.stringify({action})});msg('辞退を受け付けました',1);loadMypage();}catch(e){msg(e.message);}};
 /* MEMBER-CARD-START */
 /* 会員証バーコード（Code 128 / コードセットB）。外部ライブラリ・CDNは使わず、
    このファイル内の小さなエンコーダでSVGを生成する（オフラインでも表示できる）。
@@ -2879,7 +2886,11 @@ window.setHistoryRecordFilter=v=>{historyRecordFilter=v;renderAdminHistory();};
 const APP_TABS=[['todo','要対応'],['assess','査定待ち'],['accept','承諾待ち'],['pay','支払い待ち'],['return','返送待ち'],['all','すべて（進行中）']];
 /* 終わった申込（支払い完了・返送済み・辞退・キャンセル）は要対応・査定待ち・申込一覧に出さず履歴へ */
 const APP_FINISHED_STATUSES=['支払い完了','返送済み','辞退（返送）','キャンセル'];
-function appIsFinished(a){return APP_FINISHED_STATUSES.includes(a.status);}
+function appIsFinished(a){
+  /* 店頭で全部辞退（辞退（返送））でも、身分証確認＋返却が終わるまでは進行中（§103） */
+  if(a.status==='辞退（返送）'&&a.method==='store'&&(a.assessmentItems||[]).some(x=>x.returnStatus&&x.returnStatus!=='返送済み'))return false;
+  return APP_FINISHED_STATUSES.includes(a.status);
+}
 function appHasReturnWait(a){return !appIsFinished(a)&&(a.assessmentItems||[]).some(x=>x.returnStatus==='返送待ち');}
 function appInTab(a,tab){
   const s=a.status;
@@ -3167,11 +3178,16 @@ function isStoreApp(aid){
    3〜5は印刷・選択の進み具合を画面側で覚える（wizardStage）。完了したら
    goNextAfterStoreDone で査定待ちの次へ／次がなければ受付画面へ自動で飛ぶ */
 const wizardStage={}; /* appId -> 3|4|5 */
-const WIZARD_LABELS=['受付','査定','結果票','辞める選択','確定サイン','完了'];
+const WIZARD_LABELS=['受付','査定','結果票','辞める選択','確定サイン／返却','完了'];
 function wizardStepFor(app,stage,hasMember){
   if(!app)return 1;
-  if(['支払い完了','返送済み','キャンセル','辞退（返送）'].includes(app.status))return 6;
+  if(['支払い完了','返送済み','キャンセル'].includes(app.status))return 6;
+  /* 全部辞退でも身分証確認＋返却が終わるまでは5（返却）で止める（§103） */
+  if(app.status==='辞退（返送）')return appNothingToBuy(app)?5:6;
   if(app.acceptedAt||app.paperSignedAt||['成立・振込待ち','振込手続き中','承諾済み'].includes(app.status))return 5;
+  /* 買取する物が無い（全て辞める分）なら結果票・紙サインは飛ばして返却へ。
+     ただし手順4へ戻って選び直している間（stage=4）は4のまま */
+  if(app.totalAmount!=null&&appAllDeclined(app))return stage===4?4:5;
   if(app.totalAmount!=null)return Math.min(5,Math.max(3,stage||3));
   return 2;
 }
@@ -3198,8 +3214,9 @@ function renderStoreWizard(){
     if(queue.length)extra=`<button type="button" class="btn" style="width:100%;font-size:18px;padding:14px;margin-top:8px" onclick="openQueueAssessment('${queue[0].id}')">査定待ちから始める（${queue.length}件・先頭 番号札${esc(queueTicketNo(queue[0]))}）</button>`;
   }else if(step===2){
     title=`2 査定：番号札${esc(queueTicketNo(app))}（${esc(app.customer?app.customer.name:'')} 様）`;
-    desc='カードを追加して状態・査定額を入れ、「査定を保存して提示する」を押してください。';
+    desc='カードを追加して状態・査定額を入れ、「査定を保存して提示する」を押してください。買取する物が無い場合は、下で身分証を確認して返却完了にできます。';
     action=big('査定画面を開く',`openQueueAssessment('${app.id}')`);
+    if(appNothingToBuy(app))extra=adminFinalCheckHtml(app,'wiz');
   }else if(step===3){
     title=`3 結果票：番号札${esc(queueTicketNo(app))}（${esc(app.customer?app.customer.name:'')} 様）`;
     desc=`お支払い額 ${yen(app.payableAmount)}。結果票をA4で1枚印刷して渡してください。`;
@@ -3208,10 +3225,15 @@ function renderStoreWizard(){
     title=`4 辞める選択：番号札${esc(queueTicketNo(app))}（${esc(app.customer?app.customer.name:'')} 様）`;
     desc='辞めるカードがあれば査定画面で「辞める」を選んでください。なければそのまま次へ。';
     action=big('辞めるカードを選ぶ',`openQueueAssessment('${app.id}')`);
-    extra=`<button type="button" id="wizardStageNextBtn" class="btn green" style="width:100%;font-size:20px;padding:16px;font-weight:800;margin-top:8px" onclick="wizardSetStage('${app.id}',5)">選び終わった・次へ（確定サイン）</button>`;
+    extra=`<button type="button" id="wizardStageNextBtn" class="btn green" style="width:100%;font-size:20px;padding:16px;font-weight:800;margin-top:8px" onclick="wizardSetStage('${app.id}',5)">選び終わった・次へ（${appAllDeclined(app)?'身分証確認・返却':'確定サイン'}）</button>`;
+  }else if(step===5&&appNothingToBuy(app)&&!app.acceptedAt){
+    title=`5 身分証確認・返却：番号札${esc(queueTicketNo(app))}（${esc(app.customer?app.customer.name:'')} 様）`;
+    desc='買取する物が無いため、紙サイン・お支払いは不要です。身分証を見て本人であることを確認し、辞める分を全部返したら下のチェックを付けて返却完了にしてください。';
+    action=big('身分証を確認して返却する',`scrollToFinalCheck('${app.id}')`,'green');
+    extra=adminFinalCheckHtml(app,'wiz');
   }else if(step===5){
     title=`5 確定サイン：番号札${esc(queueTicketNo(app))}（${esc(app.customer?app.customer.name:'')} 様）`;
-    desc='確定票をA4で2枚印刷し、店用にサインをもらってください。辞める分を返したらチェックして完了にします。';
+    desc='確定票をA4で2枚印刷し、店用に紙でサインをもらってください（お客様の画面でのサインは不要です）。辞める分を返したらチェックして完了にします。';
     action=big('確定票を印刷する（A4・2枚）',`printAssessmentSheetFinal('${app.id}')`);
     extra=adminFinalCheckHtml(app,'wiz');
   }else{
@@ -3516,7 +3538,7 @@ function adminAppCardHtml(a,interactive){
     <div class="card"><b>${a.number}</b> ｜ ${a.method==='store'?'店頭':'郵送'}${a.channel==='admin-store'?'（店頭受付）':''} ｜ ${a.customer.name}（${a.customer.phone}）${a.memberNumber?` ｜ 会員番号：${esc(a.memberNumber)}`:''}${a.memberRank?` ｜ 会員ランク：${rankIconHtml(a.memberRankIcon||'')}${esc(a.memberRank)}（買取 +${a.memberRankBonusPercent||0}%）`:''}${a.memberIdVerifyStatus?` ｜ 本人確認：${a.memberIdVerifyStatus==='verified'?'済み':a.memberIdVerifyStatus==='pending'?'確認中':'未確認'}`:''}${a.minor?' ｜ <span class="badge stop">未成年（保護者同意書要確認）</span>':''}${a.recordPrintedAt?` ｜ <span class="mut">取引記録印刷済み（${fmtDate(a.recordPrintedAt)}）</span>`:' ｜ <span class="badge stWait">取引記録未印刷</span>'} ｜ 状態：${a.status}
     <br><span class="mut">メール：${a.customer.email||'-'} ｜ 住所：${a.customer.address||'-'} ｜ 振込先：${a.customer.bank||'-'} ｜ 備考：${a.customer.note||'-'} ｜ 申込日時：${fmtDate(a.createdAt)}</span>
     <br>${a.items.map(i=>`${i.name}${kindLabel(i)} × ${i.qty}（掲載 ${yen(i.unitListPrice)}${itemTaxExcl(a,i)?'・税別':''}）`).join('、')}${returnBadgeHtml(a)}
-    ${a.signature?`<div class="row" style="margin-top:6px"><span class="mut">承諾サイン：</span><img class="photo" loading="lazy" decoding="async" src="${a.signature}"><span class="mut">承諾日時：${fmtDate(a.acceptedAt)}</span></div>`:''}${a.paperSignedAt?`<div class="row" style="margin-top:6px"><span class="mut">紙サイン済み：${fmtDate(a.paperSignedAt)}</span></div>`:''}
+    ${a.signature?`<div class="row" style="margin-top:6px"><span class="mut">承諾サイン：</span><img class="photo" loading="lazy" decoding="async" src="${a.signature}"><span class="mut">承諾日時：${fmtDate(a.acceptedAt)}</span></div>`:''}${a.paperSignedAt?`<div class="row" style="margin-top:6px"><span class="mut">紙サイン済み：${fmtDate(a.paperSignedAt)}</span></div>`:''}${a.idCheckedAt?`<div class="row" style="margin-top:6px"><span class="mut">身分証確認済み：${fmtDate(a.idCheckedAt)}${a.returnedCompletedAt?`／返却完了：${fmtDate(a.returnedCompletedAt)}`:''}</span></div>`:''}
     ${a.status==='支払い完了'?`<div style="margin-top:6px"><span class="mut">振込完了日時：${fmtDate(a.paidAt)}${a.paidAmount!=null?` ｜ お支払い額：${yen(a.paidAmount)}`:''}${a.paymentAmountMemo!=null?` ｜ 振込金額メモ：${yen(a.paymentAmountMemo)}`:''}</span><br>${(a.paymentPhotos||[]).map(p=>`<img class="photo" loading="lazy" decoding="async" src="${p}">`).join('')}</div>`:''}
     ${appIsFinished(a)?'':slipButtonsHtml(a)}
     <div class="row" style="margin-top:6px;align-items:center"><span class="mut">取引記録：</span><label style="margin:0"><input type="checkbox" id="recIdImg-${a.id}" checked style="width:auto"> 本人確認画像も含める</label><button type="button" class="btn primary" onclick="printTransactionRecord('${a.id}')">取引記録を一括印刷</button><span class="mut">申込・明細・査定・承諾サイン・振込証跡までA4でまとめて印刷（保存用）</span></div>
@@ -3550,7 +3572,7 @@ function adminAppMessageHtml(a){
 window.insertAppMsgTemplate=(aid,kind)=>{
   const a=adminData&&(adminData.applications||[]).find(x=>x.id===aid);
   insertAdminMessageTemplate($('#appMsgSubject-'+aid),$('#appMsgBody-'+aid),kind,{
-    customerName:a&&a.customer?a.customer.name:'',applicationNumber:a?a.number:'',
+    customerName:a&&a.customer?a.customer.name:'',applicationNumber:a?a.number:'',method:a?a.method:'',
     totalAmount:a?a.totalAmount:null,payableAmount:a?a.payableAmount:null});
 };
 window.sendAdminAppMessage=async aid=>{
@@ -3870,7 +3892,7 @@ window.insertMemberMsgTemplate=kind=>{
   const app=scanMember&&(scanMember.applications||[]).find(a=>a.id===appId);
   insertAdminMessageTemplate($('#admMsgSubject'),$('#admMsgBody'),kind,{
     customerName:scanMember?scanMember.name:'',
-    applicationNumber:app?app.number:'',
+    applicationNumber:app?app.number:'',method:app?app.method:'',
     totalAmount:app?app.totalAmount:null,payableAmount:app?app.payableAmount:null});
 };
 window.sendAdminMemberMessage=async()=>{
@@ -3946,7 +3968,7 @@ function scanAppHtml(a){
   return `<div class="card"><b>${esc(a.number)}</b> ｜ ${a.method==='store'?'店頭':'郵送'}${a.channel==='admin-store'?'（店頭受付）':''} ｜ 状態：${esc(a.status)} ｜ ${fmtDate(a.createdAt)}
     <br>${(a.items||[]).map(i=>`${esc(i.name)}${kindLabel(i)} × ${i.qty}`).join('、')}${a.returnCount?` <span class="badge stop">返送対象 ${a.returnCount} 枚</span>`:''}
     ${a.totalAmount!=null?`<br>査定合計：<b>${yen(a.totalAmount)}</b>${a.rankBonusPercent?` ｜ ランクアップ（${esc(a.rankTierName||'')} +${a.rankBonusPercent}%）適用`:''}${a.taxMode!=='incl'?` ｜ 消費税：${yen(a.taxAmount||0)}`:''} ｜ お支払い額：<b>${yen(a.payableAmount)}</b>`:''}
-    ${a.hasSignature?`<br><span class="mut">承諾サイン済み（${fmtDate(a.acceptedAt)}）</span>`:''}${a.paperSignedAt?`<br><span class="mut">紙サイン済み（${fmtDate(a.paperSignedAt)}）</span>`:''}
+    ${a.hasSignature?`<br><span class="mut">承諾サイン済み（${fmtDate(a.acceptedAt)}）</span>`:''}${a.paperSignedAt?`<br><span class="mut">紙サイン済み（${fmtDate(a.paperSignedAt)}）</span>`:''}${a.idCheckedAt?`<br><span class="mut">身分証確認済み（${fmtDate(a.idCheckedAt)}）${a.returnedCompletedAt?`／返却完了（${fmtDate(a.returnedCompletedAt)}）`:''}</span>`:''}
     ${a.status==='支払い完了'?`<br><span class="mut">${a.paymentMethod==='cash'?'現金支払い完了':'振込完了'}：${fmtDate(a.paidAt)}${a.paidAmount!=null?` ｜ ${yen(a.paidAmount)}`:''}</span>`:''}${a.status==='成立・振込待ち'&&a.paymentMethod?`<br><span class="mut">支払い方法：振込（振込待ち）</span>`:''}
     <div class="row" style="margin-top:8px">
       ${canAssess&&!isCurrentStore?`<button type="button" class="btn" onclick="toggleScanAssess('${a.id}')">査定入力</button>`:''}
@@ -3960,9 +3982,8 @@ function scanAppHtml(a){
       ${['成立・振込待ち','振込手続き中','承諾済み'].includes(a.status)?`<button type="button" class="btn" onclick="showAdminSec('aSecPayments')">振込待ち一覧へ</button>`:''}
     </div>
     <div id="scan-as-${a.id}" class="hidden"></div>
-    ${a.status==='査定額提示済み'?`<div style="margin-top:10px">
-      <p class="mut">査定内容をご確認いただき、お客様ご本人に下のサイン欄をタップして全画面でサインしていただいてから「サインして承諾する」を押してください（お客様が自分のマイページでサインすることもできます）。${a.method==='store'?'現金ならその場で完了、振込なら振込待ちになります。':''}</p>
-      ${isCurrentStore?payMethodChoiceHtml(a,'scan'):''}
+    ${a.status==='査定額提示済み'&&a.method!=='store'?`<div style="margin-top:10px">
+      <p class="mut">郵送買取のデジタルサインです。査定内容をご確認いただき、お客様ご本人に下のサイン欄をタップして全画面でサインしていただいてから「サインして承諾する」を押してください（お客様が自分のマイページでサインすることもできます。サインが届くと管理画面に自動で反映されます）。</p>
       <canvas class="sigpad" id="scan-sig-${a.id}" data-sigid="scan-${a.id}" width="900" height="420" style="width:100%;height:min(52vh,340px);min-height:260px;border:2px solid var(--line);border-radius:8px;background:#fff;touch-action:none;display:block"></canvas>
       <div class="row"><button type="button" class="btn" onclick="clearScanSig('${a.id}')" style="font-size:17px;padding:12px 18px">サインを消す（書き直し）</button>
       <button type="button" class="btn green" onclick="acceptScanSign('${a.id}')">サインして承諾する</button>
@@ -4151,6 +4172,7 @@ window.acceptScanSign=async aid=>{
   try{
     const r=await api(`/api/admin/applications/${aid}/accept-signature`,{method:'POST',headers:aHead(),
       body:JSON.stringify({signature:cv.toDataURL('image/png'),paymentMethod:selectedPayMethod('scan',aid),returnedIndexes:checkedReturnedIndexes('scan',aid)})});
+    if(!r.application||!r.application.signature)throw new Error('サインが保存されませんでした。もう一度「サインして承諾する」を押してください');
     const doneMsg=r.application.status==='支払い完了'?'サインして承諾し、現金で完了しました。':r.application.status==='返送済み'?'辞める分を返して終了しました。':'サインして承諾しました（振込待ち）。';
     if(isStoreApp(aid)){await goNextAfterStoreDone(aid,doneMsg);return;}
     msg(doneMsg,1);
@@ -4159,10 +4181,20 @@ window.acceptScanSign=async aid=>{
   }catch(e){msg(e.message);}
 };
 window.declineScanApp=async aid=>{
-  if(!confirm('この査定を辞退として記録しますか？（全明細が返送対象になります）'))return;
+  const store=isStoreApp(aid);
+  if(!confirm(store?'買取なしとして全部返却しますか？（紙サイン・お支払いは不要です。次に身分証確認と返却チェックをします）':'この査定を辞退として記録しますか？（全明細が返送対象になります）'))return;
   try{
     await api(`/api/admin/applications/${aid}/decline`,{method:'POST',headers:aHead(),body:JSON.stringify({})});
-    if(isStoreApp(aid)){await goNextAfterStoreDone(aid,'辞退として記録しました。');return;}
+    if(store){
+      /* 返却が終わるまでは次へ進まない。身分証確認・返却チェックのところへ飛ぶ（§103） */
+      currentAssessAppId=aid; wizardStage[aid]=5;
+      await loadAdmin(); loadPublic();
+      if(scanMember)await refreshScanDetail(aid);
+      renderStoreWizard();
+      msg('買取なしとして記録しました。身分証を確認して、辞める分を返してください',1);
+      scrollToFinalCheck(aid);
+      return;
+    }
     msg('辞退として記録しました',1);
     await loadAdmin();
     await refreshScanDetail(aid);
@@ -4500,35 +4532,58 @@ function payMethodChoiceHtml(a,ctx){
 }
 function selectedPayMethod(ctx,aid){
   const el=document.querySelector(`input[name="payMethod-${ctx}-${aid}"]:checked`);
-  return el?el.value:'cash';
+  if(el)return el.value;
+  /* 選択ラジオが無い画面（郵送のデジタルサイン・紙サイン等）で既定の現金が
+     送られるとサーバーに弾かれてサインが届かなかったため、郵送は振込を返す（§103） */
+  const a=findAppForBankCheck(aid);
+  return a&&a.method!=='store'?'bank':'cash';
 }
 function payMethodLabel(a){return a.paymentMethod==='cash'?'現金':a.paymentMethod==='bank'?'振込':'';}
+/* 買取する物が無い状態（§103）：査定明細が全て辞める分、または明細自体が無い */
+function appAllDeclined(a){
+  const rows=a.assessmentItems||[];
+  return rows.length>0&&rows.every(x=>x.returnStatus);
+}
+function appNothingToBuy(a){
+  return appAllDeclined(a)||(!(a.items||[]).length&&!(a.assessmentItems||[]).length);
+}
 function adminFinalCheckHtml(a,ctx){
-  if(a.totalAmount==null)return '';
   const decl=declinedItemsOf(a);
-  const canPaper=a.status==='査定額提示済み';
+  /* 店頭で買取する物が無い場合は紙サイン・支払いなし。身分証確認＋返却完了だけ（§103） */
+  const nothing=a.method==='store'&&appNothingToBuy(a)&&!appIsFinished(a)&&!a.acceptedAt;
+  if(a.totalAmount==null&&!nothing)return '';
+  const canPaper=a.status==='査定額提示済み'&&!nothing;
   const accepted=['成立・振込待ち','振込手続き中','承諾済み'].includes(a.status);
-  if(!canPaper&&!accepted&&!decl.length)return '';
+  if(!canPaper&&!accepted&&!decl.length&&!nothing)return '';
   const checks=decl.length?`<div style="background:#fff7e6;border:1px solid #e5c07b;border-radius:8px;padding:10px;margin-top:8px">
-    <b>辞めるカードを返しましたか？</b><br><span class="mut">最後のA4を出した後、辞める分をお客様へ返したらチェックしてください。全部チェックすると完了できます。</span>
+    <b>辞めるカードを返しましたか？</b><br><span class="mut">${nothing?'辞める分をお客様へ返したらチェックしてください。':'最後のA4を出した後、辞める分をお客様へ返したらチェックしてください。'}全部チェックすると完了できます。</span>
     ${decl.map(x=>`<label style="display:block;margin:8px 0;font-size:16px"><input type="checkbox" class="retCheck-${ctx}-${a.id}" data-idx="${x._i}" style="width:auto;transform:scale(1.4);margin-right:8px" ${x.returnStatus==='返送済み'?'checked':''} onchange="updatePaperBtn('${ctx}','${a.id}')"> ${esc(x.name)}${x.grade?`（状態${esc(x.grade)}）`:''} を返した</label>`).join('')}
   </div>`:'';
   const allDone=!decl.length||decl.every(x=>x.returnStatus==='返送済み');
-  return `<div id="finalCheck-${ctx}-${a.id}" style="margin-top:10px">${checks}
+  const idCheck=nothing?`<div style="background:#eef4ff;border:1px solid #c9d8f2;border-radius:8px;padding:10px;margin-top:8px">
+    <b>買取する物が無いため、紙サイン・お支払いは不要です。</b><br>
+    <label style="display:block;margin:8px 0;font-size:17px;font-weight:700"><input type="checkbox" id="idCheck-${ctx}-${a.id}" style="width:auto;transform:scale(1.5);margin-right:8px" onchange="updatePaperBtn('${ctx}','${a.id}')"> 身分証を見て、本人であることを確認した</label>
+    <span class="mut">本人の身分証を確認できたら、辞める分を返して返却完了にしてください。</span>
+  </div>`:'';
+  return `<div id="finalCheck-${ctx}-${a.id}" style="margin-top:10px">${idCheck}${checks}
     ${canPaper?payMethodChoiceHtml(a,ctx):''}
     <div class="row" style="margin-top:8px">
+    ${nothing?`<button type="button" class="btn green" id="paperBtn-${ctx}-${a.id}" style="font-size:18px;padding:14px 18px;font-weight:800" disabled onclick="completeStoreReturn('${a.id}','${ctx}')">身分証を確認して返却完了にする</button>`:''}
     ${canPaper?`<button type="button" class="btn green" id="paperBtn-${ctx}-${a.id}" style="font-size:17px;padding:12px 18px" ${allDone?'':'disabled'} onclick="acceptPaper('${a.id}','${ctx}')">紙サイン済み・完了にする</button>
-    <span class="mut">店用の紙にサインをもらったら、サイトで書かなくて大丈夫です${a.method==='store'?'。振込を選ぶと振込待ちになり、後で振込写真で完了します':''}</span>`:''}
+    <span class="mut">店用の紙にサインをもらったら完了です（お客様の画面でのサインは不要です）${a.method==='store'?'。振込を選ぶと振込待ちになり、後で振込写真で完了します':''}</span>
+    ${a.method==='store'?`<button type="button" class="btn" onclick="declineScanApp('${a.id}')">買取なし・全部返却する</button>`:''}`:''}
     ${accepted&&decl.length&&!allDone?`<button type="button" class="btn green" id="paperBtn-${ctx}-${a.id}" style="font-size:17px;padding:12px 18px" disabled onclick="confirmReturned('${a.id}','${ctx}')">返したことを記録して完了へ</button>`:''}
     ${a.paperSignedAt?`<span class="mut">紙サイン済み（${fmtDate(a.paperSignedAt)}${payMethodLabel(a)?`／支払い方法：${payMethodLabel(a)}`:''}）</span>`:''}
+    ${a.idCheckedAt?`<span class="mut">身分証確認済み（${fmtDate(a.idCheckedAt)}）${a.returnedCompletedAt?`／返却完了（${fmtDate(a.returnedCompletedAt)}）`:''}</span>`:''}
     </div></div>`;
 }
 window.updatePaperBtn=(ctx,aid)=>{
   const boxes=[...document.querySelectorAll(`.retCheck-${ctx}-${aid}`)];
+  const idBox=document.getElementById(`idCheck-${ctx}-${aid}`);
   const btn=document.getElementById(`paperBtn-${ctx}-${aid}`);
   if(btn){
     const wasDisabled=btn.disabled;
-    btn.disabled=!boxes.every(b=>b.checked);
+    btn.disabled=!(boxes.every(b=>b.checked)&&(!idBox||idBox.checked));
     /* 全部返したチェックが付いたら、完了ボタンへすぐ飛ぶ */
     if(wasDisabled&&!btn.disabled)scrollFocusEl(btn,btn,'center');
   }
@@ -4551,6 +4606,16 @@ window.acceptPaper=async(aid,ctx)=>{
     if(scanMember)await refreshScanDetail(aid);
   }catch(e){msg(e.message);}
 };
+window.completeStoreReturn=async(aid,ctx)=>{
+  const idBox=document.getElementById(`idCheck-${ctx}-${aid}`);
+  if(!idBox||!idBox.checked){msg('身分証を見て本人であることを確認し、チェックを付けてください');return;}
+  if(!confirm('身分証で本人であることを確認できましたか？辞める分を全部返して、返却完了にします（紙サイン・お支払いは不要です）。'))return;
+  try{
+    await api(`/api/admin/applications/${aid}/complete-return`,{method:'POST',headers:aHead(),
+      body:JSON.stringify({idChecked:true,returnedIndexes:checkedReturnedIndexes(ctx,aid)})});
+    await goNextAfterStoreDone(aid,'身分証を確認して返却完了にしました。');
+  }catch(e){msg(e.message);}
+};
 window.confirmReturned=async(aid,ctx)=>{
   try{
     for(const idx of checkedReturnedIndexes(ctx,aid)){
@@ -4562,13 +4627,39 @@ window.confirmReturned=async(aid,ctx)=>{
     if(scanMember)await refreshScanDetail(aid);
   }catch(e){msg(e.message);}
 };
-/* 更新ボタン：お客様がサイトでサインしたら、最新状態を読み直して反映する */
+/* 郵送サインの自動反映（§103）：お客様が自分の画面でサインしても管理画面は
+   古いままだったため、郵送で査定額提示済み（サイン待ち）がある間は10秒ごとに
+   読み直し、サインが届いたら知らせる。入力中・全画面サイン中・連続撮影中・
+   非表示タブでは読み直さない（入力を消さないため）。店頭は紙サインのみで対象外 */
+let sigPollBusy=false;
+async function pollMailSignatures(){
+  if(sigPollBusy||!adminToken||!adminData||document.hidden)return;
+  if(typeof sigFs!=='undefined'&&sigFs)return;
+  if(typeof contCap!=='undefined'&&contCap)return;
+  const ae=document.activeElement;
+  if(ae&&['INPUT','TEXTAREA','SELECT'].includes(ae.tagName)&&ae.type!=='checkbox'&&ae.type!=='radio')return;
+  const waiting=(adminData.applications||[]).filter(a=>a.method==='mail'&&a.status==='査定額提示済み'&&!a.signature);
+  if(!waiting.length)return;
+  sigPollBusy=true;
+  try{
+    const before=new Set(waiting.map(a=>a.id));
+    await loadAdmin();
+    const arrived=(adminData.applications||[]).filter(a=>before.has(a.id)&&a.signature);
+    if(arrived.length){
+      if(scanMember)await refreshScanDetail(arrived[0].id);
+      msg(`サインが届きました（${arrived[0].number}）。承諾済みになっています`,1);
+    }
+  }catch(e){/* 次の周期で再試行する */}
+  finally{sigPollBusy=false;}
+}
+setInterval(pollMailSignatures,10000);
+/* 更新ボタン：最新状態を読み直して反映する（郵送サインは自動でも反映される） */
 window.refreshAdminApp=async aid=>{
   try{
     await loadAdmin();
     if(scanMember)await refreshScanDetail(aid);
     const a=adminData&&(adminData.applications||[]).find(x=>x.id===aid);
-    msg(a?`最新に更新しました（状態：${a.status}${a.signature?'／サイトでサイン済み':''}）`:'最新に更新しました',1);
+    msg(a?`最新に更新しました（状態：${a.status}${a.signature?'／サイン届いています':a.paperSignedAt?'／紙サイン済み':a.idCheckedAt?'／身分証確認済み':''}）`:'最新に更新しました',1);
     if(a&&a.method==='store'){currentAssessAppId=aid;scrollToFinalCheck(aid);}
   }catch(e){msg(e.message);}
 };
@@ -4897,7 +4988,9 @@ function recordSheetHtml(a,opts){
     [a.createdAt,'申込受付（'+(a.method==='store'?'店頭買取':'郵送買取')+(a.channel==='admin-store'?'・店頭受付':'')+'）'],
     [iv&&iv.submittedAt,'本人確認書類の提出'],
     [iv&&iv.verifiedAt,'本人確認の承認'+(iv.method?'（'+iv.method+'）':'')],
-    [a.acceptedAt,'査定額への承諾（手書きサイン）'],
+    [a.acceptedAt,a.paperSignedAt?'査定額への承諾（紙サイン）':'査定額への承諾（手書きサイン）'],
+    [a.idCheckedAt,'店頭で身分証による本人確認（買取する物なし）'],
+    [a.returnedCompletedAt,'返却完了'],
     [a.paidAt,'支払い完了'+(a.paidAmount!=null?'（'+yen(a.paidAmount)+'）':'')],
   ].filter(e=>e[0]).sort((x,y)=>String(x[0]).localeCompare(String(y[0])));
   const body=
@@ -4924,6 +5017,8 @@ function recordSheetHtml(a,opts){
       ['提出日時',txt(iv&&fmtDate(iv.submittedAt))],
       ['確認日時',txt(iv&&fmtDate(iv.verifiedAt))],
       ['確認方法',txt(iv&&iv.method)],
+      ['店頭での身分証確認',txt(a.idCheckedAt&&fmtDate(a.idCheckedAt))],
+      ['返却完了日時',txt(a.returnedCompletedAt&&fmtDate(a.returnedCompletedAt))],
     ])+
     (o.includeIdImage
       ? (o.idImageUrl?`<p style="margin:3mm 0 0"><img class="rcIdImg" src="${escAttr(o.idImageUrl)}" alt="本人確認書類"></p>`
@@ -4936,6 +5031,7 @@ function recordSheetHtml(a,opts){
     `<h2>承諾サイン</h2>`+
     (a.signature?`<p>承諾日時：${esc(fmtDate(a.acceptedAt))}</p><p><img class="rcSign" src="${escAttr(a.signature)}" alt="承諾サイン"></p>`
       :a.paperSignedAt?`<p>紙サイン済み（店用確定票に手書きサイン）：${esc(fmtDate(a.paperSignedAt))}</p>`
+      :a.idCheckedAt?`<p>買取する物が無いためサインなし。身分証で本人確認のうえ返却完了：${esc(fmtDate(a.returnedCompletedAt||a.idCheckedAt))}</p>`
       :'<p>承諾サインはありません（未承諾）。</p>')+
     `<h2>支払い・振込証跡</h2>`+kv([
       ['支払い完了日時',txt(fmtDate(a.paidAt))],
@@ -5994,7 +6090,7 @@ function storeStepsHtml(a){
   else if((a.assessmentItems||[]).length)cur=2;
   else cur=1;
   const labels=['受付','査定','結果票','辞める選択','確定サイン','完了'];
-  const hint={1:'番号札を渡して、査定するカードを追加してください',2:'カードを追加して状態・査定額を入れ、「査定を保存して提示する」を押してください',3:'「査定結果票 A4 1枚」を渡し、辞めるカードを選んでもらってください',4:'辞める分を選んだら「確定・サイン用 A4 2枚」を印刷してください',5:'店用にサインをもらい、返却確認をして完了にしてください',6:'完了しています'}[cur];
+  const hint={1:'番号札を渡して、査定するカードを追加してください',2:'カードを追加して状態・査定額を入れ、「査定を保存して提示する」を押してください',3:'「査定結果票 A4 1枚」を渡し、辞めるカードを選んでもらってください',4:'辞める分を選んだら「確定・サイン用 A4 2枚」を印刷してください',5:'店用に紙でサインをもらい、返却確認をして完了にしてください。買取する物が無い場合は身分証を確認して返却完了にしてください',6:'完了しています'}[cur];
   return `<div style="margin:8px 0"><div class="row" style="gap:4px;flex-wrap:nowrap;overflow-x:auto">`+
     labels.map((label,i)=>{
       const n=i+1, done=n<cur, now=n===cur;
@@ -6006,7 +6102,7 @@ function assessForm(a,prefix){
   const p=prefix||'';
   const addItemsHtml=addAppItemsHtml(a,p);
   const rankNote=a.memberRankBonusPercent?`<p class="mut">会員ランク「${esc(a.memberRank||'')}」の買取アップ率 +${a.memberRankBonusPercent}% は、査定保存時に返送分を除く査定合計へ自動加算されます。査定額はアップ前の金額で入力してください。</p>`:'';
-  const flowNote=a.totalAmount!=null?`<p class="mut">査定結果票をA4で1枚渡した後、辞めるカードは下の表で「辞める」を選んでください。選び終わったら「確定・サイン用 A4 2枚（お客様用・店用）」を印刷し、店用にサインを書いてもらったら終わりです。</p>`:'';
+  const flowNote=a.totalAmount!=null?`<p class="mut">査定結果票をA4で1枚渡した後、辞めるカードは下の表で「辞める」を選んでください。選び終わったら「確定・サイン用 A4 2枚（お客様用・店用）」を印刷し、店用に紙でサインを書いてもらったら終わりです（お客様の画面でのサインは不要です）。全部辞める場合は紙サイン不要で、身分証を確認して返却完了にしてください。</p>`:'';
   if(!a.assessmentItems.length)return storeStepsHtml(a)+addItemsHtml+rankNote+flowNote+'<p class="mut">明細がまだありません。上の「査定するカードを追加」からカードを追加してください。</p>';
   const gradeOf=(x,i)=>(assessDrafts[a.id]&&assessDrafts[a.id][i]&&assessDrafts[a.id][i].grade)||x.grade||'';
   const priceOf=(x,i)=>assessDrafts[a.id]&&assessDrafts[a.id][i]&&assessDrafts[a.id][i].price!=null?assessDrafts[a.id][i].price:(x.price??'');
