@@ -549,6 +549,9 @@ function loadDB() {
       if (a.signature === undefined) a.signature = null;
       if (a.acceptedAt === undefined) a.acceptedAt = null;
       if (a.paperSignedAt === undefined) a.paperSignedAt = null;
+      // 店頭で買取する物が無い場合の身分証確認・返却完了（§103）。旧申込は未確認
+      if (a.idCheckedAt === undefined) a.idCheckedAt = null;
+      if (a.returnedCompletedAt === undefined) a.returnedCompletedAt = null;
       // 支払い方法（店頭承諾時に現金／振込を選択。旧申込は未選択）
       if (!['cash', 'bank'].includes(a.paymentMethod)) { a.paymentMethod = null; migrated = true; }
       // 未成年フラグ（申込時に「18歳未満ですか？」で申告。保護者同意書の要確認表示用）。旧申込は false
@@ -1227,6 +1230,7 @@ function buildApplication(body, memberId, channel) {
     // ランク買取アップ率は査定保存時に会員の現在ランクで確定する（申込時点では未確定）
     rankTierId: null, rankTierName: '', rankBonusPercent: 0,
     signature: null, acceptedAt: null, paperSignedAt: null, paymentMethod: null,
+    idCheckedAt: null, returnedCompletedAt: null,
     paymentPhotos: [], paidAt: null, paymentAmountMemo: null, paidAmount: null,
   };
   assignStoreTicketNumber(app, now); // 店頭は日本時間の日付ごとに1番から（郵送は付けない）
@@ -1277,12 +1281,30 @@ function applyAcceptedPayment(app, paymentMethod, now) {
     app.status = '成立・振込待ち';
   }
 }
+/* 買取する物が無い状態（§103）：査定明細が全て辞める分、または明細自体が無い。
+   店頭では紙サイン・支払いはせず、身分証で本人確認して返却完了にする */
+function assessmentAllDeclined(app) {
+  const rows = app.assessmentItems || [];
+  return rows.length > 0 && rows.every((x) => x.returnStatus);
+}
+function hasNothingToBuy(app) {
+  return assessmentAllDeclined(app)
+    || (!(app.items || []).length && !(app.assessmentItems || []).length);
+}
 function applySignatureAccept(app, signature, paymentMethod) {
   const m2 = /^data:image\/(jpeg|png);base64,(.+)$/.exec(signature || '');
   if (!m2) return '承諾にはサインが必要です。サイン欄にサインを描いてから承諾してください';
+  const buf = Buffer.from(m2[2], 'base64');
+  if (!buf.length || buf.length > 5 * 1024 * 1024) return 'サイン画像が正しくありません。サインを描き直してから承諾してください';
   const ext = m2[1] === 'jpeg' ? 'jpg' : 'png';
   const fname = `sign-${app.id}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}.${ext}`;
-  fs.writeFileSync(path.join(UPLOAD_DIR, fname), Buffer.from(m2[2], 'base64'));
+  try {
+    fs.writeFileSync(path.join(UPLOAD_DIR, fname), buf);
+    if (fs.statSync(path.join(UPLOAD_DIR, fname)).size !== buf.length) throw new Error('size mismatch');
+  } catch (e) {
+    try { fs.unlinkSync(path.join(UPLOAD_DIR, fname)); } catch {}
+    return 'サインの保存に失敗しました。通信を確認して、もう一度「サインして承諾する」を押してください';
+  }
   deleteUploadFile(app.signature);
   app.signature = '/uploads/' + fname;
   const now = new Date().toISOString();
@@ -1836,7 +1858,9 @@ subject: '\u3010' + shop + '\u3011査定結果のお知らせ（' + app.number +
 text: '査定が完了しました。\n\n受付番号：' + app.number
 + '\n査定合計：' + emailYen(app.totalAmount)
 + '\nお支払い額：' + emailYen(payableAmount(app))
-+ '\n\n内容をご確認のうえ、サイトのマイページ（または受付番号＋電話番号の状況確認）から承諾・辞退のお手続きをお願いいたします。',
++ (app.method === 'store'
+  ? '\n\n店頭買取のため、サイトでのサインは不要です。内容をご確認のうえ、店頭で確定票（店用）に紙でサインをお願いいたします。買取する物が無い場合は、身分証で本人確認のうえお品物を返却いたします。'
+  : '\n\n内容をご確認のうえ、サイトのマイページ（または受付番号＋電話番号の状況確認）からサインして承諾、または辞退のお手続きをお願いいたします。'),
 });
 }
 function emailApplicationPaid(app) {
@@ -2995,13 +3019,16 @@ route('POST', '/api/member/applications/:id/respond', async (req, res, p) => {
   if (app.status !== '査定額提示済み') return send(res, 400, { ok: false, error: '査定額の提示後にのみ応答できます' });
   const b = await readBody(req);
   if (b.action === 'accept') {
+    // 店頭買取はお客様の画面でサインしない（§103）。確定票（店用）への紙サインのみ。
+    // デジタルサインは郵送買取だけ。古い画面から送られてもサーバーで止める
+    if (app.method === 'store') return send(res, 400, { ok: false, error: '店頭買取はサイトでサインしません。店頭で確定票（店用）に紙でサインしてください' });
     // 承諾は手書きサインが必須。サイン画像を保存し、承諾日時とともに「成立・振込待ち」へ進める（ここから振込手続き開始）
     const err = applySignatureAccept(app, b.signature);
     if (err) return send(res, 400, { ok: false, error: err });
   } else {
     applyDecline(app);
   }
-  saveDB();
+  saveNow(); // サインが「届いていない」状態を避けるため、応答前にDBへ確実に書く
   send(res, 200, { ok: true, application: { ...app, payableAmount: payableAmount(app) } });
 });
 
@@ -3825,6 +3852,7 @@ function adminMemberDetail(m) {
     rankTierId: a.rankTierId || null, rankTierName: a.rankTierName || '', rankBonusPercent: rankBonusPercentOf(a),
     taxMode: a.taxMode, taxAmount: a.taxAmount || 0, paidAt: a.paidAt || null, paidAmount: a.paidAmount != null ? a.paidAmount : null,
     acceptedAt: a.acceptedAt || null, paperSignedAt: a.paperSignedAt || null, hasSignature: !!a.signature, paymentMethod: a.paymentMethod || null,
+    idCheckedAt: a.idCheckedAt || null, returnedCompletedAt: a.returnedCompletedAt || null,
     assessmentItems: (a.assessmentItems || []).map((x) => ({ itemIndex: x.itemIndex, unitIndex: x.unitIndex, name: x.name, grade: x.grade || '', price: x.price, returnStatus: x.returnStatus || null })),
     returnCount: (a.assessmentItems || []).filter((x) => x.returnStatus).length,
     items: (a.items || []).map((i) => ({ name: i.name, kind: i.kind || 'raw', qty: i.qty, unitListPrice: i.unitListPrice, taxMode: i.taxMode || 'incl' })),
@@ -3912,6 +3940,8 @@ route('POST', '/api/admin/applications/:id/accept-signature', async (req, res, p
   if (!needAdmin(req, res)) return;
   const app = db.applications.find((a) => a.id === p.id);
   if (!app) return send(res, 404, { ok: false, error: '申込が見つかりません' });
+  // 店頭は紙サインのみ（§103）。店舗端末のデジタルサインも受け付けない（郵送のみ）
+  if (app.method === 'store') return send(res, 400, { ok: false, error: '店頭買取は紙サインのみです。確定票（店用）にサインをもらって「紙サイン済み・完了にする」を押してください' });
   if (app.status !== '査定額提示済み') return send(res, 400, { ok: false, error: '査定額の提示後にのみ承諾できます' });
   const b = await readBody(req);
   const pm = resolvePaymentMethod(app, b.paymentMethod, 'bank');
@@ -3927,7 +3957,7 @@ route('POST', '/api/admin/applications/:id/accept-signature', async (req, res, p
   const err = applySignatureAccept(app, b.signature, pm.method);
   if (err) return send(res, 400, { ok: false, error: err });
   importMemberBankForTransfer(app, pm.method);
-  saveDB();
+  saveNow(); // サイン・紙サイン完了は応答前にDBへ確実に書く
   if (app.status === '支払い完了') emailApplicationPaid(app);
   send(res, 200, { ok: true, application: { ...app, payableAmount: payableAmount(app) } });
 });
@@ -3942,6 +3972,8 @@ route('POST', '/api/admin/applications/:id/accept-paper', async (req, res, p) =>
   const app = db.applications.find((a) => a.id === p.id);
   if (!app) return send(res, 404, { ok: false, error: '申込が見つかりません' });
   if (app.status !== '査定額提示済み') return send(res, 400, { ok: false, error: '査定額の提示後にのみ紙サインで完了できます' });
+  // 買取する物が無い場合は紙サインも不要（§103）。身分証確認＋返却完了へ誘導する
+  if (app.method === 'store' && hasNothingToBuy(app)) return send(res, 400, { ok: false, error: '買取する物が無いため紙サインは不要です。身分証で本人確認して「身分証を確認して返却完了にする」を押してください' });
   const b = await readBody(req);
   const pm = resolvePaymentMethod(app, b.paymentMethod, 'cash');
   if (pm.error) return send(res, 400, { ok: false, error: pm.error });
@@ -3955,7 +3987,7 @@ route('POST', '/api/admin/applications/:id/accept-paper', async (req, res, p) =>
   app.acceptedAt = now;
   applyAcceptedPayment(app, pm.method, now);
   importMemberBankForTransfer(app, pm.method);
-  saveDB();
+  saveNow(); // サイン・紙サイン完了は応答前にDBへ確実に書く
   if (app.status === '支払い完了') emailApplicationPaid(app);
   send(res, 200, { ok: true, application: { ...app, payableAmount: payableAmount(app) } });
 });
@@ -3967,6 +3999,34 @@ route('POST', '/api/admin/applications/:id/decline', async (req, res, p) => {
   if (app.status !== '査定額提示済み') return send(res, 400, { ok: false, error: '査定額の提示後にのみ辞退できます' });
   applyDecline(app);
   saveDB();
+  send(res, 200, { ok: true, application: { ...app, payableAmount: payableAmount(app) } });
+});
+/* 店頭で買取する物が無い場合の返却完了（§103・店舗管理のみ）：
+   全明細が辞める分、または明細自体が無い店頭申込は、紙サイン・支払いをせず、
+   身分証を見て本人であることを確認し、辞める分を全部返したら完了にする。
+   身分証確認チェック（idChecked）と返却確認（returnedIndexes）の両方をサーバーでも検証する */
+route('POST', '/api/admin/applications/:id/complete-return', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const app = db.applications.find((a) => a.id === p.id);
+  if (!app) return send(res, 404, { ok: false, error: '申込が見つかりません' });
+  if (app.method !== 'store') return send(res, 400, { ok: false, error: '郵送買取は返送一覧から返送作業を行ってください' });
+  if (!['受付済み', '査定中', '査定額提示済み', '辞退（返送）'].includes(app.status))
+    return send(res, 400, { ok: false, error: 'この申込は返却完了にできません（状態：' + app.status + '）' });
+  if (!hasNothingToBuy(app))
+    return send(res, 400, { ok: false, error: '買取する物が残っています。辞める分を全部選んでから返却完了にしてください' });
+  const b = await readBody(req);
+  if (b.idChecked !== true)
+    return send(res, 400, { ok: false, error: '身分証を見て本人であることを確認し、チェックを付けてください' });
+  const confirmed = new Set((Array.isArray(b.returnedIndexes) ? b.returnedIndexes : []).map((x) => parseInt(x, 10)));
+  const declined = (app.assessmentItems || []).map((x, i) => ({ x, i })).filter(({ x }) => x.returnStatus);
+  const unconfirmed = declined.filter(({ x, i }) => x.returnStatus !== '返送済み' && !confirmed.has(i));
+  if (unconfirmed.length) return send(res, 400, { ok: false, error: `辞めるカードを返したか確認してください（未確認 ${unconfirmed.length} 枚）` });
+  for (const { x } of declined) x.returnStatus = '返送済み';
+  const now = new Date().toISOString();
+  app.idCheckedAt = now;
+  app.returnedCompletedAt = now;
+  app.status = '返送済み';
+  saveNow();
   send(res, 200, { ok: true, application: { ...app, payableAmount: payableAmount(app) } });
 });
 /* 取引記録の印刷済み記録（管理画面のみ）：印刷完了を確認してから呼ばれる想定で、
