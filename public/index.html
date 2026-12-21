@@ -392,6 +392,11 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--ink);box
 .refreshBtn svg{width:22px;height:22px}
 .refreshBtn:active{background:var(--bg-sub)}
 .listHead h2{margin:14px 0 6px;font-size:17px}
+/* 店舗管理の上部バー（§104）：更新ボタンをここ1か所だけに置き、スクロールしても押せるよう固定する */
+.adminHead{position:sticky;top:0;z-index:45;background:#fff;margin:0 -16px;padding:6px 16px;border-bottom:1px solid var(--line)}
+.adminHead h2{margin:8px 0}
+.adminRefreshBtn{flex:none;font-size:17px;font-weight:800;padding:12px 20px;min-height:48px}
+.adminRefreshBtn[disabled]{opacity:.55}
 /* 上部固定の検索バー＋カテゴリチップ */
 .stickyBar{position:sticky;top:0;z-index:40;background:#fff;margin:0 -16px;padding:8px 16px 6px}
 .searchWrap{position:relative}
@@ -934,7 +939,7 @@ tr.memberHit td{background:var(--acc-soft)}
 
   <!-- 店舗管理（#shop-admin のときだけ表示。お客様画面に導線なし） -->
   <section id="view-admin" class="hidden">
-    <div class="listHead"><h2>店舗管理</h2><button id="adminMenuBtn" class="burger hidden" aria-label="管理メニューを開く"><span></span><span></span><span></span></button></div>
+    <div class="listHead adminHead"><h2>店舗管理</h2><span class="row" style="margin:0;align-items:center;flex:none"><button type="button" id="adminRefreshBtn" class="btn primary adminRefreshBtn hidden" onclick="refreshAdminTop()" aria-label="最新の状態に更新">↻ 更新</button><button id="adminMenuBtn" class="burger hidden" aria-label="管理メニューを開く"><span></span><span></span><span></span></button></span></div>
     <div id="adminAuth"></div>
     <div id="adminBody" class="hidden">
       <!-- 会員／商品バーコードの共通読み取り欄：M始まり=会員（詳細・店頭査定へ）、C始まり=商品（カード編集へ）。
@@ -2850,7 +2855,7 @@ async function initAdmin(){
   const st=await api('/api/admin/state');
   if(adminToken){try{await loadAdmin();return;}catch(e){if(e&&e.status===401){adminToken='';localStorage.removeItem('adminToken');}else{$('#adminAuth').innerHTML='<p class="err">通信エラーが発生しました。ページを再読み込みしてください。</p>';return;}}}
   $('#adminBody').classList.add('hidden');
-  $('#adminMenuBtn').classList.add('hidden'); closeAdminDrawer(); /* ログイン前は管理メニューを出さない */
+  $('#adminMenuBtn').classList.add('hidden'); const rb0=$('#adminRefreshBtn'); if(rb0)rb0.classList.add('hidden'); closeAdminDrawer(); /* ログイン前は管理メニュー・更新ボタンを出さない */
   $('#adminAuth').innerHTML= st.passwordSet
     ? `<label>店舗パスワード</label><input id="apPass" type="password"><button class="btn primary" id="apLogin">管理ログイン</button>`
     : `<p>初回設定：店舗管理パスワードを設定してください（4文字以上）。</p><label>パスワード</label><input id="apPass" type="password"><button class="btn primary" id="apSetup">設定してログイン</button>`;
@@ -3152,6 +3157,13 @@ window.nextCustomerReception=()=>{
 async function goNextAfterStoreDone(finishedAid,doneMsg){
   captureAssessDrafts();
   await loadAdmin(); loadPublic();
+  /* 終わったお客様の会員詳細を残さない（§104）：進行中の申込カードが古いまま
+     画面に残って「終わったやつが出てくる」状態にしない。次のお客様の詳細は残す */
+  const finishedApp=(adminData.applications||[]).find(a=>a.id===finishedAid);
+  if(scanMember&&finishedApp&&finishedApp.memberId===scanMember.id){
+    scanMember=null; scanItems=[]; scanFreeItems=[];
+    const detail=document.getElementById('aMemberDetail'); if(detail)detail.innerHTML='';
+  }
   const next=assessQueueList().find(a=>a.id!==finishedAid);
   if(next){
     msg(`${doneMsg} 次は査定待ち1番・番号札${queueTicketNo(next)}（${next.customer?next.customer.name:''} 様）の査定へ進みます`,1);
@@ -3194,7 +3206,8 @@ function wizardStepFor(app,stage,hasMember){
 function currentStoreApp(){
   if(!adminData||!currentAssessAppId)return null;
   const a=(adminData.applications||[]).find(x=>x.id===currentAssessAppId);
-  return a&&a.method==='store'?a:null;
+  /* 終わった申込は手順の対象にしない（§104：「6 完了」のまま残さず受付／次の査定待ちへ） */
+  return a&&a.method==='store'&&!appIsFinished(a)?a:null;
 }
 function renderStoreWizard(){
   const panel=document.getElementById('aStoreWizard'); if(!panel)return;
@@ -3492,12 +3505,30 @@ $('#buyCsvBtn').onclick=async()=>{
   }catch(e){msg('CSV出力に失敗しました：'+e.message);}
 };
 
+/* 終わった申込の画面側状態を片付ける（§104）：手順・開いた詳細・査定入力・下書きを
+   残すと、申込一覧／キューから消えてもウィザードや詳細に終わった申込が出続ける。
+   現在の査定が終わっていたら、査定待ちの先頭へ移す（いなければ受付へ戻る） */
+function pruneFinishedAdminState(){
+  if(!adminData)return;
+  const finished=new Set((adminData.applications||[]).filter(a=>appIsFinished(a)).map(a=>a.id));
+  if(!finished.size)return;
+  finished.forEach(id=>{
+    delete wizardStage[id]; delete assessDrafts[id];
+    openAppIds.delete(id); openAssessIds.delete(id);
+  });
+  if(currentAssessAppId&&finished.has(currentAssessAppId)){
+    const next=assessQueueList()[0];
+    currentAssessAppId=next?next.id:null;
+  }
+}
 async function loadAdmin(){
   captureAssessDrafts(); /* 再描画で入力中の査定を消さない */
   adminData=await api('/api/admin/overview',{headers:aHead()});
+  pruneFinishedAdminState();
   if(typeof fillAone72295Adj==='function')fillAone72295Adj();
   $('#adminAuth').innerHTML=''; $('#adminBody').classList.remove('hidden');
   $('#adminMenuBtn').classList.remove('hidden'); /* ログイン後にだけ管理メニューの3本線ボタンを出す */
+  const rb=$('#adminRefreshBtn'); if(rb)rb.classList.remove('hidden'); /* 更新ボタンは管理上部に1つだけ（§104） */
   showAdminSec(adminSec); /* タブ切り替え：選択中のセクションだけを表示（再描画でも維持） */
   renderAdminCards();
   renderPriceSheetPicker(); /* 買取表画像ツールの候補・プレビューを最新カードで描き直す（選択は保持） */
@@ -3545,7 +3576,7 @@ function adminAppCardHtml(a,interactive){
     ${adminAppMessageHtml(a)}
     ${interactive?`<div class="row"><select id="st-${a.id}" style="width:auto">${adminData.statuses.filter(s=>s!=='支払い完了'||s===a.status).map(s=>`<option ${s===a.status?'selected':''}>${s}</option>`).join('')}</select>
     <button class="btn" onclick="setStatus('${a.id}')">ステータス変更</button>
-    <button class="btn" onclick="toggleAssess('${a.id}')">査定入力</button>${refreshBtnHtml(a)}${a.totalAmount!=null?`${assessPrintButtonsHtml(a)}`:''}</div>
+    <button class="btn" onclick="toggleAssess('${a.id}')">査定入力</button>${a.totalAmount!=null?`${assessPrintButtonsHtml(a)}`:''}</div>
     ${adminFinalCheckHtml(a,'app')}
     <div id="as-${a.id}" class="${openAssessIds.has(a.id)?'':'hidden'}">${assessForm(a)}</div>`:adminAssessReadonlyHtml(a)}</div>`;
 }
@@ -3692,7 +3723,7 @@ window.completePayment=async aid=>{
     if(!photos.length){payMsg(aid,'振込明細などの写真を添付してください（写真がないと完了できません）');return;}
     if(!confirm('振込写真を添付して、この申込を支払い完了にしますか？'))return;
     await api(`/api/admin/applications/${aid}/complete-payment`,{method:'POST',headers:aHead(),body:JSON.stringify({photos,amount:$('#payamt-'+aid).value})});
-    msg('振込完了を記録しました',1); loadAdmin(); loadPublic();
+    msg('振込完了を記録しました',1); await loadAdmin(); loadPublic(); if(scanMember)await refreshScanDetail();
   }catch(e){payMsg(aid,'振込完了に失敗しました：'+e.message);}
   finally{const b2=$('#paybtn-'+aid); if(b2)b2.disabled=false;}
 };
@@ -3941,13 +3972,13 @@ function renderScanMemberDetail(m,focusAppId){
       <tr><th>振込先</th><td colspan="3">${m.bankRegistered?esc(scanBankText(m)):'<span class="mut">未登録（マイページから登録をご案内ください）</span>'}</td></tr>
       <tr><th>本人確認</th><td colspan="3">${idvBadge(iv.status)}${iv.docType?` ｜ 書類：${esc(iv.docType)}`:''}${iv.submittedAt?` ｜ 提出：${fmtDate(iv.submittedAt)}`:''}${iv.verifiedAt?` ｜ 確認：${fmtDate(iv.verifiedAt)}`:''}${iv.status==='rejected'&&iv.rejectNote?` ｜ 却下理由：${esc(iv.rejectNote)}`:''}${m.hasIdImage?` <button type="button" class="btn" onclick="viewIdImage('${m.id}')">書類画像を見る</button>`:''}</td></tr>
       <tr><th>ランク</th><td colspan="3">${rk.tier?`<span class="rankDesignBadge ${rankCardClass(rankLevelOf(rk),rankTierCount())}">${rankIconHtml(rk.tier)}<b>${esc(rk.tier.name)}</b></span>（買取 +${rk.tier.bonusPercent}%）`:'-'} ｜ 支払い完了 ${rk.count||0} 件 ／ 累計 ${yen(rk.amount||0)}${(m.rankCarryCount||m.rankCarryAmount)?`（うち複製引き継ぎ分 ${m.rankCarryCount||0} 件・${yen(m.rankCarryAmount||0)}）`:''}${rk.nextTier?` ｜ 次のランク「${rankIconHtml(rk.nextTier,'rankIconSm')}${esc(rk.nextTier.name)}」まであと ${Math.max(0,rk.nextTier.minCount-(rk.count||0))} 件・${yen(Math.max(0,rk.nextTier.minAmount-(rk.amount||0)))}`:''}</td></tr>
-      <tr><th>登録日</th><td colspan="3">${m.createdAt?fmtDate(m.createdAt):'-'} ｜ 申込履歴 ${m.appCount} 件（直近${Math.min(20,m.appCount)}件を下に表示）</td></tr>
+      <tr><th>登録日</th><td colspan="3">${m.createdAt?fmtDate(m.createdAt):'-'} ｜ 申込履歴 ${m.appCount} 件（進行中の申込だけ下に表示。終わった申込は「履歴」にあります）</td></tr>
       <tr><th>メール認証</th><td colspan="3">${m.emailVerified?'<span class="badge">メール認証済み</span>'+(m.emailVerifiedAt?' ｜ '+fmtDate(m.emailVerifiedAt):''):'<span class="badge stop">メール未認証</span>'}</td></tr>
     </table>
     <h4>店舗からメッセージを送る</h4>
     <p class="mut">この会員宛てにサイト内メッセージを送ります。お客様がサイトを見た時に表示されます（メールは送信されません）。マイページの「メッセージ・お問い合わせ履歴」に表示され、申込に紐付けた場合はその申込詳細にも表示されます。お客様の返信は「お問い合わせ」画面に届きます。</p>
     <label>紐付ける申込（任意）</label>
-    <select id="admMsgApp"><option value="">紐付けない</option>${(m.applications||[]).map(a=>`<option value="${a.id}">${esc(a.number)} ｜ ${esc(a.status)} ｜ ${fmtDate(a.createdAt)}</option>`).join('')}</select>
+    <select id="admMsgApp"><option value="">紐付けない</option>${(m.applications||[]).filter(a=>!appIsFinished(a)).map(a=>`<option value="${a.id}">${esc(a.number)} ｜ ${esc(a.status)} ｜ ${fmtDate(a.createdAt)}</option>`).join('')}</select>
     <label>件名（任意・100文字まで）</label><input id="admMsgSubject" maxlength="100" placeholder="空欄なら自動で件名が入ります">
     ${adminMsgTemplateButtonsHtml('insertMemberMsgTemplate')}
     <label>本文 *（2000文字まで）</label><textarea id="admMsgBody" rows="4" maxlength="2000"></textarea>
@@ -3972,7 +4003,6 @@ function scanAppHtml(a){
     ${a.status==='支払い完了'?`<br><span class="mut">${a.paymentMethod==='cash'?'現金支払い完了':'振込完了'}：${fmtDate(a.paidAt)}${a.paidAmount!=null?` ｜ ${yen(a.paidAmount)}`:''}</span>`:''}${a.status==='成立・振込待ち'&&a.paymentMethod?`<br><span class="mut">支払い方法：振込（振込待ち）</span>`:''}
     <div class="row" style="margin-top:8px">
       ${canAssess&&!isCurrentStore?`<button type="button" class="btn" onclick="toggleScanAssess('${a.id}')">査定入力</button>`:''}
-      ${canAssess?refreshBtnHtml(a):''}
       ${a.totalAmount!=null&&!isCurrentStore?`${assessPrintButtonsHtml(a)}`:''}
     </div>
     ${isCurrentStore?'':adminFinalCheckHtml(a,'scan')}
@@ -4653,17 +4683,31 @@ async function pollMailSignatures(){
   finally{sigPollBusy=false;}
 }
 setInterval(pollMailSignatures,10000);
-/* 更新ボタン：最新状態を読み直して反映する（郵送サインは自動でも反映される） */
-window.refreshAdminApp=async aid=>{
+/* 更新ボタン（§104）：管理画面上部に1つだけ置く。最新状態を読み直して反映する
+   （郵送サインは自動でも反映される）。入力中の査定下書きとスクロール位置は保持し、
+   開いている会員詳細も最新にする（終わった申込は会員詳細からも消える） */
+let adminRefreshBusy=false;
+window.refreshAdminTop=async()=>{
+  if(adminRefreshBusy||!adminToken)return;
+  adminRefreshBusy=true;
+  const btn=document.getElementById('adminRefreshBtn');
+  const y=window.scrollY;
+  if(btn){btn.disabled=true;btn.textContent='更新中…';}
   try{
-    await loadAdmin();
-    if(scanMember)await refreshScanDetail(aid);
-    const a=adminData&&(adminData.applications||[]).find(x=>x.id===aid);
-    msg(a?`最新に更新しました（状態：${a.status}${a.signature?'／サイン届いています':a.paperSignedAt?'／紙サイン済み':a.idCheckedAt?'／身分証確認済み':''}）`:'最新に更新しました',1);
-    if(a&&a.method==='store'){currentAssessAppId=aid;scrollToFinalCheck(aid);}
-  }catch(e){msg(e.message);}
+    captureAssessDrafts();
+    await loadAdmin(); loadPublic();
+    if(scanMember)await refreshScanDetail();
+    const cur=currentStoreApp();
+    const queue=assessQueueList().length;
+    msg(`最新に更新しました${cur?`（いまの査定：番号札${queueTicketNo(cur)}・${cur.status}）`:''}${queue?`／査定待ち ${queue}件`:''}`,1);
+    window.scrollTo(0,y);
+  }catch(e){msg('更新できませんでした：'+e.message);}
+  finally{
+    adminRefreshBusy=false;
+    const b=document.getElementById('adminRefreshBtn');
+    if(b){b.disabled=false;b.textContent='↻ 更新';}
+  }
 };
-function refreshBtnHtml(a){return `<button type="button" class="btn" onclick="refreshAdminApp('${a.id}')">更新</button>`;}
 function assessPrintButtonsHtml(a){
   return `<button type="button" class="btn primary" onclick="printAssessmentSheet('${a.id}')">査定結果票 A4 1枚</button>`+
     `<button type="button" class="btn primary" onclick="printAssessmentSheetFinal('${a.id}')">確定・サイン用 A4 2枚（お客様用・店用）</button>`+
@@ -6193,7 +6237,7 @@ window.setGrade=(aid,i,g,prefix)=>{const p=prefix||'';grades[p+aid+':'+i]=g;cons
   ['A','B','C','D'].forEach(gr=>{const b=document.getElementById('gr-'+p+aid+'-'+i+'-'+gr);if(b){b.style.background=gr===g?'#c8102e':'';b.style.color=gr===g?'#fff':'';b.style.borderColor=gr===g?'#c8102e':'';}});};
 window.fullPrice=(aid,i,prefix)=>{const p=prefix||'';const a=adminData.applications.find(x=>x.id===aid);$('#pr-'+p+aid+'-'+i).value=a.items[a.assessmentItems[i].itemIndex].unitListPrice;window.updateAssessTotal(aid,p);};
 window.toggleAssess=aid=>{currentAssessAppId=aid;const el=$('#as-'+aid);if(!el)return;el.classList.toggle('hidden');if(el.classList.contains('hidden'))openAssessIds.delete(aid);else{openAssessIds.add(aid);scrollToAssessment(aid);}};
-window.setStatus=async aid=>{try{await api(`/api/admin/applications/${aid}/status`,{method:'POST',headers:aHead(),body:JSON.stringify({status:$('#st-'+aid).value})});msg('変更しました',1);loadAdmin();loadPublic();}catch(e){msg(e.message);}};
+window.setStatus=async aid=>{try{await api(`/api/admin/applications/${aid}/status`,{method:'POST',headers:aHead(),body:JSON.stringify({status:$('#st-'+aid).value})});msg('変更しました',1);await loadAdmin();loadPublic();if(scanMember)await refreshScanDetail();}catch(e){msg(e.message);}};
 window.saveAssess=async (aid,prefix)=>{
   const p=prefix||'';
   try{
@@ -6812,7 +6856,7 @@ $('#aTransferReset').onclick=async()=>{
     $('#adminBody').classList.add('hidden'); initAdmin();
   }catch(e){msg(e.message);}
 };
-function doAdminLogout(){adminToken='';localStorage.removeItem('adminToken');location.hash='';closeAdminDrawer();$('#adminMenuBtn').classList.add('hidden');stopCameraScan();scanMember=null;scanItems=[];scanFreeItems=[];const d=$('#aMemberDetail');if(d)d.innerHTML='';const si=$('#aScanInput');if(si)si.value='';const ms=$('#aMemberSearch');if(ms)ms.value='';scanMsg('');show('list');}
+function doAdminLogout(){adminToken='';localStorage.removeItem('adminToken');location.hash='';closeAdminDrawer();$('#adminMenuBtn').classList.add('hidden');const rb1=$('#adminRefreshBtn');if(rb1)rb1.classList.add('hidden');stopCameraScan();scanMember=null;scanItems=[];scanFreeItems=[];const d=$('#aMemberDetail');if(d)d.innerHTML='';const si=$('#aScanInput');if(si)si.value='';const ms=$('#aMemberSearch');if(ms)ms.value='';scanMsg('');show('list');}
 $('#adminLogout').onclick=doAdminLogout;
 $('#adminLogout2').onclick=doAdminLogout;
 $('#adminBack').onclick=()=>{location.hash='';show('list');};
