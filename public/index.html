@@ -233,8 +233,10 @@ img.thumb-s{width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px
 .consentBox .csNote ul{margin:1mm 0 0;padding-left:5mm}
 /* 取引記録の一括印刷（管理画面のみ・A4。1申込ごとに改ページし、複数ページ可）。
    thead のヘッダー行（店名・受付番号）はページが分かれても各ページ先頭に繰り返される */
-.recordSheet{color:#000;background:#fff;font-size:10.5pt;line-height:1.55;page-break-after:always;break-after:page}
-.recordSheet:last-child{page-break-after:auto;break-after:auto}
+/* §125 1申込をA4 1枚に収める（通常・本人確認画像なし）。改ページは次申込の前だけに入れ、
+   末尾・境界で白紙ページを作らない（break-after:always は使わない） */
+.recordSheet{color:#000;background:#fff;font-size:9pt;line-height:1.35;width:100%;max-width:none;margin:0;padding:0;page-break-after:auto;break-after:auto}
+.recordSheet+.recordSheet{page-break-before:always;break-before:page}
 .recordTable{width:100%;border-collapse:collapse}
 .recordTable>thead{display:table-header-group}
 .recordTable>thead th{border-bottom:.6mm solid #000;padding:0 0 2mm;text-align:left;font-weight:400}
@@ -243,27 +245,28 @@ img.thumb-s{width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px
 .recordHead .rhShop{font-size:11pt;font-weight:700}
 .recordHead .rhTitle{font-size:16pt;font-weight:800;letter-spacing:.08em}
 .recordHead .rhNum{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12pt;font-weight:800;white-space:nowrap}
-.recordBox h2{font-size:12pt;margin:5mm 0 2mm;border-bottom:.4mm solid #000;padding-bottom:1mm;color:#000;break-after:avoid}
-.recordBox table{width:100%;border-collapse:collapse}
-.recordBox th,.recordBox td{border:.3mm solid #666;padding:1.6mm 2.2mm;font-size:10pt;text-align:left;vertical-align:top;overflow-wrap:anywhere}
+.recordBox h2{font-size:10.5pt;margin:2.5mm 0 1mm;border-bottom:.4mm solid #000;padding-bottom:1mm;color:#000;break-after:avoid}
+.recordBox table{width:100%;max-width:100%;border-collapse:collapse;table-layout:fixed}
+.recordBox th,.recordBox td{border:.3mm solid #666;padding:.8mm 1.4mm;font-size:9pt;text-align:left;vertical-align:top;overflow-wrap:anywhere}
 .recordBox th{background:#f3f3f3;font-weight:700}
-.recordBox table.kv th{width:34mm;white-space:nowrap}
+.recordBox table.kv th{width:23mm;white-space:nowrap}
 .recordBox td.amt,.recordBox th.amt{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
-.recordBox .rcTotals{margin-top:2mm;text-align:right;font-size:11pt}
+.recordBox .rcTotals{margin-top:1.5mm;text-align:right;font-size:10.5pt;line-height:1.5}
 .recordBox .rcTotals b{font-size:12.5pt}
-.recordBox img.rcPhoto{width:20mm;height:20mm;object-fit:cover;border:.3mm solid #999;margin:0 2mm 2mm 0;vertical-align:top}
-.recordBox img.rcIdImg{max-width:100%;max-height:95mm;object-fit:contain;border:.3mm solid #999}
-.recordBox img.rcSign{max-width:85mm;max-height:32mm;object-fit:contain;border:.3mm solid #999;background:#fff}
-.recordBox .rcNote{font-size:9pt;margin-top:4mm;border:.3mm solid #999;padding:2.5mm}
+.recordBox img.rcPhoto{width:11mm;height:11mm;object-fit:cover;border:.3mm solid #999;margin:0 2mm 2mm 0;vertical-align:top}
+.recordBox img.rcIdImg{max-width:100%;max-height:70mm;object-fit:contain;border:.3mm solid #999}
+.recordBox img.rcSign{max-width:75mm;max-height:22mm;object-fit:contain;border:.3mm solid #999;background:#fff}
+.recordBox .rcNote{font-size:8.5pt;margin-top:3mm;border:.3mm solid #999;padding:2mm}
+.recordBox p{margin:1mm 0}
 .recordBox tr{break-inside:avoid}
 .recordBox h2{break-after:avoid}
 .printInlineStatus{font-size:16px;font-weight:700}
 /* §124 取引記録プレビュー（画面確認用。印刷時は出ない） */
-.recordPreview{border:2px solid #333;border-radius:8px;background:#fff;margin-top:10px;overflow:hidden}
-.recordPreviewHead{background:#333;color:#fff;padding:10px 12px;font-size:17px;font-weight:800}
-.recordPreviewBody{max-height:55vh;overflow:auto;padding:10px;background:#eee}
-.recordPreviewBody .recordSheet{box-shadow:0 1px 6px rgba(0,0,0,.25);padding:12px;margin-bottom:12px;page-break-after:auto;break-after:auto}
-.recordPreviewFoot{position:sticky;bottom:0;background:#fff;border-top:1px solid #ddd;padding:10px}
+/* §125 プレビューは印刷内容の複製を画面に展開しない（巨大な白画面・操作不能の原因）。
+   件数と対象番号だけのコンパクトなバーにし、内容確認はiPhoneの印刷プレビューで行う */
+.recordPreview{border:2px solid #333;border-radius:8px;background:#fff;margin-top:10px;padding:12px}
+.recordPreviewHead{font-size:17px;font-weight:800;margin-bottom:4px}
+.recordPreviewList{font-size:13px;color:#666;overflow-wrap:anywhere;margin-bottom:10px}
 /* 査定結果票（管理画面のみ・A4。店頭査定後にお客様へ渡す用。
    返却・辞退分（返送待ち／返送済み）は取り消し線＋別枠で示し、選び直して再印刷できる） */
 .assessSheet{color:#000;background:#fff;font-size:10.5pt;line-height:1.45}
@@ -320,7 +323,7 @@ img.thumb-s{width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px
 .ticketCell .tkNote{font-size:10.5pt;margin-top:2mm}
 @page{size:A4 portrait;margin:15mm}
 @page assess{size:A4 portrait;margin:10mm;@bottom-center{content:"査定結果票　" counter(page) " / " counter(pages) " ページ";font-size:9pt;color:#666}}
-@page record{size:A4 portrait;margin:12mm;@bottom-center{content:"取引記録　" counter(page) " / " counter(pages) " ページ";font-size:9pt;color:#666}}
+@page record{size:A4 portrait;margin:10mm;@bottom-center{content:"取引記録　" counter(page) " / " counter(pages) " ページ";font-size:9pt;color:#666}}
 @page labels{size:A4 portrait;margin:10mm}
 @page labels-ql62x29{size:62mm 29mm;margin:2mm}
 @page labels-ql62x100{size:62mm 100mm;margin:3mm}
@@ -343,10 +346,12 @@ img.thumb-s{width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px
 .psCell .psCellPrice{color:#c8102e;font-weight:800;font-size:16pt;line-height:1.25;font-variant-numeric:tabular-nums}
 .psSheetNote{margin-top:4mm;font-size:10pt;border-top:.3mm solid #999;padding-top:2mm}
 @media print{
-  /* 管理画面などのUIは印刷せず、ラベル／レシート（または本人確認書類）だけを印刷する */
+  /* 管理画面などのUIは印刷せず、ラベル／レシート（または本人確認書類）だけを印刷する。
+     §125 画面側の余白・高さ・プレビューを持ち込まない（白紙ページ・左寄せ縮小の防止） */
+  html,body{margin:0!important;padding:0!important;width:auto!important;height:auto!important;min-height:0!important;background:#fff!important;overflow:visible!important}
   body>*:not(#idDocPrint):not(#printArea){display:none!important}
-  #idDocPrint{display:block!important}
-  #printArea{display:block!important}
+  .recordPreview,#aHistoryPrintPreview,#printReadyWrap{display:none!important}
+  #idDocPrint,#printArea{display:block!important;width:100%!important;max-width:none!important;margin:0!important;padding:0!important;position:static!important}
   #printArea.labels{page:labels}
   #printArea.labels-ql62x29{page:labels-ql62x29}
   #printArea.labels-ql62x100{page:labels-ql62x100}
@@ -5758,7 +5763,10 @@ function recordSheetHtml(a,opts){
   const iv=o.idVerify||null;
   const idvStatus=a.memberIdVerifyStatus||(iv?'verified':null);
   const idvText=!a.memberId?'会員申込ではありません':idvStatus==='verified'?'確認済み':idvStatus==='pending'?'確認中（未承認）':'未確認';
-  const kv=rows=>'<table class="kv">'+rows.map(r=>`<tr><th>${esc(r[0])}</th><td>${r[1]}</td></tr>`).join('')+'</table>';
+  /* §125 項目表は1行に2項目並べて高さを半分にし、1申込をA4 1枚に収める */
+  const kv=rows=>{let h='<table class="kv">';for(let i=0;i<rows.length;i+=2){const r=rows[i],q=rows[i+1];
+    h+=`<tr><th>${esc(r[0])}</th><td>${r[1]}</td>`+(q?`<th>${esc(q[0])}</th><td>${q[1]}</td>`:'<th></th><td></td>')+'</tr>';}
+    return h+'</table>';};
   const txt=v=>v?esc(v):'―';
   /* 明細：査定行（×枚数の1行）があれば状態・1枚分の査定額と合計・返送・写真まで、無ければ申込明細を出す */
   let itemsHtml;
@@ -5833,7 +5841,7 @@ function recordSheetHtml(a,opts){
       ['振込先',txt(c.bank)],
     ])+
     ((a.paymentPhotos||[]).length
-      ?`<p style="margin:3mm 0 0">${a.paymentPhotos.map(p=>`<img class="rcPhoto" style="width:52mm;height:52mm" src="${escAttr(p)}" alt="振込証跡写真">`).join('')}</p>`
+      ?`<p style="margin:3mm 0 0">${a.paymentPhotos.map(p=>`<img class="rcPhoto" style="width:34mm;height:34mm" src="${escAttr(p)}" alt="振込証跡写真">`).join('')}</p>`
       :'<p style="margin:3mm 0 0">振込証跡写真はありません。</p>')+
     `<h2>経過</h2><table><tr><th style="width:42mm">日時</th><th>内容</th></tr>`+
     events.map(e=>`<tr><td>${esc(fmtDate(e[0]))}</td><td>${esc(e[1])}</td></tr>`).join('')+'</table>'+
@@ -5936,13 +5944,14 @@ function printTransactionRecords(ids,includeIdImage,periodLabel){
     /* 履歴以外の画面（申込詳細・会員詳細）からの単体印刷：同期ダイアログで大きな印刷ボタン */
     showPrintReady(label+'の準備ができました','用紙A4で印刷します。',()=>window.printRecordPreview(),()=>window.closeRecordPreview());
   }else{
-    pv.innerHTML=`<div class="recordPreview"><div class="recordPreviewHead">${esc(label)}（下が印刷される内容です）</div>`+
-      `<div class="recordPreviewBody">${html}</div>`+
-      `<div class="recordPreviewFoot"><button type="button" class="btn primary" style="width:100%;font-size:24px;padding:18px;font-weight:800" onclick="printRecordPreview()">印刷する（${apps.length}件）</button>`+
-      `<button type="button" class="btn" style="width:100%;font-size:16px;padding:12px;margin-top:8px" onclick="closeRecordPreview()">やめる</button></div></div>`;
-    pv.scrollIntoView({behavior:'smooth',block:'start'});
+    pv.innerHTML=`<div class="recordPreview"><div class="recordPreviewHead">${esc(label)}の準備ができました</div>`+
+      `<div class="recordPreviewList">対象：${apps.map(a=>esc(a.number)).join('、')}（内容は印刷画面のプレビューで確認できます）</div>`+
+      `<button type="button" class="btn primary" id="recordPrintGoBtn" style="width:100%;font-size:24px;padding:18px;font-weight:800" onclick="printRecordPreview()">印刷する（${apps.length}件）</button>`+
+      `<button type="button" class="btn" style="width:100%;font-size:16px;padding:12px;margin-top:8px" onclick="closeRecordPreview()">やめる（閉じる）</button></div>`;
+    const go=document.getElementById('recordPrintGoBtn');
+    if(go)go.scrollIntoView({behavior:'smooth',block:'center'});
   }
-  recordPrintStatus(label+'を表示しました。下の大きな「印刷する」を押してください。',1);
+  recordPrintStatus(label+'の準備ができました。大きな「印刷する」を押してください。',1);
   if(includeIdImage)loadRecordIdImages(apps);
 }
 window.printRecordPreview=()=>{
@@ -5950,10 +5959,22 @@ window.printRecordPreview=()=>{
   pendingRecordPrint={ids:recordPreviewState.ids.slice(),startedAt:Date.now()};
   if(!doPrint('取引記録')){pendingRecordPrint=null;recordPrintStatus('印刷画面を開けませんでした。もう一度「印刷する」を押してください');}
 };
-window.closeRecordPreview=()=>{
+/* §125 印刷後・やめた後はプレビュー／ダイアログ／印刷エリアを必ず片付け、
+   スクロールロック等を残さず履歴の先頭へ戻す（操作出来なくなる防止） */
+function cleanupRecordPrint(scrollTop){
+  closePrintReady();
   if(recordPreviewState)recordPreviewState.blobUrls.forEach(u=>URL.revokeObjectURL(u));
   recordPreviewState=null;
   const pv=document.getElementById('aHistoryPrintPreview'); if(pv)pv.innerHTML='';
+  const area=document.getElementById('printArea'); if(area){area.className='';area.innerHTML='';}
+  document.body.style.overflow='';document.documentElement.style.overflow='';
+  if(scrollTop){
+    const sec=document.getElementById('aSecHistory');
+    if(sec&&sec.offsetParent!==null)sec.scrollIntoView({behavior:'smooth',block:'start'});
+  }
+}
+window.closeRecordPreview=()=>{
+  cleanupRecordPrint(true);
   recordPrintStatus('印刷をやめました');
 };
 /* 本人確認画像は任意・裏取得。取れたらプレビューと印刷エリアを差し替えるだけ */
@@ -5970,9 +5991,7 @@ async function loadRecordIdImages(apps){
   if(recordPreviewState!==state)return; /* やめた／別の期間に切り替えたら捨てる */
   if(!Object.values(idImageByMember).some(Boolean))return;
   const html=buildRecordHtml(apps,true,idImageByMember);
-  setPrintArea('record',html);
-  const body=document.querySelector('#aHistoryPrintPreview .recordPreviewBody');
-  if(body)body.innerHTML=html;
+  setPrintArea('record',html); /* §125 画面プレビューへは複製しない */
 }
 window.printTransactionRecord=(aid,checkboxId)=>{
   const cb=document.getElementById(checkboxId||('recIdImg-'+aid));
@@ -6011,8 +6030,10 @@ function askRecordPrinted(){
   if(!pendingRecordPrint)return;
   const ids=pendingRecordPrint.ids; pendingRecordPrint=null;
   if(!ids.length)return;
-  if(!confirm('取引記録を印刷しましたか？（'+ids.length+'件）\n印刷できた場合は「OK」、キャンセルした・印刷していない場合は「キャンセル」を押してください。OKのときだけ印刷済みとして記録します。')){
-    msg('印刷済みには記録しませんでした'); return;
+  const printedOk=confirm('取引記録を印刷しましたか？（'+ids.length+'件）\n印刷できた場合は「OK」、キャンセルした・印刷していない場合は「キャンセル」を押してください。OKのときだけ印刷済みとして記録します。');
+  cleanupRecordPrint(true); /* §125 確認の後は必ず片付けて操作できる状態に戻す */
+  if(!printedOk){
+    msg('印刷済みには記録しませんでした'); recordPrintStatus('印刷済みには記録しませんでした'); return;
   }
   api('/api/admin/applications/record-printed',{method:'POST',headers:aHead(),body:JSON.stringify({ids})})
     .then(r=>{
