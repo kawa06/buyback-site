@@ -775,6 +775,21 @@ function taxableBaseAmount(app) { return payableBreakdown(app).taxableBase; }
 function payableAmount(app) {
   return payableBaseAmount(app) + Math.floor(Math.max(0, taxableBaseAmount(app)) / 10);
 }
+/* お客様向け申込表示（§109）：査定待ち（受付済み・査定中／査定合計未提示）の間は、
+   入力途中の査定額・状態・備考・写真をお客様（マイページ・状況確認）に返さない。
+   管理側は従来どおり全部見える。査定提示後（totalAmount が入った後）はそのまま返す */
+function customerApplicationView(app) {
+  const waiting = ['受付済み', '査定中'].includes(app.status) || app.totalAmount == null;
+  if (!waiting) return { ...app, payableAmount: payableAmount(app) };
+  return {
+    ...app,
+    payableAmount: null,
+    assessmentItems: (app.assessmentItems || []).map((x) => ({
+      itemIndex: x.itemIndex, unitIndex: x.unitIndex, qty: assessQty(x), name: x.name,
+      grade: '', price: null, note: '', photos: [], returnStatus: null,
+    })),
+  };
+}
 /* 申込レコードの課税対象額・税額スナップショットを現在のお支払い対象に合わせて更新する（査定保存・返送切替・振込完了時） */
 function refreshAppTax(app) {
   app.taxableBase = taxableBaseAmount(app);
@@ -2946,7 +2961,7 @@ route('GET', '/api/member/me', async (req, res) => {
   const queue = storeAssessmentQueue(); /* 査定待ちの待ち順（§105。本人の分だけ付ける） */
   const apps = db.applications.filter((a) => a.memberId === m.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     .map((a) => {
-      const c = { ...a, payableAmount: payableAmount(a), ...customerQueueInfo(a, queue) };
+      const c = { ...customerApplicationView(a), ...customerQueueInfo(a, queue) };
       delete c.paymentPhotos;
       // 申込に紐付いた店舗発信メッセージ等を申込詳細にそのまま出す（本人の申込のみ）。
       // ここでは既読にしない：マイページを開いただけでは読んだことにならず、
@@ -3018,7 +3033,7 @@ emailApplicationReceived(app); // メール通知（申込受付。失敗して�
     profileChanged = true;
   }
   if (profileChanged) { saveDB(); linkEnqueueMemberUpsert(m, 'profile'); }
-  send(res, 200, { ok: true, number: app.number, application: app });
+  send(res, 200, { ok: true, number: app.number, application: customerApplicationView(app) });
 });
 route('POST', '/api/lookup', async (req, res) => {
   const b = await readBody(req);
@@ -3027,7 +3042,7 @@ route('POST', '/api/lookup', async (req, res) => {
   const app = db.applications.find((a) => a.number === b.number && a.customer.phone === b.phone);
   if (!app) return send(res, 404, { ok: false, error: '申込が見つかりません' });
   // 状況確認にはサイン画像・振込写真を含めない（サインは本人のマイページと管理画面でのみ、振込写真は管理画面でのみ表示）
-  const pub = { ...app, payableAmount: payableAmount(app), ...customerQueueInfo(app) };
+  const pub = { ...customerApplicationView(app), ...customerQueueInfo(app) };
   delete pub.signature;
   delete pub.paymentPhotos;
   // 申込に紐付いたメッセージも申込詳細に出す。受付番号＋電話番号で本人が開いた時点で
