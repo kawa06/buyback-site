@@ -338,6 +338,7 @@ function defaultDB() {
       adminEmail: '', mailAuthEnabled: false,
       // Star CloudPRNT（レシート／ラベルプリンター連携）。トークンは店舗管理だけに表示し、公開APIには絶対に含めない
       cloudPrnt: {
+        drawerKickOnCashBuyback: true, // 現金買取完了でレジ（ドロア）を開く（初期値ON）
         receipt: { enabled: false, token: '', lastPollAt: null, mac: '', model: '', statusCode: '' },
         label: { enabled: false, token: '', lastPollAt: null, mac: '', model: '', statusCode: '' },
       },
@@ -4196,7 +4197,8 @@ route('POST', '/api/admin/applications/:id/accept-paper', async (req, res, p) =>
   importMemberBankForTransfer(app, pm.method);
   saveNow(); // サイン・紙サイン完了は応答前にDBへ確実に書く
   if (app.status === '支払い完了') emailApplicationPaid(app);
-  send(res, 200, { ok: true, application: { ...app, payableAmount: payableAmount(app) } });
+  const drawerJob = maybeKickDrawerForCashBuyback(app); // 現金完了でレジを開く（失敗しても完了は止めない）
+  send(res, 200, { ok: true, drawerKickQueued: !!drawerJob, application: { ...app, payableAmount: payableAmount(app) } });
 });
 /* 店頭での辞退（店舗管理のみ）：お客様が査定に同意しない場合に、その場で辞退として記録する */
 route('POST', '/api/admin/applications/:id/decline', async (req, res, p) => {
@@ -4959,9 +4961,10 @@ function ensureCloudPrnt() {
   let changed = false;
   if (!db.settings || typeof db.settings !== 'object') { db.settings = {}; changed = true; }
   if (!db.settings.cloudPrnt || typeof db.settings.cloudPrnt !== 'object') {
-    db.settings.cloudPrnt = { receipt: defaultCloudPrntRole(), label: defaultCloudPrntRole() };
+    db.settings.cloudPrnt = { drawerKickOnCashBuyback: true, receipt: defaultCloudPrntRole(), label: defaultCloudPrntRole() };
     changed = true;
   }
+  if (typeof db.settings.cloudPrnt.drawerKickOnCashBuyback !== 'boolean') { db.settings.cloudPrnt.drawerKickOnCashBuyback = true; changed = true; }
   for (const role of CLOUDPRNT_ROLES) {
     const cur = db.settings.cloudPrnt[role];
     if (!cur || typeof cur !== 'object') { db.settings.cloudPrnt[role] = defaultCloudPrntRole(); changed = true; continue; }
@@ -4978,7 +4981,7 @@ function ensureCloudPrnt() {
 }
 /* 譲渡用リセット用：トークン・接続情報・ジョブ・連番をすべて初期化する */
 function resetCloudPrnt() {
-  db.settings.cloudPrnt = { receipt: defaultCloudPrntRole(), label: defaultCloudPrntRole() };
+  db.settings.cloudPrnt = { drawerKickOnCashBuyback: true, receipt: defaultCloudPrntRole(), label: defaultCloudPrntRole() };
   db.printJobs = [];
   db.settings.printJobSeq = 0;
 }
@@ -5027,6 +5030,31 @@ function enqueuePrintJob(role, kind, title, buf, preview) {
   expirePrintJobs(); // 件数調整（直近200件）
   saveDB();
   return job;
+}
+
+/* レジ（キャッシュドロア）を開くジョブ（§126）：レシートプリンターのDK端子に繋いだ
+   ドロアへ StarPRNT の外部機器駆動コマンド ESC BEL 11 55 BEL（1B 07 0B 37 07、駆動回路1）を送る。
+   紙は出さない（カット・改行なし） */
+function buildDrawerKick() {
+  return { buf: Buffer.concat([cpInit(), cpBytes(CP_ESC, 0x07, 0x0B, 0x37, 0x07)]), preview: '[レジを開く]' };
+}
+function enqueueDrawerKick(title) {
+  ensureCloudPrnt();
+  if (!db.settings.cloudPrnt.receipt.enabled) return null;
+  const { buf, preview } = buildDrawerKick();
+  return enqueuePrintJob('receipt', 'drawer', title || 'レジを開く（ドロア）', buf, preview);
+}
+/* 現金買取の完了でレジを開く（§126）。店頭・現金・支払い完了・お支払い額>0 のときだけ。
+   振込・郵送・0円・買取なし（全て辞める分／明細なし）では開けない。
+   失敗しても買取完了を止めない（例外を握って null を返す） */
+function maybeKickDrawerForCashBuyback(app) {
+  try {
+    ensureCloudPrnt();
+    if (!db.settings.cloudPrnt.drawerKickOnCashBuyback) return null;
+    if (!app || app.method !== 'store' || app.paymentMethod !== 'cash' || app.status !== '支払い完了') return null;
+    if (hasNothingToBuy(app) || payableAmount(app) <= 0) return null;
+    return enqueueDrawerKick(`レジを開く（現金買取 ${app.number}）`);
+  } catch { return null; }
 }
 
 /* ---- StarPRNT 組み立て（レシート幅48文字・全角=2） ---- */
@@ -5425,7 +5453,7 @@ function cloudPrntAdminState() {
     };
   }
   const jobs = [...db.printJobs].sort((a, b) => b.seq - a.seq).slice(0, 50).map(publicPrintJob);
-  return { roles, jobs };
+  return { roles, jobs, drawerKickOnCashBuyback: db.settings.cloudPrnt.drawerKickOnCashBuyback !== false };
 }
 route('GET', '/api/admin/cloudprnt', async (req, res) => {
   if (!needAdmin(req, res)) return;
@@ -5435,6 +5463,8 @@ route('PUT', '/api/admin/cloudprnt', async (req, res) => {
   if (!needAdmin(req, res)) return;
   ensureCloudPrnt();
   const b = await readBody(req);
+  if (typeof b.drawerKickOnCashBuyback === 'boolean') db.settings.cloudPrnt.drawerKickOnCashBuyback = b.drawerKickOnCashBuyback;
+  if (b.role === undefined && typeof b.drawerKickOnCashBuyback === 'boolean') { saveDB(); return send(res, 200, { ok: true, ...cloudPrntAdminState() }); }
   if (!CLOUDPRNT_ROLES.includes(b.role)) return send(res, 400, { ok: false, error: '役割（receipt／label）が不正です' });
   const cfg = db.settings.cloudPrnt[b.role];
   cfg.enabled = b.enabled === true;
@@ -5457,6 +5487,14 @@ route('POST', '/api/admin/cloudprnt/:role/test-print', async (req, res, p) => {
   if (!db.settings.cloudPrnt[p.role].enabled) return send(res, 400, { ok: false, error: 'プリンターが有効になっていません。先に有効化してください' });
   const { buf, preview } = buildTestPrint(p.role);
   const job = enqueuePrintJob(p.role, 'test', `テスト印刷（${p.role === 'label' ? 'ラベル' : 'レシート'}）`, buf, preview);
+  send(res, 200, { ok: true, job: publicPrintJob(job), queued: 1 });
+});
+/* レジを開く（テスト／手動）：レシートプリンターに繋いだドロアへ駆動コマンドを送る */
+route('POST', '/api/admin/cloudprnt/open-drawer', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  ensureCloudPrnt();
+  if (!db.settings.cloudPrnt.receipt.enabled) return send(res, 400, { ok: false, error: 'レシートプリンターが有効になっていません。先に有効化してください' });
+  const job = enqueueDrawerKick('レジを開く（手動）');
   send(res, 200, { ok: true, job: publicPrintJob(job), queued: 1 });
 });
 /* 査定明細をレシートプリンターへ送る（査定入力済み＝totalAmount がある申込のみ） */
