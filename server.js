@@ -695,8 +695,8 @@ function assessLineTotal(x) { return (Number(x && x.price) || 0) * assessQty(x);
 /* 査定明細の写真・備考の正規化（§108）：写真は自サイトのアップロードURLだけ・最大6枚、
    備考は文字列500字まで。追加・保存・申込作成の全経路で同じ形にそろえる */
 function assessPhotosOf(src) {
-  return (Array.isArray(src) ? src : [])
-    .filter((u) => typeof u === 'string' && /^\/uploads\/[A-Za-z0-9._-]+$/.test(u)).slice(0, 6);
+  return [...new Set((Array.isArray(src) ? src : [])
+    .filter((u) => typeof u === 'string' && /^\/uploads\/[A-Za-z0-9._-]+$/.test(u)))].slice(0, 6);
 }
 function assessNoteOf(src) { return typeof src === 'string' ? src.slice(0, 500) : ''; }
 
@@ -779,13 +779,18 @@ function payableAmount(app) {
    入力途中の査定額・状態・備考・写真をお客様（マイページ・状況確認）に返さない。
    管理側は従来どおり全部見える。査定提示後（totalAmount が入った後）はそのまま返す */
 function customerApplicationView(app) {
-  const waiting = ['受付済み', '査定中'].includes(app.status) || app.totalAmount == null;
+  /* 待ち中＝受付済み・査定中で査定合計未提示のときだけ隠す（§110）。
+     提示後・支払い完了・履歴は、旧データで totalAmount が無くても明細・写真・備考を出す */
+  const waiting = ['受付済み', '査定中'].includes(app.status) && app.totalAmount == null;
   if (!waiting) return { ...app, payableAmount: payableAmount(app) };
   return {
     ...app,
     payableAmount: null,
+    /* 品名も出さない（§110）：査定待ちのお客様には番号札・受付番号だけ。
+       提示したら名前・枚数・状態・査定額・備考・写真の全部が見える */
+    items: (app.items || []).map((it) => ({ ...it, name: '', image: '' })),
     assessmentItems: (app.assessmentItems || []).map((x) => ({
-      itemIndex: x.itemIndex, unitIndex: x.unitIndex, qty: assessQty(x), name: x.name,
+      itemIndex: x.itemIndex, unitIndex: x.unitIndex, qty: assessQty(x), name: '',
       grade: '', price: null, note: '', photos: [], returnStatus: null,
     })),
   };
@@ -4534,11 +4539,21 @@ route('POST', '/api/admin/applications/:id/assessment', async (req, res, p) => {
     const grade = ['A', 'B', 'C', 'D'].includes(it.grade) ? it.grade : '';
     const price = it.price === null || it.price === '' || it.price === undefined ? null : yen(it.price);
     if (price) total += price * assessQty(app.assessmentItems[i]); // price は1枚分（§107）
-    /* 備考・写真が送られてこなかった行は既存を消さない（§108：古い画面・別画面からの保存で
-       撮った写真や備考が落ちないようにする）。明示的に空配列・空文字なら消える */
-    return { ...app.assessmentItems[i], grade, price,
-      note: it.note === undefined ? (app.assessmentItems[i].note || '') : assessNoteOf(it.note),
-      photos: it.photos === undefined ? (app.assessmentItems[i].photos || []) : assessPhotosOf(it.photos) };
+    /* 備考・写真は「空で送られてきた」だけでは消さない（§110）。
+       申込一覧と会員詳細の2つの査定フォームが同時に画面にあり、写真・備考を入れる前に
+       描かれた古い方のフォームから保存すると空文字・空配列が送られてきて、
+       入っていた備考・写真が消えていた（KB-000006）。消すのは明示フラグ
+       （noteCleared／photosCleared）のときだけ。写真は古い画面が一部しか持っていない
+       場合に備えて既存と合体する（明示削除は photosExact／photosCleared） */
+    const prev = app.assessmentItems[i];
+    const inNote = it.note === undefined ? null : assessNoteOf(it.note);
+    const inPhotos = it.photos === undefined ? null : assessPhotosOf(it.photos);
+    return { ...prev, grade, price,
+      note: it.noteCleared === true ? '' : (inNote ? inNote : (prev.note || '')),
+      photos: it.photosCleared === true ? []
+        : inPhotos === null ? (prev.photos || [])
+        : it.photosExact === true ? inPhotos
+        : assessPhotosOf([...(prev.photos || []), ...inPhotos]) };
   });
   app.totalAmount = total;
   // ランク買取アップ率は査定提示時点で会員の現在ランクを確定させる。
@@ -4555,6 +4570,27 @@ route('POST', '/api/admin/applications/:id/assessment', async (req, res, p) => {
 app.status = '査定額提示済み';
 saveDB();
 emailAssessmentReady(app); // メール通知（査定結果）
+  send(res, 200, { ok: true, application: { ...app, payableAmount: payableAmount(app) } });
+});
+/* 査定明細の備考・写真だけをその場で保存する（§110）：査定入力フォームで写真を撮った／
+   備考を入れた時点でサーバーへ残す。以前は「査定を保存して提示する」を押すまで
+   画面の中（メモリ）にしか無く、再読み込み・反映（再起動）・画面切替で消えていた。
+   状態・査定額・合計・ステータスは変えない。photosMode='union' は既存写真を残して足す
+   （写真追加時）、'exact' は送られた一覧そのまま（✕で明示的に消したとき） */
+route('POST', '/api/admin/applications/:id/assessment-item', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const app = db.applications.find((a) => a.id === p.id);
+  if (!app) return send(res, 404, { ok: false, error: '申込が見つかりません' });
+  const b = await readBody(req);
+  const idx = parseInt(b.index, 10);
+  if (!Number.isInteger(idx) || !app.assessmentItems[idx]) return send(res, 400, { ok: false, error: '明細が見つかりません' });
+  const x = app.assessmentItems[idx];
+  if (b.note !== undefined) x.note = assessNoteOf(b.note);
+  if (b.photos !== undefined) {
+    const inPhotos = assessPhotosOf(b.photos);
+    x.photos = b.photosMode === 'exact' ? inPhotos : assessPhotosOf([...(x.photos || []), ...inPhotos]);
+  }
+  saveDB();
   send(res, 200, { ok: true, application: { ...app, payableAmount: payableAmount(app) } });
 });
 /* 店舗アイコン（店名の横に表示する画像）：管理画面から設定・差し替え・削除できる。
