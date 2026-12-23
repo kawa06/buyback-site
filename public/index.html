@@ -249,7 +249,7 @@ img.thumb-s{width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px
 .recordBox table{width:100%;max-width:100%;border-collapse:collapse;table-layout:fixed}
 .recordBox th,.recordBox td{border:.3mm solid #666;padding:.8mm 1.4mm;font-size:9pt;text-align:left;vertical-align:top;overflow-wrap:anywhere}
 .recordBox th{background:#f3f3f3;font-weight:700}
-.recordBox table.kv th{width:23mm;white-space:nowrap}
+.recordBox table.kv th{width:32mm;white-space:nowrap;font-size:8.5pt}
 .recordBox td.amt,.recordBox th.amt{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 .recordBox .rcTotals{margin-top:1.5mm;text-align:right;font-size:10.5pt;line-height:1.5}
 .recordBox .rcTotals b{font-size:12.5pt}
@@ -594,6 +594,13 @@ footer{padding-bottom:8px}
    スクロール競合を止めるため、選択不可＋タップハイライト無効＋touch-action:none */
 .sigpad{cursor:pointer;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;touch-action:none}
 .sigpadHint{margin:6px 0 0;font-size:14px;font-weight:700;color:var(--acc);-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none}
+.cashDenomOverlay{position:fixed;inset:0;z-index:10002;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;justify-content:center}
+.cashDenomBox{background:#fff;width:min(560px,100%);max-height:92dvh;overflow-y:auto;border-radius:16px 16px 0 0;padding:18px 16px calc(16px + env(safe-area-inset-bottom));box-sizing:border-box}
+.cashDenomRow{display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid #eee}
+.cashDenomRow .cdLabel{width:92px;font-size:18px;font-weight:800;text-align:right}
+.cashDenomRow button{width:48px;height:48px;font-size:24px;font-weight:800;border:1px solid #ccc;border-radius:8px;background:#f7f7f7;cursor:pointer;flex:none}
+.cashDenomRow input{flex:1;min-width:0;height:48px;font-size:22px;font-weight:800;text-align:center;margin:0}
+.cashDenomRow .cdSub{width:96px;text-align:right;color:#555;font-variant-numeric:tabular-nums}
 .sigOverlay{position:fixed;inset:0;z-index:10000;background:#fff;color:#222;display:flex;flex-direction:column;padding:calc(10px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom));box-sizing:border-box;touch-action:none;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;overscroll-behavior:none}
 .sigOverlay .sigHead{font-size:18px;font-weight:800;text-align:center;margin:2px 0 4px}
 .sigOverlay .sigSub{font-size:13px;color:#666;text-align:center;margin:0 0 10px}
@@ -1214,6 +1221,8 @@ tr.memberHit td{background:var(--acc-soft)}
       <div class="card" style="margin:8px 0">
         <b>期間でまとめて印刷</b>
         <p class="mut" style="margin:4px 0">履歴（終わった申込）から、<b>終わった日</b>（支払い完了日／返却完了日。無いものは承諾日・申込日）で数えます。期間を押すと印刷専用ページが開いて印刷画面が出ます。キャンセルしてもそのページの「印刷する」でもう一度印刷できます。「閉じる」でここへ戻ります。</p>
+        <label style="margin:6px 0;display:block"><input type="checkbox" id="aHistoryRecordIncludeReturnOnly" style="width:auto" onchange="setRecordIncludeReturnOnly(this.checked)"> 返却のみ（買取なし）も含める</label>
+        <p class="mut" style="margin:4px 0">返却されて買取する物が無くなった申込は、取引記録として印刷・コピーしなくて大丈夫です（買取が成立していないため）。履歴には残ります。期間印刷では既定で除き、必要なときだけ上のチェックを入れてください。選択しての印刷では今までどおり印刷できます。</p>
         <div class="row" style="flex-wrap:wrap;gap:8px" id="aHistoryPeriodPrint"></div>
         <div id="aHistoryPrintStatus" class="printInlineStatus" aria-live="polite"></div>
       </div>
@@ -1350,6 +1359,13 @@ tr.memberHit td{background:var(--acc-soft)}
         <h4>印刷ジョブ（直近50件）</h4>
         <div class="row"><button type="button" class="btn" id="cpRefreshBtn">状態を更新</button></div>
         <div id="cpJobs"><p class="mut">読み込み中…</p></div>
+      </div>
+        <h3>レジ（現金）記録</h3>
+      <div class="card" id="cashRegisterCard">
+        <p class="mut">レジ（ドロア）自体は開くだけで記録しないため、現金の出し入れをここで金種ごとに記録します。現金買取の支払い・補充（入れる）・引き出し（出す）を残すと、レジ残高と金種ごとの残りが分かります。開店時の釣り銭は「補充」で入れてください。</p>
+        <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="cashDenomPromptToggle" onchange="cashDenomPromptToggle(this.checked)" style="width:22px;height:22px"> 現金買取完了後に金種入力画面を出す</label>
+        <p class="mut">初期値はOFFです。ONにすると、店頭の現金買取が完了してレジが開いた後に「何円を何枚出したか」の入力画面が出ます（スキップ可）。振込・郵送・0円・買取なし（全部返却）のときは出ません。</p>
+        <div id="cashRegisterBody"><p class="mut">読み込み中…</p></div>
       </div>
         <h3>サイト連携（買取⇔販売）</h3>
         <div class="card" id="linkCard">
@@ -4108,7 +4124,7 @@ async function loadAdmin(){
   loadAdminInquiries();
   loadIdVerifications();
   loadAdminNotices();
-  loadCloudPrnt(); loadEmailSettings();
+  loadCloudPrnt(); loadEmailSettings(); loadCashRegister();
   loadSelectiveDelete();
   loadLink();
   renderRankRows();
@@ -5258,10 +5274,16 @@ window.acceptPaper=async(aid,ctx)=>{
     const r=await api(`/api/admin/applications/${aid}/accept-paper`,{method:'POST',headers:aHead(),
       body:JSON.stringify({returnedIndexes:checkedReturnedIndexes(ctx,aid),paymentMethod})});
     const doneMsg=r.application.status==='支払い完了'?'紙サイン済みで完了しました（現金）。'+(r.drawerKickQueued?'レジを開きます。':''):r.application.status==='返送済み'?'辞める分を返して終了しました。':'紙サイン済みで承諾しました（振込待ち）。';
-    if(isStoreApp(aid)){await goNextAfterStoreDone(aid,doneMsg);return;}
-    msg(doneMsg,1);
-    await loadAdmin(); loadPublic();
-    if(scanMember)await refreshScanDetail(aid);
+    const proceed=async()=>{
+      if(isStoreApp(aid)){await goNextAfterStoreDone(aid,doneMsg);return;}
+      msg(doneMsg,1);
+      await loadAdmin(); loadPublic();
+      if(scanMember)await refreshScanDetail(aid);
+    };
+    /* 金種入力（§129）：設定ONのときだけ、レジが開いた後に金種入力画面を出す。
+       記録・スキップのどちらでも次へ進む。振込・0円・買取なしではサーバーがfalseを返す */
+    if(r.cashDenominationPrompt){showCashDenomPrompt(aid,r.cashPayoutAmount,proceed);return;}
+    await proceed();
   }catch(e){msg(e.message);}
 };
 window.completeStoreReturn=async(aid,ctx)=>{
@@ -5771,7 +5793,7 @@ function recordSheetHtml(a,opts){
   /* 明細：査定行（×枚数の1行）があれば状態・1枚分の査定額と合計・返送・写真まで、無ければ申込明細を出す */
   let itemsHtml;
   if(a.assessmentItems&&a.assessmentItems.length){
-    itemsHtml='<table><tr><th style="width:9mm">No.</th><th>カード名（種類）</th><th style="width:15mm">状態</th><th class="amt" style="width:24mm">掲載価格</th><th class="amt" style="width:36mm">査定額</th><th>備考・査定写真</th></tr>'+
+    itemsHtml='<table><tr><th style="width:8mm">No.</th><th>カード名（種類）</th><th style="width:13mm">状態</th><th class="amt" style="width:22mm">掲載価格</th><th class="amt" style="width:34mm">査定額</th><th style="width:42mm">備考・査定写真</th></tr>'+
       a.assessmentItems.map((x,i)=>{
         const it=(a.items||[])[x.itemIndex]||{};
         return `<tr><td>${i+1}</td><td>${esc(x.name)}${esc(kindLabel(it))}${assessQtyLabel(x)}${assessDeclineQty(x)>0?`<br><span class="rcRetMark">返却・辞退 ${assessDeclineQty(x)}枚${assessBuyQty(x)>0?`／買取 ${assessBuyQty(x)}枚`:''}</span>`:''}</td>`+
@@ -5841,9 +5863,9 @@ function recordSheetHtml(a,opts){
       ['振込先',txt(c.bank)],
     ])+
     ((a.paymentPhotos||[]).length
-      ?`<p style="margin:3mm 0 0">${a.paymentPhotos.map(p=>`<img class="rcPhoto" style="width:34mm;height:34mm" src="${escAttr(absPrintUrl(p))}" alt="振込証跡写真">`).join('')}</p>`
+      ?`<p style="margin:3mm 0 0">${a.paymentPhotos.map(p=>`<img class="rcPhoto" style="width:22mm;height:22mm" src="${escAttr(absPrintUrl(p))}" alt="振込証跡写真">`).join('')}</p>`
       :'<p style="margin:3mm 0 0">振込証跡写真はありません。</p>')+
-    `<h2>経過</h2><table><tr><th style="width:42mm">日時</th><th>内容</th></tr>`+
+    `<h2>経過</h2><table><tr><th style="width:38mm">日時</th><th>内容</th></tr>`+
     events.map(e=>`<tr><td>${esc(fmtDate(e[0]))}</td><td>${esc(e[1])}</td></tr>`).join('')+'</table>'+
     `<p class="rcNote">本記録は、古物営業法に基づく本人確認および取引記録の保管のために印刷したものです。個人情報を含むため、取扱いには十分ご注意ください。印刷日時：${esc(o.nowText||'')}</p>`;
   /* 外側を巨大な表セルにするとiPhoneの印刷で途中で切れることがあるため通常の流れで出す */
@@ -5865,12 +5887,29 @@ const RECORD_PERIODS=[
   {key:'all',label:'全部'},
 ];
 function recordDateOf(a){return a.paidAt||a.returnedCompletedAt||a.acceptedAt||a.paperSignedAt||a.createdAt||null;}
+/* §128 返却のみ（買取なし）：買取した品が1つも無く支払い額も0円。
+   買取が成立していないので取引記録の印刷・コピーは不要（履歴には残す）。
+   期間印刷では既定で除き、「返却のみも含める」チェックのときだけ入れる。
+   一部だけ辞退して買取分がある申込、0円でも買取分がある申込は除かない */
+function isReturnOnlyRecord(a){
+  if(!a)return false;
+  const bought=(a.assessmentItems||[]).reduce((n,x)=>n+assessBuyQty(x),0);
+  if(bought>0)return false;
+  const amt=a.paidAmount!=null?a.paidAmount:(a.payableAmount!=null?a.payableAmount:0);
+  return !(Number(amt)>0);
+}
+let recordIncludeReturnOnly=false;
+window.setRecordIncludeReturnOnly=v=>{
+  recordIncludeReturnOnly=!!v;
+  renderHistoryPeriodPrint(adminData?adminData.applications:[]);
+};
 function jstDayStart(d){
   const t=new Date(d.getTime()+9*3600*1000);
   return Date.UTC(t.getUTCFullYear(),t.getUTCMonth(),t.getUTCDate())-9*3600*1000;
 }
-function recordPeriodApps(base,key,now){
-  const list=(base||[]).filter(a=>appIsFinished(a));
+function recordPeriodApps(base,key,now,includeReturnOnly){
+  const incl=includeReturnOnly!=null?!!includeReturnOnly:recordIncludeReturnOnly;
+  const list=(base||[]).filter(a=>appIsFinished(a)&&(incl||!isReturnOnlyRecord(a)));
   const byDate=(x,y)=>String(recordDateOf(x)||'').localeCompare(String(recordDateOf(y)||''));
   if(key==='all')return list.slice().sort(byDate);
   if(key==='unprinted')return list.filter(a=>!a.recordPrintedAt).sort(byDate);
@@ -5945,31 +5984,32 @@ html,body{margin:0;padding:0;background:#e8e8e8;color:#000;font-family:-apple-sy
 #rpNoMark{background:#eee;color:#222}
 #rpMsg{width:100%;font-size:15px}
 .sheets{padding:12px 8px 40px}
-.recordSheet{background:#fff;width:210mm;max-width:100%;margin:0 auto 16px;padding:10mm;font-size:9pt;line-height:1.35;box-shadow:0 2px 10px rgba(0,0,0,.25)}
-.recordHead{display:flex;justify-content:space-between;align-items:baseline;gap:4mm;border-bottom:.6mm solid #000;padding-bottom:2mm}
-.rhShop{font-size:11pt;font-weight:700}.rhTitle{font-size:16pt;font-weight:800;letter-spacing:.08em}
-.rhNum{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12pt;font-weight:800;white-space:nowrap}
-.recordBox h2{font-size:10.5pt;margin:2.5mm 0 1mm;border-bottom:.4mm solid #000;padding-bottom:1mm;break-after:avoid}
+.recordSheet{background:#fff;width:210mm;max-width:100%;margin:0 auto 16px;padding:9mm 10mm;font-size:8.5pt;line-height:1.25;box-shadow:0 2px 10px rgba(0,0,0,.25)}
+.recordHead{display:flex;justify-content:space-between;align-items:baseline;gap:4mm;border-bottom:.6mm solid #000;padding-bottom:1.5mm}
+.rhShop{font-size:10.5pt;font-weight:700}.rhTitle{font-size:15pt;font-weight:800;letter-spacing:.08em}
+.rhNum{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11.5pt;font-weight:800;white-space:nowrap}
+.recordBox h2{font-size:10pt;margin:2mm 0 .8mm;border-bottom:.4mm solid #000;padding-bottom:.8mm;break-after:avoid}
 .recordBox table{width:100%;border-collapse:collapse;table-layout:fixed}
-.recordBox th,.recordBox td{border:.3mm solid #666;padding:.8mm 1.4mm;font-size:9pt;text-align:left;vertical-align:top;overflow-wrap:anywhere}
+.recordBox th,.recordBox td{border:.3mm solid #666;padding:.6mm 1.2mm;font-size:8.5pt;text-align:left;vertical-align:top;overflow-wrap:anywhere}
 .recordBox th{background:#f3f3f3;font-weight:700}
-.recordBox table.kv th{width:23mm;white-space:nowrap}
+.recordBox table.kv th{width:32mm;white-space:nowrap}
 .recordBox td.amt,.recordBox th.amt{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
-.recordBox td.amt .asPerPrint{display:block;white-space:nowrap;font-size:8.5pt;color:#555}
-.recordBox .rcTotals{margin-top:1.5mm;text-align:right;font-size:10.5pt;line-height:1.5}
-.recordBox img.rcPhoto{width:11mm;height:11mm;object-fit:cover;border:.3mm solid #999;margin:0 2mm 2mm 0;vertical-align:top}
-.recordBox img.rcIdImg{max-width:100%;max-height:70mm;object-fit:contain;border:.3mm solid #999}
-.recordBox img.rcSign{max-width:75mm;max-height:22mm;object-fit:contain;border:.3mm solid #999;background:#fff}
-.recordBox .rcNote{font-size:8.5pt;margin-top:3mm;border:.3mm solid #999;padding:2mm}
-.recordBox p{margin:1mm 0}
+.recordBox td.amt .asPerPrint{display:block;white-space:nowrap;font-size:8pt;color:#555}
+.recordBox .rcTotals{margin-top:1.2mm;text-align:right;font-size:10pt;line-height:1.4}
+.recordBox img.rcPhoto{width:9mm;height:9mm;object-fit:cover;border:.3mm solid #999;margin:0 1.5mm 1.5mm 0;vertical-align:top}
+.recordBox img.rcIdImg{max-width:100%;max-height:55mm;object-fit:contain;border:.3mm solid #999}
+.recordBox img.rcSign{max-width:70mm;max-height:16mm;object-fit:contain;border:.3mm solid #999;background:#fff}
+.recordBox .rcNote{font-size:8pt;margin-top:2mm;border:.3mm solid #999;padding:1.5mm}
+.recordBox p{margin:.8mm 0}
 .recordBox tr{break-inside:avoid}
 .rcRetMark{display:inline-block;margin-top:.8mm;border:.3mm solid #c8102e;border-radius:1mm;padding:0 1.5mm;font-weight:800;color:#c8102e;white-space:nowrap}
-@page{size:A4 portrait;margin:10mm}
+/* §128 @page余白0＋シート側paddingで、ブラウザのURL（blob:…）・日付フッターを出さない */
+@page{size:A4 portrait;margin:0}
 @media print{
   html,body{background:#fff}
   .toolbar{display:none!important}
   .sheets{padding:0}
-  .recordSheet{width:auto;max-width:none;margin:0;padding:0;box-shadow:none;break-after:page;page-break-after:always}
+  .recordSheet{width:auto;max-width:none;margin:0;padding:9mm 10mm;box-shadow:none;break-after:page;page-break-after:always}
   .recordSheet:last-child{break-after:auto;page-break-after:auto}
 }`;
 function buildRecordDocument(apps,includeIdImage,idImageByMember,label){
@@ -6167,6 +6207,163 @@ bindAone72295Adj('labelSize');
   };
 })();
 
+/* ---- レジ（現金）金種記録（§129・店舗管理のみ） ----
+   現金買取完了後の金種入力画面は設定でON/OFF（初期値OFF）。
+   補充・引き出しも金種で記録し、残高・金種別残高・履歴を出す */
+const CASH_DENOMS=[10000,5000,1000,500,100,50,10,5,1];
+let cashRegisterState=null;
+function cashDenomInputsHtml(prefix,initial){
+  return CASH_DENOMS.map(d=>`<div class="cashDenomRow">
+    <span class="cdLabel">${d.toLocaleString('ja-JP')}円</span>
+    <button type="button" onclick="cashDenomStep('${prefix}',${d},-1)" aria-label="${d}円を減らす">−</button>
+    <input id="${prefix}-${d}" type="number" inputmode="numeric" min="0" max="9999" value="${(initial&&initial[d])||0}" oninput="cashDenomTotalUpdate('${prefix}')">
+    <button type="button" onclick="cashDenomStep('${prefix}',${d},1)" aria-label="${d}円を増やす">＋</button>
+    <span class="cdSub" id="${prefix}Sub-${d}"></span></div>`).join('');
+}
+function cashDenomValues(prefix){
+  const out={};let total=0;
+  for(const d of CASH_DENOMS){
+    const el=document.getElementById(prefix+'-'+d);
+    const n=el?parseInt(el.value,10):0;
+    out[d]=Number.isFinite(n)?Math.min(9999,Math.max(0,n)):0;
+    total+=d*out[d];
+  }
+  return {denominations:out,total};
+}
+window.cashDenomStep=(prefix,d,delta)=>{
+  const el=document.getElementById(prefix+'-'+d);if(!el)return;
+  const n=(parseInt(el.value,10)||0)+delta;
+  el.value=Math.min(9999,Math.max(0,n));
+  cashDenomTotalUpdate(prefix);
+};
+window.cashDenomTotalUpdate=prefix=>{
+  const {denominations,total}=cashDenomValues(prefix);
+  for(const d of CASH_DENOMS){
+    const sub=document.getElementById(prefix+'Sub-'+d);
+    if(sub)sub.textContent=denominations[d]?yen(d*denominations[d]):'';
+  }
+  const t=document.getElementById(prefix+'Total');
+  if(t)t.textContent=yen(total);
+  if(prefix==='payoutDenom'){
+    const target=Number(document.getElementById('payoutDenomTarget')?.dataset.amount||0);
+    const diff=total-target;
+    const warn=document.getElementById('payoutDenomWarn');
+    if(warn){
+      warn.textContent=diff===0?'お支払い額と合っています。':`⚠ お支払い額と合いません（${diff>0?'+':''}${yen(diff)}）。枚数を直してください。`;
+      warn.style.color=diff===0?'#0a7d4f':'#c8102e';
+    }
+    const save=document.getElementById('payoutDenomSave');
+    if(save)save.disabled=diff!==0;
+  }
+  return total;
+};
+function greedyDenominations(amount){
+  const out={};let rest=Math.max(0,Math.floor(Number(amount)||0));
+  for(const d of CASH_DENOMS){out[d]=Math.floor(rest/d);rest-=out[d]*d;}
+  return out;
+}
+/* 現金買取完了後の金種入力画面。記録・スキップのどちらでも次へ進む */
+function showCashDenomPrompt(aid,amount,onDone){
+  const overlay=document.createElement('div');
+  overlay.className='cashDenomOverlay';overlay.setAttribute('role','dialog');overlay.setAttribute('aria-label','出した金種の入力');
+  overlay.innerHTML=`<div class="cashDenomBox">
+    <h3 style="margin:0 0 4px">出した金種を入力してください</h3>
+    <p class="mut" style="margin:0 0 8px">お支払い額 <b id="payoutDenomTarget" data-amount="${Number(amount)||0}">${yen(amount)}</b> を、何円を何枚出したか入れてください。最初はちょうどの組み合わせが入っています。</p>
+    ${cashDenomInputsHtml('payoutDenom',greedyDenominations(amount))}
+    <p style="font-size:20px;font-weight:800;text-align:right;margin:10px 0 2px">合計 <span id="payoutDenomTotal"></span></p>
+    <p id="payoutDenomWarn" style="font-weight:800;margin:2px 0 10px"></p>
+    <div id="payoutDenomMsg"></div>
+    <button type="button" class="btn primary" id="payoutDenomSave" style="width:100%;font-size:20px;padding:16px">記録して次へ</button>
+    <button type="button" class="btn" id="payoutDenomSkip" style="width:100%;font-size:17px;padding:14px;margin-top:8px">スキップ（記録しない）</button>
+  </div>`;
+  document.body.appendChild(overlay);
+  cashDenomTotalUpdate('payoutDenom');
+  const finish=async()=>{overlay.remove();await onDone();};
+  overlay.querySelector('#payoutDenomSkip').onclick=finish;
+  overlay.querySelector('#payoutDenomSave').onclick=async()=>{
+    const {denominations,total}=cashDenomValues('payoutDenom');
+    if(total!==Number(amount)){
+      const m=document.getElementById('payoutDenomMsg');
+      if(m)m.innerHTML='<div class="err">金種の合計がお支払い額と合いません。枚数を直してください。</div>';
+      return;
+    }
+    try{
+      cashRegisterState=await api('/api/admin/cash-register/payout',{method:'POST',headers:aHead(),body:JSON.stringify({applicationId:aid,denominations})});
+      renderCashRegister();
+      await finish();
+    }catch(e){
+      const m=document.getElementById('payoutDenomMsg');
+      if(m)m.innerHTML='<div class="err">'+esc(e.message)+'</div>';
+    }
+  };
+}
+async function loadCashRegister(){
+  if(!adminToken)return;
+  try{
+    cashRegisterState=await api('/api/admin/cash-register',{headers:aHead()});
+    renderCashRegister();
+  }catch(e){
+    const el=document.getElementById('cashRegisterBody');
+    if(el)el.innerHTML='<p class="err">レジ記録を取得できませんでした。</p>';
+  }
+}
+function cashEntryLabel(e){
+  return e.type==='buyback-payout'?`買取支払い${e.applicationNumber?'（'+e.applicationNumber+'）':''}`
+    :e.type==='deposit'?'補充（入れた）':'引き出し（出した）';
+}
+function cashDenomSummary(denominations){
+  return CASH_DENOMS.filter(d=>denominations&&denominations[d]>0)
+    .map(d=>`${d.toLocaleString('ja-JP')}円×${denominations[d]}`).join('・')||'―';
+}
+function renderCashRegister(){
+  const el=document.getElementById('cashRegisterBody');
+  if(!el||!cashRegisterState)return;
+  const toggle=document.getElementById('cashDenomPromptToggle');
+  if(toggle)toggle.checked=!!cashRegisterState.denominationPromptOnCashBuyback;
+  const bal=cashRegisterState.denominationBalance||{};
+  el.innerHTML=`
+    <p style="font-size:22px;font-weight:800;margin:8px 0">レジ残高 ${yen(cashRegisterState.balance||0)}</p>
+    <table><tr><th>金種</th>${CASH_DENOMS.map(d=>`<th>${d.toLocaleString('ja-JP')}円</th>`).join('')}</tr>
+    <tr><td>残り</td>${CASH_DENOMS.map(d=>`<td style="${(bal[d]||0)<0?'color:#c8102e;font-weight:800':''}">${bal[d]||0}枚</td>`).join('')}</tr></table>
+    <h4 style="margin:16px 0 6px">補充・引き出しを記録する</h4>
+    <label>種類</label>
+    <select id="cashEntryType" style="margin:0 0 8px">
+      <option value="deposit">補充（レジに入れる）</option>
+      <option value="withdrawal">引き出し（レジから出す）</option>
+    </select>
+    ${cashDenomInputsHtml('cashDenom',null)}
+    <p style="font-size:19px;font-weight:800;text-align:right;margin:10px 0 2px">合計 <span id="cashDenomTotal"></span></p>
+    <label>メモ（任意）</label><input id="cashEntryNote" placeholder="例：開店時の釣り銭／銀行へ入金" autocomplete="off">
+    <div id="cashEntryMsg"></div>
+    <button type="button" class="btn primary" style="width:100%;font-size:18px;padding:14px" onclick="saveCashEntry()">記録する</button>
+    <h4 style="margin:16px 0 6px">最近の記録</h4>
+    ${(cashRegisterState.entries||[]).length
+      ?'<table><tr><th>日時</th><th>種類</th><th>金額</th><th>金種</th></tr>'+
+        cashRegisterState.entries.map(e=>`<tr><td>${fmtDate(e.createdAt)}</td><td>${esc(cashEntryLabel(e))}${e.note?`<br><span class="mut">${esc(e.note)}</span>`:''}</td><td style="white-space:nowrap;font-weight:800;color:${e.direction==='out'?'#c8102e':'#0a7d4f'}">${e.direction==='out'?'−':'+'}${yen(e.amount)}</td><td>${esc(cashDenomSummary(e.denominations))}</td></tr>`).join('')+'</table>'
+      :'<p class="mut">まだ記録はありません。開店時の釣り銭を「補充」で入れると残高が合います。</p>'}`;
+  cashDenomTotalUpdate('cashDenom');
+}
+window.cashDenomPromptToggle=async on=>{
+  try{
+    cashRegisterState=await api('/api/admin/cash-register',{method:'PUT',headers:aHead(),body:JSON.stringify({denominationPromptOnCashBuyback:!!on})});
+    renderCashRegister();
+    msg(on?'現金買取の完了後に金種入力画面を出すようにしました':'金種入力画面を出さないようにしました',1);
+  }catch(e){msg(e.message);loadCashRegister();}
+};
+window.saveCashEntry=async()=>{
+  const {denominations,total}=cashDenomValues('cashDenom');
+  const m=document.getElementById('cashEntryMsg');
+  if(total<=0){if(m)m.innerHTML='<div class="err">金種を1枚以上入力してください。</div>';return;}
+  try{
+    cashRegisterState=await api('/api/admin/cash-register/entries',{method:'POST',headers:aHead(),body:JSON.stringify({
+      type:document.getElementById('cashEntryType').value,
+      denominations,
+      note:document.getElementById('cashEntryNote').value.trim(),
+    })});
+    renderCashRegister();
+    msg('レジの記録を保存しました',1);
+  }catch(e){if(m)m.innerHTML='<div class="err">'+esc(e.message)+'</div>';}
+};
 /* ---- Star CloudPRNT プリンター連携（店舗管理のみ） ---- */
 
 /* ---- サイト連携（買取⇔販売）管理画面 ---- */
