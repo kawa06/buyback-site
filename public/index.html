@@ -2135,10 +2135,12 @@ function memberReturnBoxHtml(a){
   return `<div style="background:#fff7e6;border:1px solid #e5c07b;border-radius:8px;padding:10px;margin-top:8px"><b>${store?'返却されるカード':'返送されるカード'}：</b>${lines}<br><span class="mut">上記のカードは買取対象外となり、${store?'店頭でそのままお返しします。買取する物が無い場合は、身分証で本人確認のうえ返却します':'店舗からご登録の住所へ返送されます'}。お支払い額は${store?'返却':'返送'}分を除いた金額です。</span></div>`;
 }
 function assessmentHtml(a){
-  /* 査定待ち（査定額がまだ無い）間も、写真・備考・状態が入っていれば出す（§108） */
+  /* 査定待ち（受付済み・査定中／査定合計未提示）の間は、お客様側に査定明細を出さない（§109）。
+     空の備考・写真列も出ない。写真・備考は管理側（査定待ちキュー等）だけで見え、
+     査定を提示した後（査定額提示済み以降）は従来どおり明細・備考・写真を出す */
+  if(['受付済み','査定中'].includes(a.status)||a.totalAmount==null)return '';
   if(!a.assessmentItems||!a.assessmentItems.some(x=>x.price!=null||x.grade||String(x.note||'').trim()||(x.photos||[]).length||x.returnStatus))return '';
-  const priced=a.assessmentItems.some(x=>x.price!=null);
-  return `<div style="margin-top:8px"><b>${priced?'査定明細':'査定明細（査定待ち）'}</b></div>`+
+  return `<div style="margin-top:8px"><b>査定明細</b></div>`+
     '<table><tr><th>カード</th><th>状態</th><th>査定額</th><th>備考</th><th>写真</th><th>返送</th></tr>'+
     a.assessmentItems.map(x=>`<tr><td>${esc(x.name)}${kindLabel(a.items?a.items[x.itemIndex]:null)}${assessQtyLabel(x)}</td><td>${esc(x.grade||'-')}</td><td>${assessPriceHtml(a,x,'未査定')}</td><td>${esc(x.note||'')}</td><td>${itemPhotosHtml(x,x.name)}</td><td>${x.returnStatus?`<span class="badge stop">${x.returnStatus==='返送済み'?'返送済み':'返送予定'}</span>`:''}</td></tr>`).join('')+'</table>'+
     appTotalsHtml(a)+
