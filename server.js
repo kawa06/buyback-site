@@ -357,6 +357,122 @@ function defaultDB() {
  pendingRegistrations: [], // 会員登録の仮登録（認証コード待ち。パスワードはハッシュのみ・30分で失効）
   };
 }
+
+/* ---- 住所の分割（§121） ----
+   会員・申込のお客様住所は 郵便番号／都道府県／市区町村／番地／建物名 に分けて持ち、
+   従来の address 文字列は表示・印刷・連携用の合成結果として常に同期する。
+   販売サイト（EC）は postal／prefecture／address（都道府県より後ろ）の形のため、
+   連携では address に市区町村以降を送り、郵便番号・都道府県は個別フィールドで送る */
+const PREFECTURES = [
+  '北海道', '青森県', '岩手県', '宮城県', '秋田県', '山形県', '福島県',
+  '茨城県', '栃木県', '群馬県', '埼玉県', '千葉県', '東京都', '神奈川県',
+  '新潟県', '富山県', '石川県', '福井県', '山梨県', '長野県',
+  '岐阜県', '静岡県', '愛知県', '三重県',
+  '滋賀県', '京都府', '大阪府', '兵庫県', '奈良県', '和歌山県',
+  '鳥取県', '島根県', '岡山県', '広島県', '山口県',
+  '徳島県', '香川県', '愛媛県', '高知県',
+  '福岡県', '佐賀県', '長崎県', '熊本県', '大分県', '宮崎県', '鹿児島県',
+  '沖縄県',
+];
+const ADDRESS_FIELDS = ['postal', 'prefecture', 'city', 'addressLine', 'building'];
+function normalizePostal(v) {
+  const d = String(v == null ? '' : v).replace(/[^0-9]/g, '');
+  return d.length === 7 ? d.slice(0, 3) + '-' + d.slice(3) : String(v == null ? '' : v).trim().slice(0, 20);
+}
+function addressDetailOf(src) {
+  const o = (src && typeof src === 'object') ? src : {};
+  const clean = (v, n) => String(v == null ? '' : v).trim().slice(0, n);
+  return {
+    postal: normalizePostal(o.postal),
+    prefecture: PREFECTURES.includes(clean(o.prefecture, 20)) ? clean(o.prefecture, 20) : '',
+    city: clean(o.city, 100), addressLine: clean(o.addressLine, 200), building: clean(o.building, 200),
+  };
+}
+function composeAddress(d) {
+  const a = addressDetailOf(d);
+  const rest = (a.prefecture + a.city + a.addressLine).trim();
+  return [(a.postal ? '〒' + a.postal : ''), rest, a.building].filter(Boolean).join(' ');
+}
+function addressRestOf(d) { /* 販売サイト連携用：都道府県より後ろ */
+  const a = addressDetailOf(d);
+  return [a.city + a.addressLine, a.building].filter(Boolean).join(' ');
+}
+/* 旧・1文字列住所を分割へ寄せる（郵便番号・都道府県・市区町村を推定し、残りは番地欄へ。
+   推定できない分は番地欄に残るので、お客様がマイページで市区町村へ分け直せる） */
+function parseLegacyAddress(address, base) {
+  const d = addressDetailOf(base);
+  let rest = String(address || '').trim();
+  if (!rest) return d;
+  const pm = rest.match(/〒?\s*(\d{3})-?(\d{4})/);
+  if (pm) { if (!d.postal) d.postal = pm[1] + '-' + pm[2]; rest = rest.replace(pm[0], ' ').trim(); }
+  if (!d.prefecture) {
+    const pref = PREFECTURES.find((x) => rest.startsWith(x));
+    if (pref) { d.prefecture = pref; rest = rest.slice(pref.length).trim(); }
+  } else if (rest.startsWith(d.prefecture)) rest = rest.slice(d.prefecture.length).trim();
+  if (!d.city && rest) {
+    const cm = rest.match(/^(.+?郡.+?[町村]|.+?[市区町村])(.*)$/);
+    if (cm && cm[1].length <= 20) { d.city = cm[1]; rest = cm[2].trim(); }
+  }
+  if (!d.addressLine && rest) d.addressLine = rest.slice(0, 200);
+  return d;
+}
+/* 会員レコードの住所分割を正規化し、address 文字列を合成し直す */
+function ensureMemberAddress(m) {
+  if (!m || typeof m !== 'object') return m;
+  const hasSplit = ADDRESS_FIELDS.some((k) => typeof m[k] === 'string' && m[k].trim());
+  const d = hasSplit ? addressDetailOf(m) : parseLegacyAddress(m.address, m);
+  for (const k of ADDRESS_FIELDS) m[k] = d[k];
+  const composed = composeAddress(d);
+  if (composed) m.address = composed;
+  else if (typeof m.address !== 'string') m.address = '';
+  return m;
+}
+/* 入力（フォーム・連携）から住所分割を対象へ反映する。
+   分割フィールドが1つでも来たらそちらを正とし、address 文字列だけ来たら分割へ寄せる */
+function applyAddressInput(target, src) {
+  if (!target || !src || typeof src !== 'object') return target;
+  const hasSplit = ADDRESS_FIELDS.some((k) => src[k] !== undefined && String(src[k]).trim())
+    || (src.address === undefined && ADDRESS_FIELDS.some((k) => src[k] !== undefined));
+  if (hasSplit) {
+    const merged = { ...addressDetailOf(target) };
+    for (const k of ADDRESS_FIELDS) if (src[k] !== undefined) merged[k] = src[k];
+    const d = addressDetailOf(merged);
+    for (const k of ADDRESS_FIELDS) target[k] = d[k];
+    target.address = composeAddress(d);
+  } else if (src.address !== undefined) {
+    const d = parseLegacyAddress(src.address, target);
+    for (const k of ADDRESS_FIELDS) target[k] = d[k];
+    target.address = composeAddress(d) || String(src.address || '').trim().slice(0, 300);
+  }
+  return target;
+}
+/* 買取申込の必須条件（§121）：本人確認書類の提出（確認待ち・確認済み）・氏名・分割住所。
+   足りない項目の表示名一覧を返す（空なら申込可）。建物名は任意 */
+function buybackMissingRequirements(member, cust) {
+  const missing = [];
+  const name = String((cust && cust.name) || (member && member.name) || '').trim();
+  if (!name) missing.push('氏名');
+  const st = member && member.idVerify ? member.idVerify.status : 'none';
+  if (!['pending', 'verified'].includes(st)) missing.push('本人確認書類の提出');
+  const base = addressDetailOf(member || {});
+  const d = { ...base };
+  if (cust) for (const k of ADDRESS_FIELDS) if (cust[k] !== undefined && String(cust[k]).trim()) d[k] = cust[k];
+  const a = addressDetailOf(d);
+  if (a.postal.replace(/[^0-9]/g, '').length !== 7) missing.push('郵便番号');
+  if (!a.prefecture) missing.push('都道府県');
+  if (!a.city) missing.push('市区町村');
+  if (!a.addressLine) missing.push('番地');
+  return missing;
+}
+function buybackRequirementError(member, cust) {
+  const missing = buybackMissingRequirements(member, cust);
+  if (!missing.length) return null;
+  return {
+    missing,
+    error: '買取申込には、' + missing.join('・') + 'が必要です。マイページで登録・提出してからお申し込みください',
+  };
+}
+
 let db;
 function loadDB() {
   // DBファイルが壊れていても初期化で上書きしない。まずバックアップ（db.json.bak）からの
@@ -422,6 +538,7 @@ function loadDB() {
       delete m.totpSecret; delete m.totpPendingSecret; delete m.totpEnabled;
       // 住所・振込先は後から追加したプロフィール項目。旧データには無いので空文字で補完する
       if (typeof m.address !== 'string') m.address = '';
+      ensureMemberAddress(m); // 住所分割（§121）：旧1文字列住所を郵便番号・都道府県・市区町村・番地へ寄せる
       if (typeof m.bank !== 'string') m.bank = '';
       // 項目別の口座情報と本人確認ステータスは後から追加した項目。旧データには無いのでデフォルトで補完する
       if (!m.bankDetail || typeof m.bankDetail !== 'object') { m.bankDetail = defaultBankDetail(); migrated = true; }
@@ -1076,7 +1193,7 @@ function memberPublic(m) {
   const iv = m.idVerify || defaultIdVerify();
   return {
     // 会員番号は本人（マイページの会員証）と店舗管理だけに返す。公開APIには含めない
-    id: m.id, memberNumber: m.memberNumber || '', name: m.name, nickname: m.nickname || '', rankingOptOut: !!m.rankingOptOut, email: m.email, phone: m.phone, address: m.address || '', bank: m.bank || '',
+    id: m.id, memberNumber: m.memberNumber || '', name: m.name, nickname: m.nickname || '', rankingOptOut: !!m.rankingOptOut, email: m.email, phone: m.phone, address: m.address || '', ...addressDetailOf(m), bank: m.bank || '',
     bankDetail: { ...(m.bankDetail || defaultBankDetail()) },
     idVerify: { status: iv.status || 'none', docType: iv.docType || '', submittedAt: iv.submittedAt || '', verifiedAt: iv.verifiedAt || '', rejectNote: iv.rejectNote || '' },
     pointBalance: pointBalanceOf(m.id),
@@ -1292,7 +1409,7 @@ function buildApplication(body, memberId, channel) {
     id: uid(), number, method, channel: channel === 'admin-store' ? 'admin-store' : 'online', memberId: memberId || null,
     // 店頭番号札の日次番号（§101。assignStoreTicketNumber で付ける。郵送は null）
     ticketDate: null, ticketDailyNo: null,
-    customer: { name: cust.name, phone: cust.phone, email: cust.email || '', address: cust.address || '', bank: cust.bank || '', note: cust.note || '' },
+    customer: { name: cust.name, phone: cust.phone, email: cust.email || '', address: composeAddress(cust) || cust.address || '', ...addressDetailOf(cust), bank: cust.bank || '', note: cust.note || '' },
     items, assessmentItems, status: '受付済み', totalAmount: null, createdAt: now.toISOString(),
     // 未成年（18歳未満）申告：保護者同意書の同封・持参が必要な申込として管理画面で要確認表示する
     minor: body.minor === true,
@@ -2146,16 +2263,17 @@ function linkEnqueueWithdrawn(email) {
   enqueueLinkEvent('withdrawn', { email }, LINK_SITE + '-withdrawn-' + sha256(linkEmailKey(email)).slice(0, 24) + '-' + Date.now());
 }
 /* ---- 会員統合（member-upsert / SSO） ----
-   買取側の会員レコードには郵便番号・都道府県の個別フィールドが無く住所は1文字列のため、
-   送信ペイロードにも含めない（相手側の郵便番号・都道府県を空文字で消さないため）。
-   受信時も郵便番号・都道府県は保存しない。本人確認（idVerify/idImage）・口座（bank/bankDetail）は
+   住所は分割（§121）で持ち、連携では郵便番号・都道府県を個別フィールド、
+   address には市区町村以降（販売サイトの住所欄と同じ意味）を送る。
+   市区町村・番地・建物名も送るが、旧バージョンの相手は未知フィールドを無視する。
+   本人確認（idVerify/idImage）・口座（bank/bankDetail）は
    送信ペイロードに含めず、受信側でも一切触らない。 */
 const LINK_PASSHASH_RE = /^[0-9a-f]{32}:[0-9a-f]{128}$/i; // salt16バイトhex + ':' + scrypt64バイトhex（hashPassword と同形式）
 function linkMemberPayload(member, reason) {
   const carry = rankCarryOf(member);
   return {
     email: member.email, passHash: member.passHash,
-    name: member.name || '', phone: member.phone || '', address: member.address || '',
+    name: member.name || '', phone: member.phone || '', address: addressRestOf(member), ...addressDetailOf(member),
     nickname: member.nickname || '', emailVerified: true,
     // ランク実績の繰り越し（複製引き継ぎ分）も同期する。受信側は項目ごとに大きい方を
     // 採る（max）ため、小さい値で相手の繰り越しを下げることはない
@@ -2219,13 +2337,14 @@ function linkApplyMemberUpsert(payload) {
     const created = {
       id: uid(), memberNumber: nextMemberNumber(),
       name: cap(p.name, 100), nickname: nick, rankingOptOut: false,
-      email: emailRaw, phone: cap(p.phone, 50), address: cap(p.address, 300),
+      email: emailRaw, phone: cap(p.phone, 50), address: '', postal: '', prefecture: '', city: '', addressLine: '', building: '',
       bank: '', bankDetail: defaultBankDetail(), idVerify: defaultIdVerify(), idImage: '',
       rankCarryCount: inCarryCount || 0, rankCarryAmount: inCarryAmount || 0,
       passHash: p.passHash, createdAt: now, agreedAt: now,
       emailVerifiedAt: p.emailVerified === true ? now : null,
       linkCreated: true, linkUpdatedAt: updatedAt || now, linkSyncHash: p.passHash,
     };
+    applyAddressInput(created, p);
     db.members.push(created);
     return { applied: true, created: true, member: created };
   }
@@ -2234,7 +2353,7 @@ function linkApplyMemberUpsert(payload) {
   }
   if (p.name !== undefined && String(p.name).trim()) member.name = cap(p.name, 100);
   if (p.phone !== undefined && String(p.phone).trim()) member.phone = cap(p.phone, 50);
-  if (p.address !== undefined) member.address = cap(p.address, 300);
+  if (p.address !== undefined || ADDRESS_FIELDS.some((k) => p[k] !== undefined)) applyAddressInput(member, p);
   if (p.nickname !== undefined) member.nickname = nick;
   if (p.emailVerified === true && !member.emailVerifiedAt) member.emailVerifiedAt = new Date().toISOString();
   /* 一括同期（keepExistingPassword=true）では相手に既にある会員のパスワードを
@@ -2280,9 +2399,7 @@ function linkApplyMemberEvent(type, payload) {
     if (!member) return { applied: false, reason: '相手サイトに同じメールの会員がいません' };
     if (payload.name) member.name = String(payload.name).slice(0, 100);
     if (payload.phone) member.phone = String(payload.phone).slice(0, 50);
-    if (payload.address !== undefined) member.address = String(payload.address || '').slice(0, 300);
-    if (payload.postal !== undefined && 'postal' in member) member.postal = String(payload.postal || '').slice(0, 20);
-    if (payload.prefecture !== undefined && 'prefecture' in member) member.prefecture = String(payload.prefecture || '').slice(0, 20);
+    if (payload.address !== undefined || ADDRESS_FIELDS.some((k) => payload[k] !== undefined)) applyAddressInput(member, payload);
     return { applied: true };
   }
   if (type === 'member-upsert') {
@@ -2805,7 +2922,8 @@ function memberEmailTaken(email) {
 /* 会員レコードを作成する（認証コード確認後、または認証バイパス時の登録確定）。
    emailVerifiedAt は認証コードを確認できた場合のみ入り、それ以外は null（未認証） */
 function completeRegistration(profile, emailVerifiedAt) {
-  const m = { id: uid(), memberNumber: nextMemberNumber(), name: profile.name, nickname: profile.nickname || '', rankingOptOut: false, email: profile.email, phone: profile.phone, address: profile.address || '', bank: profile.bank || '', bankDetail: defaultBankDetail(), idVerify: defaultIdVerify(), idImage: '', rankCarryCount: 0, rankCarryAmount: 0, passHash: profile.passHash, createdAt: new Date().toISOString(), agreedAt: profile.agreedAt || new Date().toISOString(), emailVerifiedAt: emailVerifiedAt || null };
+  const m = { id: uid(), memberNumber: nextMemberNumber(), name: profile.name, nickname: profile.nickname || '', rankingOptOut: false, email: profile.email, phone: profile.phone, address: '', postal: '', prefecture: '', city: '', addressLine: '', building: '', bank: profile.bank || '', bankDetail: defaultBankDetail(), idVerify: defaultIdVerify(), idImage: '', rankCarryCount: 0, rankCarryAmount: 0, passHash: profile.passHash, createdAt: new Date().toISOString(), agreedAt: profile.agreedAt || new Date().toISOString(), emailVerifiedAt: emailVerifiedAt || null };
+  applyAddressInput(m, profile);
   db.members.push(m); saveDB();
   emailMemberRegistered(m); // 登録完了メール（認証コード確認後・認証なし登録の両方。相手サイト自動作成では通らない）
   linkEnqueueMemberUpsert(m, 'register'); // 会員統合：相手サイトにも同じ会員を作成／更新する
@@ -2821,11 +2939,12 @@ route('POST', '/api/member/register', async (req, res) => {
   // ニックネームは任意（ランキング等の表示名。未設定なら氏名マスク表示）
   const nick = validateNickname(b.nickname);
   if (nick.error) return send(res, 400, { ok: false, error: nick.error });
-  // 住所・振込先は任意（登録後でもマイページから登録・変更できる）。
+  // 住所・振込先は登録時は任意（買取申込時に必須。登録後マイページから登録・変更できる）。
   // パスワードは仮登録の時点ですぐハッシュ化し、平文は保持・送信・記録しない
   const profile = {
     name: b.name, nickname: nick.value || '', email, phone: b.phone,
     address: typeof b.address === 'string' ? b.address.trim() : '',
+    ...addressDetailOf(b),
     bank: typeof b.bank === 'string' ? b.bank.trim() : '',
     passHash: hashPassword(b.password), agreedAt: new Date().toISOString(),
   };
@@ -2852,7 +2971,7 @@ route('PUT', '/api/member/profile', async (req, res) => {
     if (!v) return send(res, 400, { ok: false, error: '電話番号は必須です' });
     m.phone = v;
   }
-  if (b.address !== undefined) m.address = String(b.address).trim();
+  if (b.address !== undefined || ADDRESS_FIELDS.some((k) => b[k] !== undefined)) applyAddressInput(m, b);
   // 項目別の口座情報が送られたらそちらを正とし、従来の bank 文字列も合成して同期する
   if (b.bankDetail !== undefined) {
     const bd = (b.bankDetail && typeof b.bankDetail === 'object') ? b.bankDetail : {};
@@ -2904,7 +3023,7 @@ function anonymizeWithdrawnMember(m, originalEmail) {
   const emailKey = linkEmailKey(originalEmail || m.email);
   for (const a of db.applications) {
     if (a.memberId !== m.id) continue;
-    a.customer = { name: WITHDRAWN_NAME, phone: '', email: '', address: '', bank: '', note: '' };
+    a.customer = { name: WITHDRAWN_NAME, phone: '', email: '', address: '', postal: '', prefecture: '', city: '', addressLine: '', building: '', bank: '', note: '' };
     if (a.signature) { deleteUploadFile(a.signature); a.signature = null; }
   }
   for (const t of db.inquiries) {
@@ -2918,8 +3037,7 @@ function anonymizeWithdrawnMember(m, originalEmail) {
   pruneFavoritesForMember(m.id); // いいねも個人の嗜好情報のため退会で消す（件数にも残らない）
   m.email = `withdrawn-${m.id}@withdrawn.invalid`;
   m.phone = ''; m.address = ''; m.bank = '';
-  if ('postal' in m) m.postal = '';
-  if ('prefecture' in m) m.prefecture = '';
+  for (const k of ADDRESS_FIELDS) m[k] = '';
   m.emailVerifiedAt = null;
   m.bankDetail = defaultBankDetail();
   deleteIdImage(m);
@@ -3030,21 +3148,30 @@ route('POST', '/api/applications', async (req, res) => {
   const b = await readBody(req);
   // お客様情報は会員情報を土台に、申込フォームの入力で上書きする（スナップショットとして申込に保存）
   const form = b.customer || {};
+  const formAddr = { ...addressDetailOf(m) };
+  for (const k of ADDRESS_FIELDS) if (form[k] !== undefined && String(form[k]).trim()) formAddr[k] = form[k];
+  if (!ADDRESS_FIELDS.some((k) => form[k] !== undefined && String(form[k]).trim()) && form.address) {
+    Object.assign(formAddr, parseLegacyAddress(form.address, formAddr));
+  }
   b.customer = {
     name: form.name || m.name,
     phone: form.phone || m.phone,
     email: form.email || m.email,
-    address: form.address || m.address || '',
+    address: composeAddress(formAddr),
+    ...addressDetailOf(formAddr),
     bank: form.bank || m.bank || '',
     note: form.note || '',
   };
+  // 買取申込の必須条件（§121）：本人確認提出・氏名・分割住所が揃わないと申し込めない
+  const reqErr = buybackRequirementError(m, b.customer);
+  if (reqErr) return send(res, 400, { ok: false, error: reqErr.error, missing: reqErr.missing, code: 'buyback-requirements' });
    const { app, error} = buildApplication(b, m.id);
 if (error) return send(res, 400, { ok: false, error});
 emailApplicationReceived(app); // メール通知（申込受付。失敗しても申込は成立する）
   // 申込フォームで住所・振込先がプロフィールと違う内容で送られたら、次回から新しい方で
   // 自動入力されるようプロフィール側も自動更新する
   let profileChanged = false;
-  if (app.customer.address && app.customer.address !== (m.address || '')) { m.address = app.customer.address; profileChanged = true; }
+  if (app.customer.address && app.customer.address !== (m.address || '')) { applyAddressInput(m, app.customer); profileChanged = true; }
   if (app.customer.bank && app.customer.bank !== (m.bank || '')) {
     m.bank = app.customer.bank;
     // 申込フォーム（自由記述）の振込先が項目別登録の合成結果と違う場合は、項目別登録をリセットして
@@ -3588,7 +3715,7 @@ route('POST', '/api/admin/duplicate-reset', async (req, res) => {
         // 退会済みは退会済みのまま（個人情報は持たせない。会員番号だけ廃番として残す）
         return {
           id: m.id, memberNumber: m.memberNumber || '', name: WITHDRAWN_NAME, nickname: '', rankingOptOut: false,
-          email: `withdrawn-${m.id}@withdrawn.invalid`, phone: '', address: '', bank: '',
+          email: `withdrawn-${m.id}@withdrawn.invalid`, phone: '', address: '', postal: '', prefecture: '', city: '', addressLine: '', building: '', bank: '',
           bankDetail: defaultBankDetail(), idVerify: defaultIdVerify(), idImage: '',
           rankCarryCount: 0, rankCarryAmount: 0,
           passHash: null, createdAt: m.createdAt || now, agreedAt: m.agreedAt || m.createdAt || now,
@@ -3607,14 +3734,13 @@ route('POST', '/api/admin/duplicate-reset', async (req, res) => {
       const carry = rankCarries.get(m.id) || { count: 0, amount: 0 };
       const kept = {
         id: m.id, memberNumber: m.memberNumber || '', name: m.name || '', nickname: m.nickname || '',
-        rankingOptOut: !!m.rankingOptOut, email: m.email || '', phone: m.phone || '', address: m.address || '',
+        rankingOptOut: !!m.rankingOptOut, email: m.email || '', phone: m.phone || '', address: m.address || '', ...addressDetailOf(m),
         bank: '', bankDetail: defaultBankDetail(), idVerify: defaultIdVerify(), idImage: '',
         rankCarryCount: carry.count, rankCarryAmount: carry.amount, // ランク維持のための繰り越し実績
         passHash: m.passHash || null, createdAt: m.createdAt || now, agreedAt: m.agreedAt || m.createdAt || now,
         emailVerifiedAt: m.emailVerifiedAt || null, mailAuthEnabled: false,
       };
-      if ('postal' in m) kept.postal = typeof m.postal === 'string' ? m.postal : '';
-      if ('prefecture' in m) kept.prefecture = typeof m.prefecture === 'string' ? m.prefecture : '';
+      // 住所分割も引き継ぐ（本人確認画像は消えるため、複製後は再提出が必要）
       return kept;
     });
     // いいねは引き継ぐ会員の分を保持する（カードは消去されるため表示・件数には出ないが、
@@ -3762,7 +3888,7 @@ route('POST', '/api/admin/selective-delete', async (req, res) => {
       const urls = [];
       for (const a of db.applications) {
         if (!memberIds.has(a.memberId)) continue;
-        a.customer = { name: WITHDRAWN_NAME, phone: '', email: '', address: '', bank: '', note: '' };
+        a.customer = { name: WITHDRAWN_NAME, phone: '', email: '', address: '', postal: '', prefecture: '', city: '', addressLine: '', building: '', bank: '', note: '' };
         if (a.signature) { urls.push(a.signature); a.signature = null; }
       }
       for (const t of db.inquiries) {
@@ -3903,7 +4029,7 @@ route('GET', '/api/admin/overview', async (req, res) => {
       const st = memberStats(m.id);
       return {
         // 会員番号は退会済みでも廃番として表示する（店頭で古い会員証を読み取ったときの照合用）
-        id: m.id, memberNumber: m.memberNumber || '', name: m.name, nickname: m.nickname || '', rankingOptOut: !!m.rankingOptOut, email: m.email, phone: m.phone, address: m.address || '', bank: m.bank || '', createdAt: m.createdAt || '',
+        id: m.id, memberNumber: m.memberNumber || '', name: m.name, nickname: m.nickname || '', rankingOptOut: !!m.rankingOptOut, email: m.email, phone: m.phone, address: m.address || '', ...addressDetailOf(m), buybackMissing: buybackMissingRequirements(m, null), bank: m.bank || '', createdAt: m.createdAt || '',
         idVerifyStatus: (m.idVerify && m.idVerify.status) || 'none',
         emailVerified: !!m.emailVerifiedAt, emailVerifiedAt: m.emailVerifiedAt || null,
         withdrawn: !!m.withdrawn, withdrawnAt: m.withdrawnAt || '',
@@ -3946,7 +4072,7 @@ function adminMemberDetail(m) {
   const bd = { ...(m.bankDetail || defaultBankDetail()) };
   return {
     id: m.id, memberNumber: m.memberNumber || '', withdrawn: false,
-    name: m.name, email: m.email, phone: m.phone, address: m.address || '',
+    name: m.name, email: m.email, phone: m.phone, address: m.address || '', ...addressDetailOf(m), buybackMissing: buybackMissingRequirements(m, null),
     bank: m.bank || '', bankDetail: bd,
     bankRegistered: !!(bd.name || bd.branch || bd.type || bd.number || bd.holder || m.bank),
     idVerify: { status: iv.status || 'none', docType: iv.docType || '', submittedAt: iv.submittedAt || '', verifiedAt: iv.verifiedAt || '', method: iv.method || '', rejectNote: iv.rejectNote || '' },
@@ -4002,12 +4128,15 @@ route('POST', '/api/admin/members/:memberId/applications', async (req, res, p) =
       });
     }
   }
+  // 店頭受付も同じ必須条件（§121）。不足分は管理画面でそのまま案内できるよう一覧で返す
+  const reqErr = buybackRequirementError(m, null);
+  if (reqErr) return send(res, 400, { ok: false, error: reqErr.error, missing: reqErr.missing, code: 'buyback-requirements' });
   const note = String(b.note != null ? b.note : ((b.customer && b.customer.note) || '')).trim();
   const { app, error } = buildApplication({
     method: 'store',
     items: Array.isArray(b.items) ? b.items : [],
     freeItems: Array.isArray(b.freeItems) ? b.freeItems : [],
-    customer: { name: m.name, phone: m.phone, email: m.email, address: m.address || '', bank: m.bank || '', note },
+    customer: { name: m.name, phone: m.phone, email: m.email, address: m.address || '', ...addressDetailOf(m), bank: m.bank || '', note },
   }, m.id, 'admin-store');
   if (error) return send(res, 400, { ok: false, error });
   send(res, 200, { ok: true, number: app.number, application: { ...app, payableAmount: payableAmount(app), memberNumber: m.memberNumber || '' } });
