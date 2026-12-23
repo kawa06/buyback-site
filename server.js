@@ -602,7 +602,7 @@ function loadDB() {
               if (x.returnStatus) return sum;
               const it = items[x.itemIndex];
               const mode = (it && (it.taxMode === 'incl' || it.taxMode === 'excl')) ? it.taxMode : a.taxMode;
-              return sum + (mode === 'excl' ? (Number(x.price) || 0) : 0);
+              return sum + (mode === 'excl' ? assessLineTotal(x) : 0);
             }, 0)
           : (a.taxMode === 'excl' ? (Number(a.totalAmount) || 0) : 0);
       }
@@ -684,15 +684,24 @@ function getSession(req, kind) {
   return s;
 }
 
+/* 査定明細の数量（§107）：明細は枚数分に増やさず1行で持ち、qty が枚数、
+   price は1枚分の査定額。行の金額は price × qty。
+   qty が無い旧明細（1枚ごとに展開済み）は1枚として扱い、過去の金額は変えない */
+function assessQty(x) {
+  const q = parseInt(x && x.qty, 10);
+  return Number.isFinite(q) && q > 0 ? Math.min(999, q) : 1;
+}
+function assessLineTotal(x) { return (Number(x && x.price) || 0) * assessQty(x); }
+
 /* ---- 在庫（買取上限）集計・ランク計算 ---- */
 function appliedCount(cardId) {
   let n = 0;
   for (const a of db.applications) {
     if (INACTIVE.includes(a.status)) continue;
-    // 返送対象になった明細（1枚単位）は買取しないため、上限枠から差し引く（枠に戻す）
+    // 返送対象になった明細（×枚数分）は買取しないため、上限枠から差し引く（枠に戻す）
     const returnedByItem = {};
     for (const x of a.assessmentItems || []) {
-      if (x.returnStatus) returnedByItem[x.itemIndex] = (returnedByItem[x.itemIndex] || 0) + 1;
+      if (x.returnStatus) returnedByItem[x.itemIndex] = (returnedByItem[x.itemIndex] || 0) + assessQty(x);
     }
     (a.items || []).forEach((it, idx) => {
       if (it.cardId === cardId) n += Math.max(0, it.qty - (returnedByItem[idx] || 0));
@@ -724,8 +733,8 @@ function payableBreakdown(app) {
   if (app.assessmentItems && app.assessmentItems.length) {
     for (const x of app.assessmentItems) {
       if (x.returnStatus) continue;
-      if (itemTaxModeOf(app, x) === 'excl') exclBase += x.price || 0;
-      else inclBase += x.price || 0;
+      if (itemTaxModeOf(app, x) === 'excl') exclBase += assessLineTotal(x);
+      else inclBase += assessLineTotal(x);
     }
   } else {
     // 査定明細が無い旧申込は査定合計（totalAmount）を土台にする
@@ -1212,7 +1221,7 @@ function buildApplication(body, memberId, channel) {
     const kind = KIND_KEYS.includes(it.kind) ? it.kind : 'raw';
     const unitPrice = kindPrice(card, kind, method);
     return {
-      cardId: card.id, name: card.name, category: card.category || '', qty: parseInt(it.qty, 10), kind,
+      cardId: card.id, name: card.name, category: card.category || '', qty: Math.min(999, parseInt(it.qty, 10)), kind,
       unitListPrice: yen(unitPrice), badge: card.badge || '', bonusPercent: yen(card.bonusPercent),
       image: card.image || '',
       // 申込時点の実効税区分（カード設定があればそれ、無ければ全体設定）のスナップショット
@@ -1221,16 +1230,15 @@ function buildApplication(body, memberId, channel) {
   });
   for (const f of body.freeItems || []) {
     // リスト外（自由記入）はカード設定が無いため、従来どおり全体設定の税区分で扱う
-    if (f && f.name) items.push({ cardId: null, name: String(f.name), category: 'リスト外', qty: Math.max(1, parseInt(f.qty, 10) || 1), unitListPrice: 0, badge: '', bonusPercent: 0, taxMode: taxModeOf(db.settings.taxMode) });
+    if (f && f.name) items.push({ cardId: null, name: String(f.name), category: 'リスト外', qty: Math.min(999, Math.max(1, parseInt(f.qty, 10) || 1)), unitListPrice: 0, badge: '', bonusPercent: 0, taxMode: taxModeOf(db.settings.taxMode) });
   }
   if (!items.length && channel !== 'admin-store') return { error: '申込カードがありません' };
   db.settings.appSeq += 1;
   const number = 'KB-' + String(db.settings.appSeq).padStart(6, '0');
-  // 1枚ごとに査定できるよう、数量分に展開した査定行を用意
-  const assessmentItems = [];
-  items.forEach((it, idx) => {
-    for (let u = 0; u < it.qty; u++) assessmentItems.push({ itemIndex: idx, unitIndex: u, name: it.name, grade: '', price: null, note: '', photos: [], returnStatus: null });
-  });
+  // 査定行は枚数分に増やさず1行（§107）。qty が枚数、price は1枚分の査定額
+  const assessmentItems = items.map((it, idx) => (
+    { itemIndex: idx, unitIndex: 0, qty: it.qty, name: it.name, grade: '', price: null, note: '', photos: [], returnStatus: null }
+  ));
   const now = new Date();
   const app = {
     id: uid(), number, method, channel: channel === 'admin-store' ? 'admin-store' : 'online', memberId: memberId || null,
@@ -2626,7 +2634,7 @@ function linkInventoryPayload(app, x) {
     linkKey: linkKeyForLine(app, x),
     name: x.name || item.name || '',
     kind: item.kind || 'raw', kindLabel: kindDef(item.kind || 'raw').label,
-    grade: x.grade || '', qty: 1,
+    grade: x.grade || '', qty: assessQty(x),
     assessedPrice: Math.max(0, Math.floor(Number(x.price) || 0)),
     barcode: card ? (card.barcodeNumber || '') : '',
     applicationNumber: app.number,
@@ -2662,7 +2670,7 @@ function linkApplicationReversed(app) {
     app.linkReversed = true;
     (app.assessmentItems || []).forEach((x, idx) => {
       if (x.returnStatus) return;
-      enqueueLinkEvent('inventory-reversal', { linkKey: linkKeyForLine(app, x), qty: 1, applicationNumber: app.number },
+      enqueueLinkEvent('inventory-reversal', { linkKey: linkKeyForLine(app, x), qty: assessQty(x), applicationNumber: app.number },
         'buyback-invrev-' + app.id + '-' + idx);
     });
     const member = app.memberId ? db.members.find((m) => m.id === app.memberId) : null;
@@ -3874,8 +3882,8 @@ function adminMemberDetail(m) {
     taxMode: a.taxMode, taxAmount: a.taxAmount || 0, paidAt: a.paidAt || null, paidAmount: a.paidAmount != null ? a.paidAmount : null,
     acceptedAt: a.acceptedAt || null, paperSignedAt: a.paperSignedAt || null, hasSignature: !!a.signature, paymentMethod: a.paymentMethod || null,
     idCheckedAt: a.idCheckedAt || null, returnedCompletedAt: a.returnedCompletedAt || null,
-    assessmentItems: (a.assessmentItems || []).map((x) => ({ itemIndex: x.itemIndex, unitIndex: x.unitIndex, name: x.name, grade: x.grade || '', price: x.price, returnStatus: x.returnStatus || null })),
-    returnCount: (a.assessmentItems || []).filter((x) => x.returnStatus).length,
+    assessmentItems: (a.assessmentItems || []).map((x) => ({ itemIndex: x.itemIndex, unitIndex: x.unitIndex, qty: assessQty(x), name: x.name, grade: x.grade || '', price: x.price, returnStatus: x.returnStatus || null })),
+    returnCount: (a.assessmentItems || []).reduce((n, x) => n + (x.returnStatus ? assessQty(x) : 0), 0),
     items: (a.items || []).map((i) => ({ name: i.name, kind: i.kind || 'raw', qty: i.qty, unitListPrice: i.unitListPrice, taxMode: i.taxMode || 'incl' })),
   }));
   if (m.withdrawn) {
@@ -3972,7 +3980,7 @@ route('POST', '/api/admin/applications/:id/accept-signature', async (req, res, p
     const confirmed = new Set((Array.isArray(b.returnedIndexes) ? b.returnedIndexes : []).map((x) => parseInt(x, 10)));
     const declined = (app.assessmentItems || []).map((x, i) => ({ x, i })).filter(({ x }) => x.returnStatus);
     const unconfirmed = declined.filter(({ x, i }) => x.returnStatus !== '返送済み' && !confirmed.has(i));
-    if (unconfirmed.length) return send(res, 400, { ok: false, error: `辞めるカードを返したか確認してください（未確認 ${unconfirmed.length} 枚）` });
+    if (unconfirmed.length) return send(res, 400, { ok: false, error: `辞めるカードを返したか確認してください（未確認 ${unconfirmed.reduce((n, { x }) => n + assessQty(x), 0)} 枚）` });
     for (const { x } of declined) x.returnStatus = '返送済み';
   }
   const err = applySignatureAccept(app, b.signature, pm.method);
@@ -4001,7 +4009,7 @@ route('POST', '/api/admin/applications/:id/accept-paper', async (req, res, p) =>
   const confirmed = new Set((Array.isArray(b.returnedIndexes) ? b.returnedIndexes : []).map((x) => parseInt(x, 10)));
   const declined = (app.assessmentItems || []).map((x, i) => ({ x, i })).filter(({ x }) => x.returnStatus);
   const unconfirmed = declined.filter(({ x, i }) => x.returnStatus !== '返送済み' && !confirmed.has(i));
-  if (unconfirmed.length) return send(res, 400, { ok: false, error: `辞めるカードを返したか確認してください（未確認 ${unconfirmed.length} 枚）` });
+  if (unconfirmed.length) return send(res, 400, { ok: false, error: `辞めるカードを返したか確認してください（未確認 ${unconfirmed.reduce((n, { x }) => n + assessQty(x), 0)} 枚）` });
   for (const { x } of declined) x.returnStatus = '返送済み';
   const now = new Date().toISOString();
   app.paperSignedAt = now;
@@ -4041,7 +4049,7 @@ route('POST', '/api/admin/applications/:id/complete-return', async (req, res, p)
   const confirmed = new Set((Array.isArray(b.returnedIndexes) ? b.returnedIndexes : []).map((x) => parseInt(x, 10)));
   const declined = (app.assessmentItems || []).map((x, i) => ({ x, i })).filter(({ x }) => x.returnStatus);
   const unconfirmed = declined.filter(({ x, i }) => x.returnStatus !== '返送済み' && !confirmed.has(i));
-  if (unconfirmed.length) return send(res, 400, { ok: false, error: `辞めるカードを返したか確認してください（未確認 ${unconfirmed.length} 枚）` });
+  if (unconfirmed.length) return send(res, 400, { ok: false, error: `辞めるカードを返したか確認してください（未確認 ${unconfirmed.reduce((n, { x }) => n + assessQty(x), 0)} 枚）` });
   for (const { x } of declined) x.returnStatus = '返送済み';
   const now = new Date().toISOString();
   app.idCheckedAt = now;
@@ -4384,7 +4392,7 @@ saveDB();
 emailApplicationPaid(app); // メール通知（支払い完了）
   send(res, 200, { ok: true, application: { ...app, payableAmount: payableAmount(app) } });
 });
-/* 一部返送：明細（1枚）ごとに「返送対象にする（返送待ち）／返送済みにする／買取に戻す」を切り替える。
+/* 一部返送：明細（×枚数の行ごと。辞める時はその行の枚数全部）ごとに「返送対象にする（返送待ち）／返送済みにする／買取に戻す」を切り替える。
    返送対象になった明細は買取上限の枠に戻り、お支払い額（payableAmount）からも外れる */
 route('POST', '/api/admin/applications/:id/return-item', async (req, res, p) => {
   if (!needAdmin(req, res)) return;
@@ -4403,7 +4411,7 @@ route('POST', '/api/admin/applications/:id/return-item', async (req, res, p) => 
     const x = app.assessmentItems[idx];
     x.linkSeq = (x.linkSeq || 0) + 1;
     if (!prevReturn && st) {
-      enqueueLinkEvent('inventory-reversal', { linkKey: linkKeyForLine(app, x), qty: 1, applicationNumber: app.number },
+      enqueueLinkEvent('inventory-reversal', { linkKey: linkKeyForLine(app, x), qty: assessQty(x), applicationNumber: app.number },
         'buyback-invrev-' + app.id + '-' + idx + '-' + x.linkSeq);
     } else if (prevReturn && !st) {
       enqueueLinkEvent('inventory-in', linkInventoryPayload(app, x),
@@ -4460,23 +4468,21 @@ route('POST', '/api/admin/applications/:id/items', async (req, res, p) => {
     const card = db.cards.find((c) => c.id === it.cardId);
     const kind = KIND_KEYS.includes(it.kind) ? it.kind : 'raw';
     return {
-      cardId: card.id, name: card.name, category: card.category || '', qty: parseInt(it.qty, 10), kind,
+      cardId: card.id, name: card.name, category: card.category || '', qty: Math.min(999, parseInt(it.qty, 10)), kind,
       unitListPrice: yen(kindPrice(card, kind, app.method)), badge: card.badge || '', bonusPercent: yen(card.bonusPercent),
       image: card.image || '', taxMode: effectiveCardTaxMode(card), _assess: assessOf(it),
     };
   });
   for (const f of freeItems) {
-    newItems.push({ cardId: null, name: String(f.name).trim(), category: 'リスト外', qty: Math.max(1, parseInt(f.qty, 10) || 1), unitListPrice: 0, badge: '', bonusPercent: 0, taxMode: taxModeOf(db.settings.taxMode), _assess: assessOf(f) });
+    newItems.push({ cardId: null, name: String(f.name).trim(), category: 'リスト外', qty: Math.min(999, Math.max(1, parseInt(f.qty, 10) || 1)), unitListPrice: 0, badge: '', bonusPercent: 0, taxMode: taxModeOf(db.settings.taxMode), _assess: assessOf(f) });
   }
   const baseIndex = app.items.length;
   newItems.forEach((it, n) => {
     const assess = it._assess || { grade: '', price: null, note: '', photos: [] };
     delete it._assess;
     app.items.push(it);
-    for (let u = 0; u < it.qty; u++) {
-      /* 写真は1枚目（u=0）の明細にだけ付ける。複数枚で同じ写真が重ならないように */
-      app.assessmentItems.push({ itemIndex: baseIndex + n, unitIndex: u, name: it.name, grade: assess.grade, price: assess.price, note: assess.note || '', photos: u === 0 ? (assess.photos || []) : [], returnStatus: null });
-    }
+    /* 査定行は枚数分に増やさず1行（§107）。qty が枚数、price は1枚分の査定額。写真もその行に付く */
+    app.assessmentItems.push({ itemIndex: baseIndex + n, unitIndex: 0, qty: it.qty, name: it.name, grade: assess.grade, price: assess.price, note: assess.note || '', photos: assess.photos || [], returnStatus: null });
   });
   app.taxMode = app.items.length && app.items.every((i) => i.taxMode === 'excl') ? 'excl'
     : (app.items.some((i) => i.taxMode === 'excl') ? 'mixed' : 'incl');
@@ -4494,12 +4500,12 @@ route('POST', '/api/admin/applications/:id/assessment', async (req, res, p) => {
   const app = db.applications.find((a) => a.id === p.id);
   if (!app) return send(res, 404, { ok: false, error: '申込が見つかりません' });
   const b = await readBody(req);
-  if (!Array.isArray(b.items) || b.items.length !== app.assessmentItems.length) return send(res, 400, { ok: false, error: '査定明細の件数が一致しません（1枚ごとに必要です）' });
+  if (!Array.isArray(b.items) || b.items.length !== app.assessmentItems.length) return send(res, 400, { ok: false, error: '査定明細の件数が一致しません（明細ごとに必要です）' });
   let total = 0;
   app.assessmentItems = b.items.map((it, i) => {
     const grade = ['A', 'B', 'C', 'D'].includes(it.grade) ? it.grade : '';
     const price = it.price === null || it.price === '' || it.price === undefined ? null : yen(it.price);
-    if (price) total += price;
+    if (price) total += price * assessQty(app.assessmentItems[i]); // price は1枚分（§107）
     return { ...app.assessmentItems[i], grade, price, note: it.note || '', photos: Array.isArray(it.photos) ? it.photos.slice(0, 6) : [] };
   });
   app.totalAmount = total;
@@ -4893,10 +4899,11 @@ function buildAssessmentSlip(app) {
     const it = (app.items || [])[x.itemIndex];
     const name = (it && it.name) || x.name || 'カード';
     const kind = it && it.cardId ? `（${kindDef(it.kind).label}）` : '';
-    parts.push({ lines: cpWrap(`${name}${kind}`, 48) });
+    const q = assessQty(x);
+    parts.push({ lines: cpWrap(`${name}${kind}${q > 1 ? ` × ${q}枚` : ''}`, 48) });
     const priceText = x.returnStatus ? '返送対象'
-      : x.price != null ? cpYen(x.price) + (itemTaxModeOf(app, x) === 'excl' ? '（税別）' : '') : '-';
-    parts.push({ lines: cpLineLR(`  状態：${x.grade || '-'}`, priceText, 48) });
+      : x.price != null ? cpYen(assessLineTotal(x)) + (itemTaxModeOf(app, x) === 'excl' ? '（税別）' : '') : '-';
+    parts.push({ lines: cpLineLR(`  状態：${x.grade || '-'}${q > 1 && x.price != null ? `／1枚分 ${cpYen(x.price)}` : ''}`, priceText, 48) });
     if (x.note) parts.push({ lines: cpWrap(`  備考：${x.note}`, 48) });
   }
   parts.push({ text: '-'.repeat(48) });
@@ -4945,7 +4952,8 @@ function buildAssessmentSheetSlip(app) {
   const tax = Math.floor(Math.max(0, taxableBaseAmount(app)) / 10);
   const hasTax = app.taxMode === 'excl' || app.taxMode === 'mixed';
   const retItems = (app.assessmentItems || []).filter((x) => x.returnStatus);
-  const retSum = retItems.reduce((n, x) => n + (x.price || 0), 0);
+  const retSum = retItems.reduce((n, x) => n + assessLineTotal(x), 0);
+  const retQty = retItems.reduce((n, x) => n + assessQty(x), 0);
   const paid = app.status === '支払い完了';
   const parts = [
     { align: 1 }, { bold: true }, { text: db.settings.shopName || 'カードショップ' },
@@ -4963,9 +4971,10 @@ function buildAssessmentSheetSlip(app) {
     const it = (app.items || [])[x.itemIndex];
     const name = (it && it.name) || x.name || 'カード';
     const kind = it && it.cardId ? `（${kindDef(it.kind).label}）` : '';
-    parts.push({ lines: cpWrap(`${i + 1}. ${name}${kind}${x.unitIndex != null ? `（${x.unitIndex + 1}枚目）` : ''}`, 48) });
-    const priceText = x.price != null ? cpYen(x.price) + (itemTaxModeOf(app, x) === 'excl' ? '（税別）' : '') : '未査定';
-    parts.push({ lines: cpLineLR(`  状態：${x.grade || '―'}`, priceText, 48) });
+    const q = assessQty(x);
+    parts.push({ lines: cpWrap(`${i + 1}. ${name}${kind}${q > 1 ? ` × ${q}枚` : ''}`, 48) });
+    const priceText = x.price != null ? cpYen(assessLineTotal(x)) + (itemTaxModeOf(app, x) === 'excl' ? '（税別）' : '') : '未査定';
+    parts.push({ lines: cpLineLR(`  状態：${x.grade || '―'}${q > 1 && x.price != null ? `／1枚分 ${cpYen(x.price)}` : ''}`, priceText, 48) });
     if (x.note) parts.push({ lines: cpWrap(`  備考：${x.note}`, 48) });
     if (x.returnStatus) parts.push({ text: `  返却・辞退（${x.returnStatus}）` });
   });
@@ -4976,10 +4985,11 @@ function buildAssessmentSheetSlip(app) {
       const it = (app.items || [])[x.itemIndex];
       const name = (it && it.name) || x.name || 'カード';
       const kind = it && it.cardId ? `（${kindDef(it.kind).label}）` : '';
-      parts.push({ lines: cpWrap(`${name}${kind}（状態：${x.grade || '―'}・${x.returnStatus}）`, 48) });
-      parts.push({ lines: cpLineLR('', x.price != null ? cpYen(x.price) : '未査定', 48) });
+      const q = assessQty(x);
+      parts.push({ lines: cpWrap(`${name}${kind}${q > 1 ? ` × ${q}枚` : ''}（状態：${x.grade || '―'}・${x.returnStatus}）`, 48) });
+      parts.push({ lines: cpLineLR(q > 1 && x.price != null ? `  1枚分 ${cpYen(x.price)}` : '', x.price != null ? cpYen(assessLineTotal(x)) : '未査定', 48) });
     }
-    parts.push({ lines: cpLineLR(`返却・辞退分 合計（${retItems.length}枚）`, '-' + cpYen(retSum), 48) });
+    parts.push({ lines: cpLineLR(`返却・辞退分 合計（${retQty}枚）`, '-' + cpYen(retSum), 48) });
   }
   parts.push({ text: '-'.repeat(48) });
   parts.push({ lines: cpLineLR('査定合計', cpYen(app.totalAmount) + (app.taxMode === 'excl' ? '（税別）' : ''), 48) });
@@ -5366,7 +5376,7 @@ if (ensureCloudPrnt()) saveDB();
    対象は「支払い完了」の申込のみ。金額は実際に支払った額（paidAmount、
    無ければ返送分を除くお支払い額 payableAmount）で、ランク実績と同じ数え方。
    日付は支払い日時（paidAt、無い旧申込は申込日時）を日本時間の日付で数える。
-   種類別・カテゴリ別は返送分を除く査定明細（1枚ごとの査定額）の合計で、
+   種類別・カテゴリ別は返送分を除く査定明細（1枚分の査定額×枚数）の合計で、
    ランクアップ額・消費税の加算分は含まない。査定明細が無い旧申込は
    申込明細の掲載価格×数量で代用する */
 const ANALYTICS_PERIODS = ['today', 'week', 'month', 'lastMonth', 'year', 'all', 'custom'];
@@ -5475,9 +5485,9 @@ function buybackAnalytics(params, forceGranularity) {
       for (const x of a.assessmentItems) {
         if (x.returnStatus) continue; // 返送分は買取していないため数えない
         const it = (a.items || [])[x.itemIndex] || {};
-        kpi.copies += 1;
-        addBreakdown(kindMap, kindDef(it.kind || 'raw').label, yen(x.price), 1);
-        addBreakdown(categoryMap, it.category || '未分類', yen(x.price), 1);
+        kpi.copies += assessQty(x);
+        addBreakdown(kindMap, kindDef(it.kind || 'raw').label, assessLineTotal(x), assessQty(x));
+        addBreakdown(categoryMap, it.category || '未分類', assessLineTotal(x), assessQty(x));
       }
     } else {
       // 査定明細が無い旧申込は申込明細の掲載価格×数量で代用する
