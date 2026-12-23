@@ -239,7 +239,7 @@ img.thumb-s{width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px
 .recordTable>thead{display:table-header-group}
 .recordTable>thead th{border-bottom:.6mm solid #000;padding:0 0 2mm;text-align:left;font-weight:400}
 .recordTable>tbody>tr>td{padding:0;border:none}
-.recordHead{display:flex;justify-content:space-between;align-items:baseline;gap:4mm}
+.recordHead{display:flex;justify-content:space-between;align-items:baseline;gap:4mm;border-bottom:.6mm solid #000;padding-bottom:2mm;break-after:avoid}
 .recordHead .rhShop{font-size:11pt;font-weight:700}
 .recordHead .rhTitle{font-size:16pt;font-weight:800;letter-spacing:.08em}
 .recordHead .rhNum{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12pt;font-weight:800;white-space:nowrap}
@@ -256,6 +256,8 @@ img.thumb-s{width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px
 .recordBox img.rcSign{max-width:85mm;max-height:32mm;object-fit:contain;border:.3mm solid #999;background:#fff}
 .recordBox .rcNote{font-size:9pt;margin-top:4mm;border:.3mm solid #999;padding:2.5mm}
 .recordBox tr{break-inside:avoid}
+.recordBox h2{break-after:avoid}
+.printInlineStatus{font-size:16px;font-weight:700}
 /* 査定結果票（管理画面のみ・A4。店頭査定後にお客様へ渡す用。
    返却・辞退分（返送待ち／返送済み）は取り消し線＋別枠で示し、選び直して再印刷できる） */
 .assessSheet{color:#000;background:#fff;font-size:10.5pt;line-height:1.45}
@@ -1207,6 +1209,12 @@ tr.memberHit td{background:var(--acc-soft)}
         <button type="button" class="btn" onclick="printDisplayedHistoryRecords()">表示中をまとめて印刷</button>
         <label style="margin:0">取引記録：<select id="aHistoryRecordFilter" style="width:auto;margin:0" onchange="setHistoryRecordFilter(this.value)"><option value="all">すべて</option><option value="unprinted">未印刷</option><option value="printed">印刷済み</option></select></label>
         <button type="button" class="btn" onclick="printUnprintedDisplayedHistory()">未印刷をまとめて印刷</button>
+      </div>
+      <div class="card" style="margin:8px 0">
+        <b>期間でまとめて印刷</b>
+        <p class="mut" style="margin:4px 0">履歴（終わった申込）から、<b>支払い完了日</b>（無いものは申込日）で数えます。押すと準備して、大きな「印刷する」ボタンが出ます。</p>
+        <div class="row" style="flex-wrap:wrap;gap:8px" id="aHistoryPeriodPrint"></div>
+        <div id="aHistoryPrintStatus" class="printInlineStatus" aria-live="polite"></div>
       </div>
       <div id="aHistory"></div>
       </div>
@@ -3463,10 +3471,10 @@ function doPrint(label){
   try{window.print();return true;}
   catch(e){printError((label||'印刷')+'の印刷画面を開けませんでした：'+e.message+'。もう一度ボタンを押してください');return false;}
 }
-let printReadyAction=null;
-function showPrintReady(title,desc,onPrint){
+let printReadyAction=null, printReadyCancel=null;
+function showPrintReady(title,desc,onPrint,onCancel){
   closePrintReady();
-  printReadyAction=onPrint;
+  printReadyAction=onPrint; printReadyCancel=onCancel||null;
   const wrap=document.createElement('div');
   wrap.id='printReadyWrap'; wrap.className='cropWrap';
   wrap.setAttribute('role','dialog'); wrap.setAttribute('aria-label',title);
@@ -3481,13 +3489,41 @@ function showPrintReady(title,desc,onPrint){
     const act=printReadyAction; closePrintReady();
     if(act)act();
   };
-  wrap.querySelector('#printReadyCancel').onclick=()=>{closePrintReady();msg('印刷をやめました');};
+  wrap.querySelector('#printReadyCancel').onclick=()=>{const c=printReadyCancel;closePrintReady();if(c)c();else msg('印刷をやめました');};
   setTimeout(()=>{const b=document.getElementById('printReadyBtn');if(b)b.focus();},60);
 }
 function closePrintReady(){
-  printReadyAction=null;
+  printReadyAction=null; printReadyCancel=null;
   const w=document.getElementById('printReadyWrap');
   if(w)w.remove();
+}
+/* 印刷準備中／失敗をその場（ダイアログ）に出す。準備が止まって無反応に見えないようにする */
+function showPrintPreparing(title,desc){
+  closePrintReady();
+  const wrap=document.createElement('div');
+  wrap.id='printReadyWrap'; wrap.className='cropWrap';
+  wrap.setAttribute('role','dialog'); wrap.setAttribute('aria-label',title);
+  wrap.innerHTML=`<div class="cropPanel" style="text-align:center">
+    <div style="font-size:22px;font-weight:800;margin:6px 0">${esc(title)}</div>
+    <p class="mut" style="font-size:16px" id="printPreparingDesc">${esc(desc)}</p>
+  </div>`;
+  document.body.appendChild(wrap);
+}
+function showPrintFailed(title,desc,onRetry){
+  closePrintReady();
+  const wrap=document.createElement('div');
+  wrap.id='printReadyWrap'; wrap.className='cropWrap';
+  wrap.setAttribute('role','dialog'); wrap.setAttribute('aria-label',title);
+  wrap.innerHTML=`<div class="cropPanel" style="text-align:center">
+    <div style="font-size:22px;font-weight:800;margin:6px 0;color:#c8102e">${esc(title)}</div>
+    <p style="font-size:16px" id="printFailedDesc">${esc(desc)}</p>
+    ${onRetry?'<button type="button" class="btn primary" id="printRetryBtn" style="width:100%;font-size:22px;padding:18px;font-weight:800">もう一度準備する</button>':''}
+    <button type="button" class="btn" id="printFailedClose" style="width:100%;font-size:17px;padding:14px;margin-top:10px">閉じる</button>
+  </div>`;
+  document.body.appendChild(wrap);
+  const rb=wrap.querySelector('#printRetryBtn');
+  if(rb)rb.onclick=()=>{closePrintReady();onRetry();};
+  wrap.querySelector('#printFailedClose').onclick=()=>closePrintReady();
 }
 /* ---- バーコードリーダーの拾い読み（§96）----
    何もないところ（入力欄にフォーカスがない状態）で読んでも反応する。
@@ -3751,11 +3787,11 @@ function renderStoreWizard(){
     const bankPending=bankPaymentPending(app);
     title=`5 ${returnPending?(bankPending?'返却確認・振込待ち':'返却確認'):(bankPending?'振込待ち':'振込不要・完了手続き')}：番号札${esc(queueTicketNo(app))}（${esc(app.customer?app.customer.name:'')} 様）`;
     desc=returnPending
-      ?'辞める分を返したら、下の行をタップしてチェックしてください（その場で記録されます）。'+(bankPending?'全部チェックすると振込待ち一覧へ進みます。振込が終わったら振込待ち一覧で振込写真を付けて完了にします。':'振込する分はありません。全部チェックすると完了手続きへ進みます。')+'完了になるまで店頭進行中に残ります。'
+      ?'辞める分を全部返したら、下の大きな「全部返却した」を押してください（チェックは不要です）。1つずつ確認したいときだけ行をタップしてチェックし、全部付いたら「確定して次へ」を押してください。チェックだけでは確定・移動しません。'+(bankPending?'確定すると振込待ち一覧へ進みます。振込が終わったら振込待ち一覧で振込写真を付けて完了にします。':'振込する分はありません。確定すると完了手続きへ進みます。')+'完了になるまで店頭進行中に残ります。'
       :bankPending?`お支払い額 ${yen(app.payableAmount)}。振込が終わったら振込待ち一覧で振込写真を付けて完了にしてください。完了になるまで店頭進行中に残ります。`
       :'振込する分はありません（現金・支払い済み・振込額0円のいずれか）。次へ進んでください。';
     action=returnPending
-      ?big('辞める分の返却を確認する',`confirmReturnWizard('${app.id}')`,'green')
+      ?big('全部返却した',`returnAllAndConfirm('wiz','${app.id}')`,'green')
       :bankPending?big('振込待ち一覧へ',`openStorePayment('${app.id}')`,'green')
       :big('次へ進む',`goNextAfterStoreDone('${app.id}','振込する分はありません。')`,'green');
     extra=adminFinalCheckHtml(app,'wiz');
@@ -4180,6 +4216,7 @@ function renderAdminHistory(){
   const list=base.filter(a=>appMatchesSearch(a,historySearch)&&recordFilterMatch(a,historyRecordFilter));
   historyDisplayedIds=list.map(a=>a.id);
   updateHistoryRecordPrintBtn();
+  renderHistoryPeriodPrint(base);
   $('#aHistory').innerHTML=list.length? list.map(a=>adminAppRowHtml(a,'history')).join('')
     : `<p class="mut">${historySearch?'検索に合う申込はありません。':'終わった申込はまだありません。'}</p>`;
 }
@@ -5156,10 +5193,14 @@ function adminFinalCheckHtml(a,ctx){
   const canPaper=a.status==='査定額提示済み'&&!nothing;
   const accepted=['成立・振込待ち','振込手続き中','承諾済み'].includes(a.status);
   if(!canPaper&&!accepted&&!decl.length&&!nothing)return '';
+  const checkedN=decl.filter(x=>x.returnStatus==='返送済み').length;
   const checks=decl.length?`<div style="background:#fff7e6;border:1px solid #e5c07b;border-radius:8px;padding:10px;margin-top:8px">
-    <b>辞めるカードを返しましたか？</b><br><span class="mut">${nothing?'辞める分をお客様へ返したらチェックしてください。':'最後のA4を出した後、辞める分をお客様へ返したらチェックしてください。'}全部チェックすると完了できます。</span>
+    <b>辞めるカードを返しましたか？</b><br><span class="mut">全部返したら「全部返却した」だけでOKです（チェック不要）。1つずつ確認したいときだけチェックしてください。チェックだけでは確定・移動しません。</span>
+    ${ctx!=='wiz'||nothing?`<button type="button" class="btn green" id="retAllBtn-${ctx}-${a.id}" style="width:100%;font-size:21px;padding:16px;font-weight:800;margin:10px 0" onclick="returnAllAndConfirm('${ctx}','${a.id}')">全部返却した</button>`:''}
     ${assessPhotoNoteHtml(a,true)}
     ${decl.map(x=>`<label class="retCheckRow" for="retCheck-${ctx}-${a.id}-${x._i}"><input type="checkbox" id="retCheck-${ctx}-${a.id}-${x._i}" class="retCheck-${ctx}-${a.id}" data-idx="${x._i}" ${x.returnStatus==='返送済み'?'checked':''} onchange="onReturnCheckTap(this,'${ctx}','${a.id}')"><span class="retCheckText">${esc(x.name)}${x.grade?`（状態${esc(x.grade)}）`:''} × ${assessDeclineQty(x)}枚 を返した</span></label>`).join('')}
+    <p id="retCheckState-${ctx}-${a.id}" style="font-weight:700;margin:8px 0" aria-live="polite">チェック ${checkedN}/${decl.length}件${checkedN<decl.length?`（未確認あと${decl.length-checkedN}件）— まだ確定していません`:'（全部チェック済み）— 「確定して次へ」を押すと記録して進みます'}</p>
+    <button type="button" class="btn green" id="retConfirmBtn-${ctx}-${a.id}" style="width:100%;font-size:19px;padding:14px;font-weight:800" ${checkedN<decl.length?'disabled':''} onclick="confirmReturnSelection('${ctx}','${a.id}')">確定して次へ</button>
     <p class="retCheckMsg" id="retCheckMsg-${ctx}-${a.id}" aria-live="polite"></p>
   </div>`:'';
   const allDone=!decl.length||decl.every(x=>x.returnStatus==='返送済み');
@@ -5175,7 +5216,6 @@ function adminFinalCheckHtml(a,ctx){
     ${canPaper?`<button type="button" class="btn green" id="paperBtn-${ctx}-${a.id}" style="font-size:17px;padding:12px 18px" ${allDone?'':'disabled'} onclick="acceptPaper('${a.id}','${ctx}')">紙サイン済み・完了にする</button>
     <span class="mut">店用の紙にサインをもらったら完了です（お客様の画面でのサインは不要です）${a.method==='store'?'。振込を選ぶと振込待ちになり、後で振込写真で完了します':''}</span>
     ${a.method==='store'?`<button type="button" class="btn" onclick="declineScanApp('${a.id}')">買取なし・全部返却する</button>`:''}`:''}
-    ${accepted&&decl.length&&!allDone?`<button type="button" class="btn green" id="paperBtn-${ctx}-${a.id}" style="font-size:17px;padding:12px 18px" disabled onclick="confirmReturned('${a.id}','${ctx}')">返したことを記録して完了へ</button>`:''}
     ${a.paperSignedAt?`<span class="mut">紙サイン済み（${fmtDate(a.paperSignedAt)}${payMethodLabel(a)?`／支払い方法：${payMethodLabel(a)}`:''}）</span>`:''}
     ${a.idCheckedAt?`<span class="mut">身分証確認済み（${fmtDate(a.idCheckedAt)}）${a.returnedCompletedAt?`／返却完了（${fmtDate(a.returnedCompletedAt)}）`:''}</span>`:''}
     </div></div>`;
@@ -5184,12 +5224,16 @@ window.updatePaperBtn=(ctx,aid)=>{
   const boxes=[...document.querySelectorAll(`.retCheck-${ctx}-${aid}`)];
   const idBox=document.getElementById(`idCheck-${ctx}-${aid}`);
   const btn=document.getElementById(`paperBtn-${ctx}-${aid}`);
-  if(btn){
-    const wasDisabled=btn.disabled;
-    btn.disabled=!(boxes.every(b=>b.checked)&&(!idBox||idBox.checked));
-    /* 全部返したチェックが付いたら、完了ボタンへすぐ飛ぶ */
-    if(wasDisabled&&!btn.disabled)scrollFocusEl(btn,btn,'center');
-  }
+  if(btn)btn.disabled=!(boxes.every(b=>b.checked)&&(!idBox||idBox.checked));
+  /* 状態表示と「確定して次へ」の有効化だけ。全部チェックしても
+     勝手に確定・移動・スクロールしない（§122） */
+  const checkedN=boxes.filter(b=>b.checked).length;
+  const state=document.getElementById(`retCheckState-${ctx}-${aid}`);
+  if(state&&boxes.length)state.textContent=checkedN<boxes.length
+    ?`チェック ${checkedN}/${boxes.length}件（未確認あと${boxes.length-checkedN}件）— まだ確定していません`
+    :`チェック ${checkedN}/${boxes.length}件（全部チェック済み）— 「確定して次へ」を押すと記録して進みます`;
+  const confirmBtn=document.getElementById(`retConfirmBtn-${ctx}-${aid}`);
+  if(confirmBtn)confirmBtn.disabled=!(boxes.length&&checkedN===boxes.length);
 };
 function checkedReturnedIndexes(ctx,aid){
   return [...document.querySelectorAll(`.retCheck-${ctx}-${aid}`)].filter(b=>b.checked).map(b=>parseInt(b.dataset.idx,10));
@@ -5219,12 +5263,11 @@ window.completeStoreReturn=async(aid,ctx)=>{
     await goNextAfterStoreDone(aid,'身分証を確認して返却完了にしました。');
   }catch(e){msg(e.message);}
 };
-/* 返却確認（§113）：チェック行をタップしたらその場でサーバーへ記録する。
-   以前はチェックが下の完了ボタンを有効にするだけで、緑の大きなボタンも
-   スクロールするだけだったため「確認しても進まない／押しても無理」に見えた。
-   全部チェックしたら自動で次へ進み、未チェックで緑ボタンを押したら
-   チェック行を光らせて「チェックして」とその場に出す（死んだボタンを無くす） */
-const retCheckBusy=new Set();
+/* 返却確認（§122）：全部返したら「全部返却した」ボタンだけでよい
+   （チェック不要・押すと全件チェック＋記録＋次へ）。
+   1つずつ確認したいときの個別チェックは下書きで、全部付いても
+   勝手に確定・移動しない。状態（チェックN/M件・まだ確定していない）を
+   出し、「確定して次へ」を押したときだけ記録して進む */
 function retBoxes(ctx,aid){return [...document.querySelectorAll(`.retCheck-${ctx}-${aid}`)];}
 function setRetCheckMsg(ctx,aid,text){
   const el=document.getElementById(`retCheckMsg-${ctx}-${aid}`);
@@ -5272,7 +5315,7 @@ async function advanceAfterReturnRecorded(ctx,aid){
       return;
     }
     const btn=document.getElementById(`paperBtn-${ctx}-${aid}`);
-    setRetCheckMsg(ctx,aid,'全部返しました。「身分証を確認して返却完了にする」を押してください。');
+    setRetCheckMsg(ctx,aid,'返却を記録しました。「身分証を確認して返却完了にする」を押してください。');
     msg('全部返しました。「身分証を確認して返却完了にする」を押してください',1);
     if(btn)scrollFocusEl(btn,btn,'center');
     return;
@@ -5283,79 +5326,79 @@ async function advanceAfterReturnRecorded(ctx,aid){
   msg('辞める分を全部返したことを記録しました。紙サイン済み・完了にするを押してください',1);
   if(btn)scrollFocusEl(btn,btn,'center');
 }
-window.onReturnCheckTap=async(el,ctx,aid)=>{
-  const idx=parseInt(el.dataset.idx,10);
-  const checked=el.checked;
-  updatePaperBtn(ctx,aid);
-  const key=aid+':'+idx;
-  if(retCheckBusy.has(key))return;
-  retCheckBusy.add(key);
-  el.disabled=true;
+window.onReturnCheckTap=(el,ctx,aid)=>{
+  /* 個別チェックは下書きのみ：サーバーへ記録せず、全部付いても進まない */
+  syncRetCheckboxes(aid,parseInt(el.dataset.idx,10),el.checked,el);
+  for(const c of retCheckCtxs(aid))updatePaperBtn(c,aid);
+  const boxes=retBoxes(ctx,aid);
+  const rest=boxes.filter(b=>!b.checked).length;
+  setRetCheckMsg(ctx,aid,rest?`未確認あと${rest}件（まだ確定していません）`:'全部チェック済みです。「確定して次へ」を押すと記録して進みます');
+};
+function retCheckCtxs(aid){
+  const ctxs=new Set();
+  for(const b of document.querySelectorAll('input[type="checkbox"][data-idx]')){
+    const m=b.className.match(new RegExp('retCheck-([^-]+)-'+aid+'\\b'));
+    if(m)ctxs.add(m[1]);
+  }
+  return [...ctxs];
+}
+const retConfirmBusy=new Set();
+window.confirmReturnSelection=async(ctx,aid)=>{
+  if(retConfirmBusy.has(aid))return;
+  const boxes=retBoxes(ctx,aid);
+  const idBox=document.getElementById(`idCheck-${ctx}-${aid}`);
+  if(boxes.some(b=>!b.checked)){
+    flashUncheckedRetChecks(ctx,aid);
+    const text='未確認の分があります。全部返したら「全部返却した」を押すか、行をタップして全部チェックしてから「確定して次へ」を押してください。';
+    setRetCheckMsg(ctx,aid,text); msg(text); return;
+  }
+  /* 買取なし＋身分証確認済みは返却完了まで一気に進む */
+  if(idBox&&idBox.checked){await completeStoreReturn(aid,ctx);return;}
+  retConfirmBusy.add(aid);
+  const btns=[document.getElementById(`retConfirmBtn-${ctx}-${aid}`),document.getElementById(`retAllBtn-${ctx}-${aid}`),document.getElementById('wizardMainBtn')].filter(Boolean);
+  for(const b of btns){b.disabled=true;}
+  const confirmBtn=document.getElementById(`retConfirmBtn-${ctx}-${aid}`);
+  if(confirmBtn)confirmBtn.textContent='記録しています…';
   try{
-    await api(`/api/admin/applications/${aid}/return-item`,{method:'POST',headers:aHead(),
-      body:JSON.stringify({index:idx,returnStatus:checked?'返送済み':'返送待ち'})});
-    syncRetCheckboxes(aid,idx,checked,el);
+    for(const idx of checkedReturnedIndexes(ctx,aid)){
+      await api(`/api/admin/applications/${aid}/return-item`,{method:'POST',headers:aHead(),body:JSON.stringify({index:idx,returnStatus:'返送済み'})});
+    }
     const app=findAppForBankCheck(aid);
-    if(app&&app.assessmentItems&&app.assessmentItems[idx])app.assessmentItems[idx].returnStatus=checked?'返送済み':'返送待ち';
-    updatePaperBtn(ctx,aid);
-    const boxes=retBoxes(ctx,aid);
-    const rest=boxes.filter(b=>!b.checked).length;
-    if(checked&&boxes.length&&rest===0){await advanceAfterReturnRecorded(ctx,aid);return;}
-    const text=checked?`返したことを記録しました（未確認あと${rest}件）`:'返却確認を取り消しました（返送待ちに戻しました）';
-    setRetCheckMsg(ctx,aid,text);
-    msg(text,1);
+    if(app&&app.assessmentItems)for(const idx of checkedReturnedIndexes(ctx,aid))
+      if(app.assessmentItems[idx])app.assessmentItems[idx].returnStatus='返送済み';
+    await advanceAfterReturnRecorded(ctx,aid);
   }catch(e){
-    el.checked=!checked;
-    syncRetCheckboxes(aid,idx,!checked,el);
-    updatePaperBtn(ctx,aid);
     setRetCheckMsg(ctx,aid,'記録できませんでした：'+e.message);
     msg('返却確認を記録できませんでした：'+e.message);
-  }finally{
-    retCheckBusy.delete(key);
-    if(el.isConnected)el.disabled=false;
+    for(const b of btns)if(b.isConnected)b.disabled=false;
+    if(confirmBtn&&confirmBtn.isConnected)confirmBtn.textContent='確定して次へ';
+    updatePaperBtn(ctx,aid);
+  }finally{retConfirmBusy.delete(aid);}
+};
+window.returnAllAndConfirm=async(ctx,aid)=>{
+  /* 全部返却はこのボタンだけでよい：全件チェックして記録・次へ */
+  for(const b of retBoxes(ctx,aid))b.checked=true;
+  for(const c of retCheckCtxs(aid)){
+    for(const b of retBoxes(c,aid))b.checked=true;
+    updatePaperBtn(c,aid);
   }
+  setRetCheckMsg(ctx,aid,'全部返却として確定します…');
+  await confirmReturnSelection(ctx,aid);
 };
 window.confirmReturnWizard=async(aid)=>{
+  /* 互換：身分証確認・返却の手順ボタン。チェック状態で確定へ進む */
   const ctx='wiz';
   const boxes=retBoxes(ctx,aid);
   const idBox=document.getElementById(`idCheck-${ctx}-${aid}`);
   if(!boxes.length&&!idBox){await advanceAfterReturnRecorded(ctx,aid);return;}
-  const missing=flashUncheckedRetChecks(ctx,aid);
-  if(missing){
-    const text='辞めるカードを返したら、上の行をタップしてチェックを付けてください'+(idBox&&!idBox.checked?'（身分証の確認も）':'')+'。全部チェックすると次へ進みます。';
-    setRetCheckMsg(ctx,aid,text);
-    msg(text);
-    return;
+  if(boxes.some(b=>!b.checked)||(idBox&&!idBox.checked)){
+    flashUncheckedRetChecks(ctx,aid);
+    const text='身分証の確認にチェックし、辞める分を全部返したら「全部返却した」を押してください（1つずつチェックした場合は「確定して次へ」）。';
+    setRetCheckMsg(ctx,aid,text); msg(text); return;
   }
-  const btn=document.getElementById('wizardMainBtn');
-  if(btn){btn.disabled=true;btn.textContent='記録しています…';}
-  try{
-    for(const idx of checkedReturnedIndexes(ctx,aid)){
-      await api(`/api/admin/applications/${aid}/return-item`,{method:'POST',headers:aHead(),body:JSON.stringify({index:idx,returnStatus:'返送済み'})});
-    }
-    if(idBox){await completeStoreReturn(aid,ctx);return;}
-    await advanceAfterReturnRecorded(ctx,aid);
-  }catch(e){
-    setRetCheckMsg(ctx,aid,'記録できませんでした：'+e.message);
-    msg('返却確認を記録できませんでした：'+e.message);
-    if(btn&&btn.isConnected){btn.disabled=false;btn.textContent='辞める分の返却を確認する';}
-  }
+  await confirmReturnSelection(ctx,aid);
 };
-window.confirmReturned=async(aid,ctx)=>{
-  const missing=flashUncheckedRetChecks(ctx,aid);
-  if(missing){
-    const text='辞めるカードを返したら、行をタップしてチェックを付けてください。全部チェックすると次へ進みます。';
-    setRetCheckMsg(ctx,aid,text);
-    msg(text);
-    return;
-  }
-  try{
-    for(const idx of checkedReturnedIndexes(ctx,aid)){
-      await api(`/api/admin/applications/${aid}/return-item`,{method:'POST',headers:aHead(),body:JSON.stringify({index:idx,returnStatus:'返送済み'})});
-    }
-    await advanceAfterReturnRecorded(ctx,aid);
-  }catch(e){msg(e.message);}
-};
+window.confirmReturned=async(aid,ctx)=>{await confirmReturnSelection(ctx,aid);};
 /* 郵送サインの自動反映（§103）：お客様が自分の画面でサインしても管理画面は
    古いままだったため、郵送で査定額提示済み（サイン待ち）がある間は10秒ごとに
    読み直し、サインが届いたら知らせる。入力中・全画面サイン中・連続撮影中・
@@ -5564,11 +5607,11 @@ function askLabelPrinted(){
   const cardIds=pendingLabelPrint.cardIds; pendingLabelPrint=null;
   if(!cardIds.length)return;
   if(!confirm('ラベルを印刷しましたか？（'+cardIds.length+'件）\n印刷できた場合は「OK」、キャンセルした・印刷していない場合は「キャンセル」を押してください。OKのときだけ印刷済みとして記録します。')){
-    msg('印刷済みには記録しませんでした'); return;
+    msg('印刷済みには記録しませんでした'); recordPrintStatus('印刷済みには記録しませんでした'); return;
   }
   api('/api/admin/labels/mark-printed',{method:'POST',headers:aHead(),body:JSON.stringify({cardIds})})
     .then(r=>{applyLabelUpdates(r);msg('印刷済みとして記録しました',1);})
-    .catch(e=>msg('印刷済みの記録に失敗しました：'+e.message));
+    .catch(e=>{msg('印刷済みの記録に失敗しました：'+e.message);recordPrintStatus('印刷済みの記録に失敗しました：'+e.message);});
 }
 window.addEventListener('afterprint',()=>askLabelPrinted());
 window.addEventListener('focus',()=>{if(pendingLabelPrint&&Date.now()-pendingLabelPrint.startedAt>800)askLabelPrinted();});
@@ -5788,68 +5831,153 @@ function recordSheetHtml(a,opts){
     `<h2>経過</h2><table><tr><th style="width:42mm">日時</th><th>内容</th></tr>`+
     events.map(e=>`<tr><td>${esc(fmtDate(e[0]))}</td><td>${esc(e[1])}</td></tr>`).join('')+'</table>'+
     `<p class="rcNote">本記録は、古物営業法に基づく本人確認および取引記録の保管のために印刷したものです。個人情報を含むため、取扱いには十分ご注意ください。印刷日時：${esc(o.nowText||'')}</p>`;
-  return `<div class="recordSheet"><table class="recordTable"><thead><tr><th><div class="recordHead">`+
+  /* 外側を巨大な表セルにするとiPhoneの印刷で途中で切れることがあるため通常の流れで出す */
+  return `<div class="recordSheet"><div class="recordHead">`+
     `<span class="rhShop">${esc(o.shopName||'カードショップ')}</span><span class="rhTitle">買取取引記録</span>`+
-    `<span class="rhNum">${esc(a.number)}${o.total>1?`（${o.index+1} / ${o.total}件）`:''}</span></div></th></tr></thead>`+
-    `<tbody><tr><td><div class="recordBox">${body}</div></td></tr></tbody></table></div>`;
+    `<span class="rhNum">${esc(a.number)}${o.total>1?`（${o.index+1} / ${o.total}件）`:''}</span></div>`+
+    `<div class="recordBox">${body}</div></div>`;
 }
 /* 取引記録の印刷本体（単体・複数共通）。本人確認の詳細は管理APIから取得し、
    画像を含める選択のときだけ管理トークン付き経路で blob 化して埋め込む */
-async function printTransactionRecords(ids,includeIdImage){
+/* 期間でまとめて印刷（§123）：履歴（終わった申込）を支払い完了日
+   （無いものは申込日）で数える。今日／1週間分（今日含む7日）／
+   1ヶ月分（1か月前から今日）／印刷してないの（未印刷）／全部 */
+const RECORD_PERIODS=[
+  {key:'today',label:'今日'},
+  {key:'week',label:'1週間分'},
+  {key:'month',label:'1ヶ月分'},
+  {key:'unprinted',label:'印刷してないの'},
+  {key:'all',label:'全部'},
+];
+function recordDateOf(a){return a.paidAt||a.createdAt||null;}
+function jstDayStart(d){
+  const t=new Date(d.getTime()+9*3600*1000);
+  return Date.UTC(t.getUTCFullYear(),t.getUTCMonth(),t.getUTCDate())-9*3600*1000;
+}
+function recordPeriodApps(base,key,now){
+  const list=(base||[]).filter(a=>appIsFinished(a));
+  if(key==='all')return list;
+  if(key==='unprinted')return list.filter(a=>!a.recordPrintedAt);
+  const todayStart=jstDayStart(now||new Date());
+  let from=todayStart;
+  if(key==='week')from=todayStart-6*86400000;
+  else if(key==='month'){
+    const t=new Date(todayStart+9*3600*1000);
+    from=Date.UTC(t.getUTCFullYear(),t.getUTCMonth()-1,t.getUTCDate())-9*3600*1000;
+  }
+  return list.filter(a=>{
+    const d=recordDateOf(a); if(!d)return false;
+    const ms=new Date(d).getTime();
+    return ms>=from&&ms<todayStart+86400000;
+  });
+}
+function renderHistoryPeriodPrint(base){
+  const el=document.getElementById('aHistoryPeriodPrint');
+  if(!el)return;
+  el.innerHTML=RECORD_PERIODS.map(pr=>{
+    const n=recordPeriodApps(base,pr.key).length;
+    return `<button type="button" class="btn${pr.key==='unprinted'?' primary':''}" style="font-size:17px;padding:14px 18px;font-weight:800" ${n?'':'disabled'} onclick="printHistoryPeriodRecords('${pr.key}')">${pr.label}（${n}件）</button>`;
+  }).join('');
+}
+window.printHistoryPeriodRecords=key=>{
+  const pr=RECORD_PERIODS.find(x=>x.key===key);
+  const apps=recordPeriodApps(adminData?adminData.applications:[],key);
+  const st=document.getElementById('aHistoryPrintStatus');
+  if(!apps.length){
+    if(st)st.innerHTML=`<div class="err">${pr?pr.label:key}の取引記録はありません。</div>`;
+    return;
+  }
+  const cb=$('#aHistoryRecordIdImg');
+  printTransactionRecords(apps.map(a=>a.id),!cb||cb.checked,pr?pr.label:'');
+};
+function recordPrintStatus(t,ok){
+  const st=document.getElementById('aHistoryPrintStatus');
+  if(st)st.innerHTML=t?`<div class="${ok?'ok':'err'}">${esc(t)}</div>`:'';
+}
+function withTimeout(promise,ms,label){
+  return Promise.race([promise,new Promise((_,rej)=>setTimeout(()=>rej(new Error((label||'通信')+'が時間内に終わりませんでした')),ms))]);
+}
+async function printTransactionRecords(ids,includeIdImage,periodLabel){
   const apps=(ids||[]).map(id=>(adminData&&adminData.applications||[]).find(a=>a.id===id)).filter(Boolean);
-  if(!apps.length){printError('印刷する申込が選択されていません。申込を選んでから押してください');return;}
-  if(apps.length>100){printError('一度に印刷できる取引記録は100件までです。検索で絞ってから印刷してください');return;}
-  msg(`取引記録${apps.length}件の印刷を準備しています…`,1);
+  const retry=()=>printTransactionRecords(ids,includeIdImage,periodLabel);
+  if(!apps.length){
+    recordPrintStatus('印刷する申込が選択されていません。申込を選んでから押してください');
+    showPrintFailed('取引記録を印刷できません','印刷する申込が選択されていません。申込を選んでから押してください。',null);
+    return;
+  }
+  if(apps.length>100){
+    recordPrintStatus('一度に印刷できる取引記録は100件までです（'+apps.length+'件）。期間を短くするか検索で絞ってください');
+    showPrintFailed('取引記録を印刷できません','一度に印刷できる取引記録は100件までです（'+apps.length+'件）。期間を短くするか検索で絞ってから押してください。',null);
+    return;
+  }
+  const label=(periodLabel?periodLabel+'の':'')+'取引記録 '+apps.length+'件';
+  showPrintPreparing(label+'の印刷を準備しています…','本人確認画像と明細を集めています。そのままお待ちください。');
+  recordPrintStatus(label+'の印刷を準備しています…',1);
+  msg(label+'の印刷を準備しています…',1);
   const blobUrls=[];
+  const warnings=[];
+  let printed=false;
+  const cleanup=()=>{blobUrls.forEach(u=>URL.revokeObjectURL(u));blobUrls.length=0;};
   try{
     let idvByMember={};
     try{
-      const r=await api('/api/admin/id-verifications',{headers:aHead()});
+      const r=await withTimeout(api('/api/admin/id-verifications',{headers:aHead()}),10000,'本人確認の取得');
       [...(r.pending||[]),...(r.verified||[])].forEach(v=>{idvByMember[v.id]=v;});
-    }catch(e){ /* 本人確認の詳細が取れなくても記録自体は印刷する */ }
+    }catch(e){ warnings.push('本人確認の詳細を取得できませんでした（記録自体は印刷できます）'); }
     const idImageByMember={};
     if(includeIdImage){
       for(const a of apps){
         const v=a.memberId?idvByMember[a.memberId]:null;
         if(v&&v.hasImage&&!(a.memberId in idImageByMember)){
           try{
-            const url=URL.createObjectURL(await fetchIdImageBlob(a.memberId));
+            const url=URL.createObjectURL(await withTimeout(fetchIdImageBlob(a.memberId),10000,'本人確認画像の取得'));
             blobUrls.push(url); idImageByMember[a.memberId]=url;
-          }catch(e){ idImageByMember[a.memberId]=''; }
+          }catch(e){ idImageByMember[a.memberId]=''; warnings.push('本人確認画像を1件取得できませんでした（画像なしで印刷できます）'); }
         }
       }
     }
     const nowText=new Date().toLocaleString('ja-JP');
-    const area=setPrintArea('record',apps.map((a,i)=>recordSheetHtml(a,{
+    const html=apps.map((a,i)=>recordSheetHtml(a,{
       shopName:adminData.settings&&adminData.settings.shopName,
       nowText,index:i,total:apps.length,includeIdImage:!!includeIdImage,
       idVerify:a.memberId?idvByMember[a.memberId]||null:null,
       idImageUrl:a.memberId?idImageByMember[a.memberId]||'':'',
-    })).join(''));
-    /* 画像（サイン・証跡・本人確認）の読み込みを待ってから印刷する（最大5秒） */
+    })).join('');
+    if(!html.trim()||html.indexOf('買取取引記録')<0)throw new Error('印刷する内容を作れませんでした');
+    const area=setPrintArea('record',html);
+    const sheetCount=area.querySelectorAll('.recordSheet').length;
+    if(sheetCount!==apps.length)throw new Error('印刷する内容が途中で切れました（'+sheetCount+'/'+apps.length+'件）');
+    /* 画像（サイン・証跡・本人確認）の読み込みを待つ（最大5秒。失敗した画像で止めない） */
     await Promise.race([
       Promise.all([...area.querySelectorAll('img')].map(img=>img.complete?Promise.resolve()
         :new Promise(res=>{img.onload=res;img.onerror=res;}))),
       new Promise(res=>setTimeout(res,5000)),
     ]);
-    /* 準備（画像取得など）が非同期のため、そのまま window.print() すると
-       iPhoneで印刷画面が開かないことがある。大きなボタンを出してタップで印刷する */
-    const ids=apps.map(a=>a.id);
-    showPrintReady(`取引記録 ${apps.length}件の準備ができました`,
-      '用紙A4・倍率100%で印刷します。個人情報を含むため保管にご注意ください。',
+    const broken=[...area.querySelectorAll('img')].filter(img=>img.complete&&img.naturalWidth===0).length;
+    if(broken)warnings.push('読み込めない画像が'+broken+'件あります（その画像だけ出ません）');
+    /* 準備が非同期のため、そのまま window.print() するとiPhoneで印刷画面が
+       開かないことがある。大きな「印刷する」をタップした中で印刷する。
+       blob URLは印刷／やめるまで消さない（準備後に待っても画像が消えない） */
+    const printIds=apps.map(a=>a.id);
+    recordPrintStatus(label+'の準備ができました。下の大きな「印刷する」を押してください。',1);
+    showPrintReady(label+'の準備ができました',
+      '用紙A4・倍率100%で印刷します。個人情報を含むため保管にご注意ください。'+(warnings.length?' ※'+[...new Set(warnings)].join('。'):''),
       ()=>{
-        msg(`取引記録${apps.length}件を印刷します（用紙A4・倍率100%）`,1);
-        /* ここでは記録しない。印刷後に確認（askRecordPrinted）でOKのときだけ印刷済みとして記録する */
-        pendingRecordPrint={ids,startedAt:Date.now()};
-        if(!doPrint('取引記録'))pendingRecordPrint=null;
-      });
-  }catch(e){printError('取引記録の印刷に失敗しました：'+e.message+'。もう一度押してください');}
-  finally{
-    if(blobUrls.length){
-      const revoke=()=>blobUrls.forEach(u=>URL.revokeObjectURL(u));
-      window.addEventListener('afterprint',revoke,{once:true});
-      setTimeout(revoke,120000);
-    }
+        printed=true;
+        msg(label+'を印刷します（用紙A4・倍率100%）',1);
+        recordPrintStatus(label+'の印刷画面を開きます。印刷できたら確認で「OK」を押してください。',1);
+        pendingRecordPrint={ids:printIds,startedAt:Date.now()};
+        if(!doPrint('取引記録')){pendingRecordPrint=null;cleanup();showPrintFailed('印刷画面を開けませんでした','もう一度準備してから「印刷する」を押してください。',retry);}
+        else{
+          window.addEventListener('afterprint',cleanup,{once:true});
+          setTimeout(cleanup,180000);
+        }
+      },
+      ()=>{cleanup();recordPrintStatus('印刷をやめました');msg('印刷をやめました');});
+  }catch(e){
+    cleanup();
+    recordPrintStatus('取引記録の印刷に失敗しました：'+e.message);
+    showPrintFailed('取引記録を印刷できませんでした',e.message+'。もう一度準備してください。',retry);
   }
 }
 window.printTransactionRecord=(aid,checkboxId)=>{
@@ -5901,6 +6029,7 @@ function askRecordPrinted(){
       });
       renderAdminApps(); renderAdminHistory();
       msg('取引記録を印刷済みとして記録しました（'+(r.updated||[]).length+'件）',1);
+      recordPrintStatus('取引記録を印刷済みとして記録しました（'+(r.updated||[]).length+'件）',1);
     })
     .catch(e=>msg('印刷済みの記録に失敗しました：'+e.message));
 }
