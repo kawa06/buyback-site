@@ -519,6 +519,16 @@ footer{padding-bottom:8px}
 .barcodeZoomOverlay .bzCode svg{display:block;width:100%;height:min(46vh,420px);shape-rendering:crispEdges}
 .barcodeZoomOverlay .bzNumber{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:clamp(24px,7vw,40px);font-weight:700;letter-spacing:.18em;margin-top:16px;text-align:center}
 .barcodeZoomOverlay .bzHint{font-size:13px;color:#444;margin:18px 0 0;text-align:center;line-height:1.6}
+/* 品物写真の拡大表示（§108）：査定待ち・査定表・マイページ等どこでもタップで大きく、タップで閉じる */
+[data-photo-zoom]{cursor:zoom-in;-webkit-tap-highlight-color:transparent}
+.photoZoomOverlay{position:fixed;inset:0;z-index:10001;background:rgba(0,0,0,.92);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:calc(52px + env(safe-area-inset-top)) 12px calc(18px + env(safe-area-inset-bottom));box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+.photoZoomOverlay img{max-width:100%;max-height:100%;object-fit:contain;border-radius:8px;background:#fff}
+.photoZoomOverlay .pzLabel{font-size:16px;font-weight:700;margin:0 0 10px;text-align:center;overflow-wrap:anywhere}
+.photoZoomOverlay .pzHint{font-size:13px;color:#ddd;margin:12px 0 0;text-align:center}
+.photoZoomOverlay .pzClose{position:absolute;top:calc(10px + env(safe-area-inset-top));right:14px;width:48px;height:48px;border:1px solid #888;border-radius:50%;background:#fff;color:#000;font-size:24px;line-height:1;cursor:pointer}
+.assessPhotoNote{margin-top:6px;border-top:1px dashed var(--line);padding-top:6px}
+.assessPhotoNote .apnRow{display:flex;gap:8px;align-items:flex-start;margin-top:6px}
+.assessPhotoNote .apnPhotos{display:flex;gap:4px;flex-wrap:wrap;flex:none}
 .barcodeZoomOverlay .bzClose{position:absolute;top:calc(10px + env(safe-area-inset-top));right:14px;width:44px;height:44px;border:1px solid #ccc;border-radius:50%;background:#fff;color:#000;font-size:22px;line-height:1;cursor:pointer}
 @media (orientation:landscape){.barcodeZoomOverlay .bzCode svg{height:min(58vh,420px)}}
 /* 手書きサイン：欄をタップすると全画面で書く（§92）。青い選択・長押しメニュー・
@@ -1439,6 +1449,26 @@ function assessPriceHtml(a,x,emptyText){
   const tax=itemTaxExcl(a,(a.items||[])[x.itemIndex])?'<span class="mut" style="font-size:11px">（税別）</span>':'';
   return assessQty(x)>1?`1枚分 ${yen(x.price)} × ${assessQty(x)}枚<br><b>${yen(assessLineTotal(x))}</b>${tax}`:`${yen(x.price)}${tax}`;
 }
+/* 品物写真（§108）：どこに出してもタップで大きく表示できるサムネイルにする。
+   親（査定待ちの行など）のタップと重ならないよう、画像のタップは伝播を止める */
+function itemPhotoImgHtml(src,label,style){
+  if(!src)return '';
+  return `<img class="photo" loading="lazy" decoding="async" src="${escAttr(src)}" alt="${escAttr(label||'品物写真')}" title="タップで大きく表示" data-photo-zoom="${escAttr(src)}" data-photo-label="${escAttr(label||'品物写真')}" role="button" tabindex="0" aria-label="${escAttr((label||'品物写真')+'を大きく表示')}" onclick="event.stopPropagation()" onkeydown="event.stopPropagation()"${style?` style="${style}"`:''}>`;
+}
+function itemPhotosHtml(x,label,style){
+  return ((x&&x.photos)||[]).map(ph=>itemPhotoImgHtml(ph,label||((x&&x.name)||'品物写真'),style)).join('');
+}
+/* 写真・備考がある明細だけを出す小さな一覧（査定待ちキュー・会員詳細・返却確認など）。
+   査定額がまだ入っていない（査定待ち）間も、撮った写真と備考がその場で見えるようにする */
+function assessPhotoNoteHtml(a,onlyDeclined){
+  const rows=(a&&a.assessmentItems||[]).filter(x=>(!onlyDeclined||x.returnStatus)&&(((x.photos||[]).length)||String(x.note||'').trim()));
+  if(!rows.length)return '';
+  return `<div class="assessPhotoNote">`+rows.map(x=>
+    `<div class="apnRow"><span class="apnPhotos">${itemPhotosHtml(x,x.name,'width:64px;height:64px;object-fit:cover;border-radius:6px')}</span>`+
+    `<span><b>${esc(x.name)}${assessQtyLabel(x)}</b>${x.grade?`（状態${esc(x.grade)}）`:''}`+
+    `${x.note?`<br><span class="mut">備考：${esc(x.note)}</span>`:''}`+
+    `${(x.photos||[]).length?`<br><span class="mut">写真をタップすると大きく表示されます</span>`:''}</span></div>`).join('')+`</div>`;
+}
 function rankUpliftOf(a){
   const pct=rankPctOf(a); let incl=0,excl=0;
   if(a.assessmentItems&&a.assessmentItems.length){
@@ -2105,10 +2135,12 @@ function memberReturnBoxHtml(a){
   return `<div style="background:#fff7e6;border:1px solid #e5c07b;border-radius:8px;padding:10px;margin-top:8px"><b>${store?'返却されるカード':'返送されるカード'}：</b>${lines}<br><span class="mut">上記のカードは買取対象外となり、${store?'店頭でそのままお返しします。買取する物が無い場合は、身分証で本人確認のうえ返却します':'店舗からご登録の住所へ返送されます'}。お支払い額は${store?'返却':'返送'}分を除いた金額です。</span></div>`;
 }
 function assessmentHtml(a){
-  if(!a.assessmentItems||!a.assessmentItems.some(x=>x.price!=null))return '';
-  const hasRet=a.assessmentItems.some(x=>x.returnStatus);
-  return '<table><tr><th>カード</th><th>状態</th><th>査定額</th><th>備考</th><th>写真</th><th>返送</th></tr>'+
-    a.assessmentItems.map(x=>`<tr><td>${x.name}${kindLabel(a.items?a.items[x.itemIndex]:null)}${assessQtyLabel(x)}</td><td>${x.grade||'-'}</td><td>${assessPriceHtml(a,x)}</td><td>${x.note||''}</td><td>${(x.photos||[]).map(p=>`<img class="photo" loading="lazy" decoding="async" src="${p}">`).join('')}</td><td>${x.returnStatus?`<span class="badge stop">${x.returnStatus==='返送済み'?'返送済み':'返送予定'}</span>`:''}</td></tr>`).join('')+'</table>'+
+  /* 査定待ち（査定額がまだ無い）間も、写真・備考・状態が入っていれば出す（§108） */
+  if(!a.assessmentItems||!a.assessmentItems.some(x=>x.price!=null||x.grade||String(x.note||'').trim()||(x.photos||[]).length||x.returnStatus))return '';
+  const priced=a.assessmentItems.some(x=>x.price!=null);
+  return `<div style="margin-top:8px"><b>${priced?'査定明細':'査定明細（査定待ち）'}</b></div>`+
+    '<table><tr><th>カード</th><th>状態</th><th>査定額</th><th>備考</th><th>写真</th><th>返送</th></tr>'+
+    a.assessmentItems.map(x=>`<tr><td>${esc(x.name)}${kindLabel(a.items?a.items[x.itemIndex]:null)}${assessQtyLabel(x)}</td><td>${esc(x.grade||'-')}</td><td>${assessPriceHtml(a,x,'未査定')}</td><td>${esc(x.note||'')}</td><td>${itemPhotosHtml(x,x.name)}</td><td>${x.returnStatus?`<span class="badge stop">${x.returnStatus==='返送済み'?'返送済み':'返送予定'}</span>`:''}</td></tr>`).join('')+'</table>'+
     appTotalsHtml(a)+
     memberReturnBoxHtml(a);
 }
@@ -2119,8 +2151,8 @@ function appHtml(a,respond){
   ${a.method==='mail'&&['受付済み','査定中'].includes(a.status)?`<div style="background:#fff7e6;border:1px solid #e5c07b;border-radius:8px;padding:10px;margin:6px 0"><b>受付票を印刷して、段ボールの外側に貼ってください。</b><br><span class="mut">受付票が貼られていない場合、確認に時間がかかり査定が遅れる場合があります。<br>印刷できない場合は受付番号を大きく書いて貼ってください。</span><div class="row" style="margin-top:8px"><button type="button" class="btn primary" onclick="printCustomerSlip('${escAttr(a.number)}')">受付票を印刷</button></div></div>`:''}
   <div data-barcode-zoom="${escAttr(a.number)}" data-barcode-label="受付番号" role="button" tabindex="0" aria-label="受付番号バーコードを大きく表示" style="max-width:240px;margin:6px 0;cursor:pointer">${code128Svg(a.number)}<div class="mut" style="text-align:center;font-size:12px">${esc(a.number)}（タップで拡大）</div></div>
   ${a.minor?`<div style="background:#fff7e6;border:1px solid #e5c07b;border-radius:8px;padding:10px;margin:6px 0"><b>【18歳未満の方】印刷した保護者同意書を${a.method==='mail'?'梱包時にお品物へ同封':'ご来店時に持参'}してください。</b><br><span class="mut">保護者の方に記入・署名してもらい、未成年者本人と保護者の本人確認書類の${a.method==='mail'?'コピーも同封':'原本も持参'}してください。確認できない場合、買取をお断りすることがあります。</span><div class="row" style="margin-top:8px"><button type="button" class="btn primary" onclick="printConsentForm('${escAttr(a.number)}')">保護者同意書を印刷</button></div></div>`:''}
-  ${a.items.map(i=>`${i.image?`<img class="thumb-s" loading="lazy" decoding="async" src="${i.image}" alt=""> `:''}${i.name}${kindLabel(i)} × ${i.qty}${itemTaxExcl(a,i)?'<span class="mut" style="font-size:11px">（税別）</span>':''}`).join('、')}${assessmentHtml(a)}
-  ${a.signature?`<div class="row" style="margin-top:8px"><span class="mut">承諾サイン：</span><img class="photo" loading="lazy" decoding="async" src="${a.signature}"><span class="mut">承諾日時：${fmtDate(a.acceptedAt)}</span></div>`:''}
+  ${a.items.map(i=>`${i.image?itemPhotoImgHtml(i.image,i.name,'width:40px;height:40px;object-fit:cover;border-radius:6px;vertical-align:middle')+' ':''}${i.name}${kindLabel(i)} × ${i.qty}${itemTaxExcl(a,i)?'<span class="mut" style="font-size:11px">（税別）</span>':''}`).join('、')}${assessmentHtml(a)}
+  ${a.signature?`<div class="row" style="margin-top:8px"><span class="mut">承諾サイン：</span>${itemPhotoImgHtml(a.signature,'承諾サイン')}<span class="mut">承諾日時：${fmtDate(a.acceptedAt)}</span></div>`:''}
   ${a.status==='支払い完了'&&a.paidAt?`<div class="ok" style="margin-top:8px">お支払いが完了しました（振込完了日時：${fmtDate(a.paidAt)}${a.paidAmount!=null?` ｜ お支払い金額：${yen(a.paidAmount)}`:''}）</div>`:''}
   ${appMessagesHtml(a,respond)}
   ${respond&&a.status==='査定額提示済み'?(a.method==='store'
@@ -2761,6 +2793,40 @@ document.addEventListener('keydown',function(e){
   const t=e.target&&e.target.closest?e.target.closest('[data-barcode-zoom]'):null;
   if(t){e.preventDefault();openBarcodeZoom(t.getAttribute('data-barcode-zoom'),t.getAttribute('data-barcode-label')||'');}
 });
+/* 品物写真の拡大表示（§108）：サムネイルをタップで全画面、画面タップ／✕／Escで閉じる */
+let photoZoomPrevOverflow='';
+function closePhotoZoom(){
+  const ov=document.getElementById('photoZoomOverlay');
+  if(ov)ov.remove();
+  document.body.style.overflow=photoZoomPrevOverflow;
+  document.removeEventListener('keydown',photoZoomKeydown);
+}
+function photoZoomKeydown(e){if(e.key==='Escape')closePhotoZoom();}
+function openPhotoZoom(src,label){
+  src=String(src||'').trim(); if(!src)return;
+  closePhotoZoom();
+  const ov=document.createElement('div');
+  ov.id='photoZoomOverlay'; ov.className='photoZoomOverlay';
+  ov.setAttribute('role','dialog'); ov.setAttribute('aria-label',(label||'品物写真')+'拡大表示');
+  ov.innerHTML='<button type="button" class="pzClose" aria-label="閉じる">✕</button>'
+    +(label?'<p class="pzLabel">'+esc(label)+'</p>':'')
+    +'<img src="'+escAttr(src)+'" alt="'+escAttr(label||'品物写真')+'">'
+    +'<p class="pzHint">画面をタップすると閉じます</p>';
+  ov.addEventListener('click',closePhotoZoom);
+  document.body.appendChild(ov);
+  photoZoomPrevOverflow=document.body.style.overflow;
+  document.body.style.overflow='hidden';
+  document.addEventListener('keydown',photoZoomKeydown);
+}
+document.addEventListener('click',function(e){
+  const t=e.target.closest?e.target.closest('[data-photo-zoom]'):null;
+  if(t){e.preventDefault();e.stopPropagation();openPhotoZoom(t.getAttribute('data-photo-zoom'),t.getAttribute('data-photo-label')||'');}
+},true);
+document.addEventListener('keydown',function(e){
+  if(e.key!=='Enter'&&e.key!==' ')return;
+  const t=e.target&&e.target.closest?e.target.closest('[data-photo-zoom]'):null;
+  if(t){e.preventDefault();e.stopPropagation();openPhotoZoom(t.getAttribute('data-photo-zoom'),t.getAttribute('data-photo-label')||'');}
+},true);
 
 /* ランク別会員証デザイン：ランクの相対位置（0=一番下 … count-1=一番上）を
    10段階パレット（0シンプル／1淡ブロンズ／2ブロンズ／3銀ブロンズ／4シルバー／
@@ -3181,7 +3247,7 @@ function renderAssessQueue(){
         <span class="queueOrder">${i+1}</span>
         <span class="queueTicket">${esc(queueTicketNo(a))}</span>
         <span class="compactMain"><span class="compactTitle">${esc(a.customer?a.customer.name:'')} 様</span>${current?' <span class="badge stDo">査定を開いています</span>':''}<br>
-        <span class="compactSub">${esc(a.number)}${ticketDateLabel(a)?' ｜ 番号札 '+esc(ticketDateLabel(a))+' '+esc(queueTicketNo(a))+'番':''} ｜ 受付 ${fmtDate(a.createdAt)} ｜ ${qty?qty+'枚':'明細未追加'}${a.memberNumber?' ｜ 会員 '+esc(a.memberNumber):''}</span></span>
+        <span class="compactSub">${esc(a.number)}${ticketDateLabel(a)?' ｜ 番号札 '+esc(ticketDateLabel(a))+' '+esc(queueTicketNo(a))+'番':''} ｜ 受付 ${fmtDate(a.createdAt)} ｜ ${qty?qty+'枚':'明細未追加'}${a.memberNumber?' ｜ 会員 '+esc(a.memberNumber):''}</span>${assessPhotoNoteHtml(a)}</span>
         <span class="compactChev">査定する ▶</span></div>`;
     }).join(''):'<p class="mut">査定待ちのお客様はいません。</p>');
   const scanInput=document.getElementById('aQueueScanInput');
@@ -3622,10 +3688,11 @@ $('#aInqSearch').oninput=()=>{inqSearch=$('#aInqSearch').value;renderAdminInquir
 /* 履歴用：査定結果の読み取り専用表示（明細・状態・査定額・写真・返送状況）。
    一部返送の申込は分割せず申込ごと履歴へ移るため、返送分の操作（返送済みにする等）は履歴の詳細からも行えるようにする */
 function adminAssessReadonlyHtml(a){
-  if(!a.assessmentItems||!a.assessmentItems.some(x=>x.price!=null))return '';
-  const hasRet=a.assessmentItems.some(x=>x.returnStatus);
-  return '<div style="margin-top:8px"><b>査定結果</b></div><table><tr><th>カード</th><th>状態</th><th>査定額</th><th>備考</th><th>写真</th><th>返送</th></tr>'+
-    a.assessmentItems.map((x,i)=>`<tr><td>${x.name}${kindLabel(a.items?a.items[x.itemIndex]:null)}${assessQtyLabel(x)}</td><td>${x.grade||'-'}</td><td>${assessPriceHtml(a,x)}</td><td>${x.note||''}</td><td>${(x.photos||[]).map(p=>`<img class="photo" loading="lazy" decoding="async" src="${p}">`).join('')}</td><td>${x.returnStatus?`<span class="badge stop">${x.returnStatus}</span><br>${x.returnStatus==='返送待ち'
+  /* 査定待ちでも写真・備考・状態があれば出す（§108） */
+  if(!a.assessmentItems||!a.assessmentItems.some(x=>x.price!=null||x.grade||String(x.note||'').trim()||(x.photos||[]).length||x.returnStatus))return '';
+  const priced=a.assessmentItems.some(x=>x.price!=null);
+  return `<div style="margin-top:8px"><b>${priced?'査定結果':'査定明細（査定待ち）'}</b></div>`+'<table><tr><th>カード</th><th>状態</th><th>査定額</th><th>備考</th><th>写真</th><th>返送</th></tr>'+
+    a.assessmentItems.map((x,i)=>`<tr><td>${esc(x.name)}${kindLabel(a.items?a.items[x.itemIndex]:null)}${assessQtyLabel(x)}</td><td>${esc(x.grade||'-')}</td><td>${assessPriceHtml(a,x,'未査定')}</td><td>${esc(x.note||'')}</td><td>${itemPhotosHtml(x,x.name)}</td><td>${x.returnStatus?`<span class="badge stop">${x.returnStatus}</span><br>${x.returnStatus==='返送待ち'
       ? `<button class="btn" onclick="setReturnItem('${a.id}',${i},'返送済み')">返送済みにする</button>`
       : `<button class="btn" onclick="setReturnItem('${a.id}',${i},'返送待ち')">返送待ちに戻す</button>`}`:''}</td></tr>`).join('')+'</table>'+
     appTotalsHtml(a);
@@ -3637,8 +3704,8 @@ function adminAppCardHtml(a,interactive){
     <div class="card"><b>${a.number}</b> ｜ ${a.method==='store'?'店頭':'郵送'}${a.channel==='admin-store'?'（店頭受付）':''} ｜ ${a.customer.name}（${a.customer.phone}）${a.memberNumber?` ｜ 会員番号：${esc(a.memberNumber)}`:''}${a.memberRank?` ｜ 会員ランク：${rankIconHtml(a.memberRankIcon||'')}${esc(a.memberRank)}（買取 +${a.memberRankBonusPercent||0}%）`:''}${a.memberIdVerifyStatus?` ｜ 本人確認：${a.memberIdVerifyStatus==='verified'?'済み':a.memberIdVerifyStatus==='pending'?'確認中':'未確認'}`:''}${a.minor?' ｜ <span class="badge stop">未成年（保護者同意書要確認）</span>':''}${a.recordPrintedAt?` ｜ <span class="mut">取引記録印刷済み（${fmtDate(a.recordPrintedAt)}）</span>`:' ｜ <span class="badge stWait">取引記録未印刷</span>'} ｜ 状態：${a.status}
     <br><span class="mut">メール：${a.customer.email||'-'} ｜ 住所：${a.customer.address||'-'} ｜ 振込先：${a.customer.bank||'-'} ｜ 備考：${a.customer.note||'-'} ｜ 申込日時：${fmtDate(a.createdAt)}</span>
     <br>${a.items.map(i=>`${i.name}${kindLabel(i)} × ${i.qty}（掲載 ${yen(i.unitListPrice)}${itemTaxExcl(a,i)?'・税別':''}）`).join('、')}${returnBadgeHtml(a)}
-    ${a.signature?`<div class="row" style="margin-top:6px"><span class="mut">承諾サイン：</span><img class="photo" loading="lazy" decoding="async" src="${a.signature}"><span class="mut">承諾日時：${fmtDate(a.acceptedAt)}</span></div>`:''}${a.paperSignedAt?`<div class="row" style="margin-top:6px"><span class="mut">紙サイン済み：${fmtDate(a.paperSignedAt)}</span></div>`:''}${a.idCheckedAt?`<div class="row" style="margin-top:6px"><span class="mut">身分証確認済み：${fmtDate(a.idCheckedAt)}${a.returnedCompletedAt?`／返却完了：${fmtDate(a.returnedCompletedAt)}`:''}</span></div>`:''}
-    ${a.status==='支払い完了'?`<div style="margin-top:6px"><span class="mut">振込完了日時：${fmtDate(a.paidAt)}${a.paidAmount!=null?` ｜ お支払い額：${yen(a.paidAmount)}`:''}${a.paymentAmountMemo!=null?` ｜ 振込金額メモ：${yen(a.paymentAmountMemo)}`:''}</span><br>${(a.paymentPhotos||[]).map(p=>`<img class="photo" loading="lazy" decoding="async" src="${p}">`).join('')}</div>`:''}
+    ${a.signature?`<div class="row" style="margin-top:6px"><span class="mut">承諾サイン：</span>${itemPhotoImgHtml(a.signature,'承諾サイン')}<span class="mut">承諾日時：${fmtDate(a.acceptedAt)}</span></div>`:''}${a.paperSignedAt?`<div class="row" style="margin-top:6px"><span class="mut">紙サイン済み：${fmtDate(a.paperSignedAt)}</span></div>`:''}${a.idCheckedAt?`<div class="row" style="margin-top:6px"><span class="mut">身分証確認済み：${fmtDate(a.idCheckedAt)}${a.returnedCompletedAt?`／返却完了：${fmtDate(a.returnedCompletedAt)}`:''}</span></div>`:''}
+    ${a.status==='支払い完了'?`<div style="margin-top:6px"><span class="mut">振込完了日時：${fmtDate(a.paidAt)}${a.paidAmount!=null?` ｜ お支払い額：${yen(a.paidAmount)}`:''}${a.paymentAmountMemo!=null?` ｜ 振込金額メモ：${yen(a.paymentAmountMemo)}`:''}</span><br>${(a.paymentPhotos||[]).map(p=>itemPhotoImgHtml(p,'振込証跡写真')).join('')}</div>`:''}
     ${appIsFinished(a)?'':slipButtonsHtml(a)}
     <div class="row" style="margin-top:6px;align-items:center"><span class="mut">取引記録：</span><label style="margin:0"><input type="checkbox" id="recIdImg-${a.id}" checked style="width:auto"> 本人確認画像も含める</label><button type="button" class="btn primary" onclick="printTransactionRecord('${a.id}')">取引記録を一括印刷</button><span class="mut">申込・明細・査定・承諾サイン・振込証跡までA4でまとめて印刷（保存用）</span></div>
     ${adminAppMessageHtml(a)}
@@ -3696,7 +3763,7 @@ function adminAppRowHtml(a,kind){
     ${kind==='history'?`<label style="margin:0" title="取引記録の印刷対象に選択" onclick="event.stopPropagation()"><input type="checkbox" style="width:auto" ${historyRecordSelectedIds.has(a.id)?'checked':''} onchange="toggleHistoryRecordSelection('${a.id}',this.checked)"></label>`:''}
     <span class="compactMain"><span class="compactTitle">${esc(a.number)} ${esc(a.customer?a.customer.name:'')}</span>
     <span class="badge ${appStatusBadgeClass(a.status)}">${esc(a.status)}</span>${a.minor?' <span class="badge stop">未成年（保護者同意書要確認）</span>':''}${!a.recordPrintedAt?' <span class="badge stWait">取引記録未印刷</span>':''}${retWait?` <span class="badge stDo">返送待ち ${retWait}枚</span>`:''}${unread?' <span class="badge stDo">新着返信あり</span>':''}<br>
-    <span class="compactSub">${fmtDate(a.createdAt)} ｜ ${a.method==='store'?'店頭':'郵送'}${a.channel==='admin-store'?'（店頭受付）':''} ｜ ${qty}枚${a.memberNumber?` ｜ 会員 ${esc(a.memberNumber)}`:''}</span></span>
+    <span class="compactSub">${fmtDate(a.createdAt)} ｜ ${a.method==='store'?'店頭':'郵送'}${a.channel==='admin-store'?'（店頭受付）':''} ｜ ${qty}枚${a.memberNumber?` ｜ 会員 ${esc(a.memberNumber)}`:''}</span>${assessPhotoNoteHtml(a)}</span>
     <span class="compactAmt">${yen(appRowAmount(a))}</span>
     <span class="compactChev">${open?'▲ 閉じる':'▼ 詳細'}</span></div>
   <div class="compactDetail${open?'':' hidden'}" id="cd-${kind}-${a.id}">${adminAppCardHtml(a,kind!=='history')}</div>`;
@@ -3773,7 +3840,7 @@ function renderAdminPayments(){
     <br><span class="mut">振込先：${a.customer.bank||'-'} ｜ メール：${a.customer.email||'-'} ｜ 住所：${a.customer.address||'-'}</span>
     <br>${a.items.map(i=>`${i.name}${kindLabel(i)} × ${i.qty}`).join('、')}
     <br>振込金額（お支払い額${appHasTax(a)?'・税込':''}）：<b>${yen(pay)}</b>${up.uplift?`<br><span class="mut">${rankUpliftText(a)}</span>`:''}${a.taxMode==='excl'?`<br><span class="mut">小計 ${yen(payBase)}（税別）＋消費税（10%）${yen(a.taxAmount||0)}</span>`:a.taxMode==='mixed'?`<br><span class="mut">小計 ${yen(payBase)}（返送分を除く査定合計${up.uplift?'＋ランクアップ':''}）＋消費税（10%）${yen(a.taxAmount||0)}（課税対象＝税別カード分 ${yen(taxableBaseOf(a))}）</span>`:''}${retN?`<br><span class="mut">査定合計 ${yen(a.totalAmount)}${a.taxMode==='excl'?'（税別）':''} − 返送分 ${yen((a.totalAmount||0)-up.base)}（返送対象 ${retN} 枚：${returnGroupText(a)}）</span>`:''}
-    ${a.signature?`<div class="row" style="margin-top:6px"><span class="mut">承諾サイン：</span><img class="photo" loading="lazy" decoding="async" src="${a.signature}"><span class="mut">承諾日時：${fmtDate(a.acceptedAt)}</span></div>`:''}
+    ${a.signature?`<div class="row" style="margin-top:6px"><span class="mut">承諾サイン：</span>${itemPhotoImgHtml(a.signature,'承諾サイン')}<span class="mut">承諾日時：${fmtDate(a.acceptedAt)}</span></div>`:''}
     <div class="row" style="margin-top:8px"><input type="file" accept="image/jpeg,image/png" multiple id="pay-${a.id}" style="width:auto"><span class="mut">振込明細などの写真（必須・最大6枚）</span></div>
     <div class="row"><input type="number" placeholder="振込金額メモ（任意）" id="payamt-${a.id}" style="width:200px" value="${pay}">
     <button class="btn green" id="paybtn-${a.id}" onclick="completePayment('${a.id}')">振込完了にする</button></div>
@@ -3813,7 +3880,7 @@ function renderAdminReturns(){
       <div style="margin-top:6px"><b>返送するカード：</b>${returnGroupText(a,'返送待ち')||'なし'}<br>
       <span class="mut">返送残り ${waitQty} 枚 ／ 返送済み ${totalQty-waitQty} 枚</span></div>
       ${rs.map(x=>`<div class="row" style="margin-top:6px"><span>${x.name}${x.grade?`（状態${x.grade}）`:''}${assessQtyLabel(x)}</span>
-        <span class="badge ${x.returnStatus==='返送待ち'?'stop':''}">${x.returnStatus}</span>
+        <span class="badge ${x.returnStatus==='返送待ち'?'stop':''}">${x.returnStatus}</span>${x.note?`<span class="mut">備考：${esc(x.note)}</span>`:''}${itemPhotosHtml(x,x.name,'width:56px;height:56px;object-fit:cover;border-radius:6px')}
         ${x.returnStatus==='返送待ち'
           ? `<button class="btn" onclick="setReturnItem('${a.id}',${x._i},'返送済み')">返送済みにする</button>`
           : `<button class="btn" onclick="setReturnItem('${a.id}',${x._i},'返送待ち')">返送待ちに戻す</button>`}
@@ -4067,7 +4134,7 @@ function scanAppHtml(a){
   const canAssess=!appIsFinished(a);
   const isCurrentStore=a.method==='store'&&a.id===currentAssessAppId; /* 手順ウィザードが主ボタンを持つ申込 */
   return `<div class="card"><b>${esc(a.number)}</b> ｜ ${a.method==='store'?'店頭':'郵送'}${a.channel==='admin-store'?'（店頭受付）':''} ｜ 状態：${esc(a.status)} ｜ ${fmtDate(a.createdAt)}
-    <br>${(a.items||[]).map(i=>`${esc(i.name)}${kindLabel(i)} × ${i.qty}`).join('、')}${a.returnCount?` <span class="badge stop">返送対象 ${a.returnCount} 枚</span>`:''}
+    <br>${(a.items||[]).map(i=>`${esc(i.name)}${kindLabel(i)} × ${i.qty}`).join('、')}${a.returnCount?` <span class="badge stop">返送対象 ${a.returnCount} 枚</span>`:''}${assessPhotoNoteHtml(a)}
     ${a.totalAmount!=null?`<br>査定合計：<b>${yen(a.totalAmount)}</b>${a.rankBonusPercent?` ｜ ランクアップ（${esc(a.rankTierName||'')} +${a.rankBonusPercent}%）適用`:''}${a.taxMode!=='incl'?` ｜ 消費税：${yen(a.taxAmount||0)}`:''} ｜ お支払い額：<b>${yen(a.payableAmount)}</b>`:''}
     ${a.hasSignature?`<br><span class="mut">承諾サイン済み（${fmtDate(a.acceptedAt)}）</span>`:''}${a.paperSignedAt?`<br><span class="mut">紙サイン済み（${fmtDate(a.paperSignedAt)}）</span>`:''}${a.idCheckedAt?`<br><span class="mut">身分証確認済み（${fmtDate(a.idCheckedAt)}）${a.returnedCompletedAt?`／返却完了（${fmtDate(a.returnedCompletedAt)}）`:''}</span>`:''}
     ${a.status==='支払い完了'?`<br><span class="mut">${a.paymentMethod==='cash'?'現金支払い完了':'振込完了'}：${fmtDate(a.paidAt)}${a.paidAmount!=null?` ｜ ${yen(a.paidAmount)}`:''}</span>`:''}${a.status==='成立・振込待ち'&&a.paymentMethod?`<br><span class="mut">支払い方法：振込（振込待ち）</span>`:''}
@@ -4658,6 +4725,7 @@ function adminFinalCheckHtml(a,ctx){
   if(!canPaper&&!accepted&&!decl.length&&!nothing)return '';
   const checks=decl.length?`<div style="background:#fff7e6;border:1px solid #e5c07b;border-radius:8px;padding:10px;margin-top:8px">
     <b>辞めるカードを返しましたか？</b><br><span class="mut">${nothing?'辞める分をお客様へ返したらチェックしてください。':'最後のA4を出した後、辞める分をお客様へ返したらチェックしてください。'}全部チェックすると完了できます。</span>
+    ${assessPhotoNoteHtml(a,true)}
     ${decl.map(x=>`<label style="display:block;margin:8px 0;font-size:16px"><input type="checkbox" class="retCheck-${ctx}-${a.id}" data-idx="${x._i}" style="width:auto;transform:scale(1.4);margin-right:8px" ${x.returnStatus==='返送済み'?'checked':''} onchange="updatePaperBtn('${ctx}','${a.id}')"> ${esc(x.name)}${x.grade?`（状態${esc(x.grade)}）`:''}${assessQtyLabel(x)} を返した</label>`).join('')}
   </div>`:'';
   const allDone=!decl.length||decl.every(x=>x.returnStatus==='返送済み');
@@ -5982,12 +6050,12 @@ window.addAppFreeItem=window.addAppFreeItems;
 /* 明細ごとの写真：撮ったらその場でアップロードしてプレビュー（保存時に査定明細へ紐付く） */
 function assessPhotosHtml(a,p,i){
   const x=a.assessmentItems[i];
-  const photos=(photoCache[p+a.id+':'+i]||x.photos||[]);
-  return photos.map((ph,n)=>`<span style="position:relative;display:inline-block;margin:2px"><img class="photo" loading="lazy" decoding="async" src="${escAttr(ph)}" style="width:72px;height:72px;object-fit:cover;border-radius:6px"><button type="button" class="btn" style="position:absolute;top:0;right:0;padding:2px 7px" onclick="removeAssessPhoto('${a.id}','${p}',${i},${n})" aria-label="写真を消す">✕</button></span>`).join('');
+  const photos=(photoCache[a.id+':'+i]||x.photos||[]);
+  return photos.map((ph,n)=>`<span style="position:relative;display:inline-block;margin:2px">${itemPhotoImgHtml(ph,x.name,'width:72px;height:72px;object-fit:cover;border-radius:6px')}<button type="button" class="btn" style="position:absolute;top:0;right:0;padding:2px 7px" onclick="removeAssessPhoto('${a.id}','${p}',${i},${n})" aria-label="写真を消す">✕</button></span>`).join('');
 }
 window.uploadAssessPhoto=async(aid,p,i,input)=>{
   const a=adminData.applications.find(x=>x.id===aid); if(!a)return;
-  const key=p+aid+':'+i;
+  const key=aid+':'+i; /* 申込一覧／会員詳細で共通（§108：片方で足した写真がもう片方で消えない） */
   if(!photoCache[key])photoCache[key]=(a.assessmentItems[i].photos||[]).slice();
   try{
     for(const f of input.files){
@@ -6004,7 +6072,7 @@ window.uploadAssessPhoto=async(aid,p,i,input)=>{
 };
 window.removeAssessPhoto=(aid,p,i,n)=>{
   const a=adminData.applications.find(x=>x.id===aid); if(!a)return;
-  const key=p+aid+':'+i;
+  const key=aid+':'+i; /* 申込一覧／会員詳細で共通（§108：片方で足した写真がもう片方で消えない） */
   if(!photoCache[key])photoCache[key]=(a.assessmentItems[i].photos||[]).slice();
   photoCache[key].splice(n,1);
   const box=document.getElementById('phv-'+p+aid+'-'+i);
@@ -6060,7 +6128,7 @@ function renderContCapture(phase){
   const c=contCap;
   const candidates=c.name.trim()?cardSearchCandidates(c.name,adminData&&adminData.cards).slice(0,6):[];
   el.innerHTML=head+fileInput+
-    `<div style="text-align:center;margin:8px 0">${c.photos.map(ph=>`<img src="${escAttr(ph)}" alt="品物写真" style="max-width:62%;max-height:34vh;border-radius:10px;border:1px solid #ddd;margin:2px">`).join('')}
+    `<div style="text-align:center;margin:8px 0">${c.photos.map(ph=>itemPhotoImgHtml(ph,c.name||'品物写真','max-width:62%;max-height:34vh;width:auto;height:auto;object-fit:contain;border-radius:10px;border:1px solid #ddd;margin:2px')).join('')}
      <br><label class="btn" style="padding:8px 14px;cursor:pointer">📷 写真を追加<input type="file" accept="image/*" capture="environment" id="contCapFileAdd" class="hidden" onchange="contCapPhoto(this,true)"></label></div>
      <label style="font-size:16px;font-weight:700">名前（買取表の候補をタップでもOK）</label>
      <input id="contCapName" placeholder="カード名・品名" autocomplete="off" value="${escAttr(c.name)}" style="font-size:20px;padding:14px;margin:4px 0" oninput="contCap.name=this.value;renderContCandidates()">
@@ -6318,14 +6386,15 @@ window.saveAssess=async (aid,prefix)=>{
   try{
     const a=adminData.applications.find(x=>x.id===aid); const items=[];
     for(let i=0;i<a.assessmentItems.length;i++){
-      let photos=(photoCache[p+aid+':'+i]||a.assessmentItems[i].photos||[]).slice();
+      let photos=(photoCache[aid+':'+i]||a.assessmentItems[i].photos||[]).slice();
       const files=$('#ph-'+p+aid+'-'+i).files;
       for(const f of files){ if(photos.length>=6)break; const data=await fileToDataURLCompressed(f);
         const up=await api(`/api/admin/applications/${aid}/photo`,{method:'POST',headers:aHead(),body:JSON.stringify({data})}); photos.push(up.url); }
       items.push({grade:grades[p+aid+':'+i]||(assessDrafts[aid]&&assessDrafts[aid][i]&&assessDrafts[aid][i].grade)||a.assessmentItems[i].grade||'',price:$('#pr-'+p+aid+'-'+i).value===''?null:Number($('#pr-'+p+aid+'-'+i).value),note:$('#nt-'+p+aid+'-'+i).value,photos});
     }
     await api(`/api/admin/applications/${aid}/assessment`,{method:'POST',headers:aHead(),body:JSON.stringify({items})});
-    delete assessDrafts[aid]; /* 保存済みなので下書きは破棄（古い入力で上書きしない） */
+    delete assessDrafts[aid];
+    for(const k of Object.keys(photoCache))if(k.startsWith(aid+':'))delete photoCache[k]; /* 保存済み写真はサーバー側を正にする */ /* 保存済みなので下書きは破棄（古い入力で上書きしない） */
     wizardStage[aid]=3; currentAssessAppId=aid;
     msg('査定を提示しました。次は結果票を印刷してください',1); await loadAdmin();
     renderStoreWizard();
