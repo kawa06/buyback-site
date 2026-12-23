@@ -251,7 +251,7 @@ img.thumb-s{width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px
 .recordBox td.amt,.recordBox th.amt{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 .recordBox .rcTotals{margin-top:2mm;text-align:right;font-size:11pt}
 .recordBox .rcTotals b{font-size:12.5pt}
-.recordBox img.rcPhoto{width:28mm;height:28mm;object-fit:cover;border:.3mm solid #999;margin:0 2mm 2mm 0;vertical-align:top}
+.recordBox img.rcPhoto{width:20mm;height:20mm;object-fit:cover;border:.3mm solid #999;margin:0 2mm 2mm 0;vertical-align:top}
 .recordBox img.rcIdImg{max-width:100%;max-height:95mm;object-fit:contain;border:.3mm solid #999}
 .recordBox img.rcSign{max-width:85mm;max-height:32mm;object-fit:contain;border:.3mm solid #999;background:#fff}
 .recordBox .rcNote{font-size:9pt;margin-top:4mm;border:.3mm solid #999;padding:2.5mm}
@@ -269,9 +269,13 @@ img.thumb-s{width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px
 .assessSheet thead{display:table-header-group}
 .assessSheet table.kv th{white-space:nowrap}
 .assessSheet table.asItems td.asName{font-weight:600}
-.assessSheet table.asItems td.asPhoto img{width:14mm;height:14mm;object-fit:cover;border:.3mm solid #ccc;border-radius:1.5mm;margin:0 1mm 1mm 0;vertical-align:top}
+.assessSheet table.asItems td.asPhoto img{width:11mm;height:11mm;object-fit:cover;border:.3mm solid #ccc;border-radius:1.5mm;margin:0 1mm 1mm 0;vertical-align:top}
 .assessSheet .asFoot{break-inside:avoid;page-break-inside:avoid}
 .assessSheet td.amt,.assessSheet th.amt{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+/* §115 会員番号は途中で割らない／1枚分内訳は金額列の中に1行で収める（備考欄へはみ出さない） */
+.assessSheet .asMemberNo{white-space:nowrap}
+.assessSheet td.amt .asPerPrint,.recordBox td.amt .asPerPrint,.receiptBox td.rcAmt .asPerPrint{display:block;white-space:nowrap;font-size:8.5pt;color:#555}
+.assessSheet table.asItems th{white-space:nowrap}
 .assessSheet tr{break-inside:avoid}
 .assessSheet tr.asRet td{color:#666;background:#f7f7f7}
 .assessSheet tr.asRet .asStrike{text-decoration:line-through}
@@ -1487,7 +1491,7 @@ const assessQtyLabel=x=>assessQty(x)>1?` × ${assessQty(x)}枚`:'';
 function assessPriceHtml(a,x,emptyText){
   if(!x||x.price==null)return emptyText||'-';
   const tax=itemTaxExcl(a,(a.items||[])[x.itemIndex])?'<span class="mut" style="font-size:11px">（税別）</span>':'';
-  return assessQty(x)>1?`<b>${yen(assessLineTotal(x))}</b>${tax}<br><span class="mut" style="font-size:11px">（1枚分 ${yen(x.price)} × ${assessQty(x)}枚）</span>`:`${yen(x.price)}${tax}`;
+  return assessQty(x)>1?`<b>${yen(assessLineTotal(x))}</b>${tax}<span class="asPerPrint">（1枚分 ${yen(x.price)} × ${assessQty(x)}枚）</span>`:`${yen(x.price)}${tax}`;
 }
 /* 品物写真（§108）：どこに出してもタップで大きく表示できるサムネイルにする。
    親（査定待ちの行など）のタップと重ならないよう、画像のタップは伝播を止める */
@@ -3110,12 +3114,21 @@ function appIsFinished(a){
   return APP_FINISHED_STATUSES.includes(a.status);
 }
 function appHasReturnWait(a){return !appIsFinished(a)&&(a.assessmentItems||[]).some(x=>x.returnStatus==='返送待ち');}
+/* 実際に振込が残っているか（§114）：承諾済みというだけで振込待ち一覧へ
+   進めない。現金・支払い済み・振込額0円・全て辞める分は振込不要 */
+function bankPaymentPending(a){
+  if(!a||!['成立・振込待ち','振込手続き中','承諾済み'].includes(a.status))return false;
+  if(a.paymentMethod==='cash'||a.paidAt)return false;
+  const rows=a.assessmentItems||[];
+  if(rows.length&&rows.every(x=>x.returnStatus))return false;
+  return Number(a.payableAmount!=null?a.payableAmount:(a.totalAmount||0))>0;
+}
 function appInTab(a,tab){
   const s=a.status;
   if(appIsFinished(a))return false;
   if(tab==='assess')return s==='受付済み'||s==='査定中';
   if(tab==='accept')return s==='査定額提示済み';
-  if(tab==='pay')return s==='承諾済み'||s==='成立・振込待ち'||s==='振込手続き中';
+  if(tab==='pay')return bankPaymentPending(a);
   if(tab==='return')return appHasReturnWait(a);
   if(tab==='todo')return appInTab(a,'assess')||appInTab(a,'pay')||appHasReturnWait(a);
   return true; /* all = 進行中すべて */
@@ -3173,8 +3186,10 @@ function assessQueueList(){
 function storeStepLabel(a){
   if(!a)return '';
   const stage=typeof wizardStage!=='undefined'?wizardStage[a.id]:null;
-  if(['成立・振込待ち','振込手続き中','承諾済み'].includes(a.status)||a.acceptedAt||a.paperSignedAt)
+  if(bankPaymentPending(a))
     return (a.assessmentItems||[]).some(x=>x.returnStatus==='返送待ち')?'返却確認・振込待ち':'振込待ち';
+  if(['成立・振込待ち','振込手続き中','承諾済み'].includes(a.status)||a.acceptedAt||a.paperSignedAt)
+    return (a.assessmentItems||[]).some(x=>x.returnStatus==='返送待ち')?'返却確認':'振込不要・完了手続き';
   if(a.status==='辞退（返送）')return '身分証確認・返却待ち';
   if(a.totalAmount!=null&&typeof appNothingToBuy==='function'&&appNothingToBuy(a))
     return stage===4?'提示済み・辞める選択':'身分証確認・返却待ち';
@@ -3188,6 +3203,7 @@ function storeStepLabel(a){
 function storeOpenLabel(a){
   const label=storeStepLabel(a);
   if(label==='振込待ち')return '振込待ちへ ▶';
+  if(label==='振込不要・完了手続き')return '完了手続きへ ▶';
   if(label.includes('返却'))return '返却確認へ ▶';
   if(label==='確定サイン待ち')return '確定サインへ ▶';
   if(label.startsWith('提示済み'))return '結果票・辞める選択へ ▶';
@@ -3557,15 +3573,18 @@ function renderStoreWizard(){
     extra=`<button type="button" id="wizardStageNextBtn" class="btn green" style="width:100%;font-size:20px;padding:16px;font-weight:800;margin-top:8px" onclick="wizardSetStage('${app.id}',5)">選び終わった・次へ（${appAllDeclined(app)?'身分証確認・返却':'確定サイン'}）</button>`;
   }else if(step===5&&(['成立・振込待ち','振込手続き中','承諾済み'].includes(app.status)||app.acceptedAt||app.paperSignedAt)){
     const returnPending=(app.assessmentItems||[]).some(x=>x.returnStatus==='返送待ち');
-    title=`5 ${returnPending?'返却確認・振込待ち':'振込待ち'}：番号札${esc(queueTicketNo(app))}（${esc(app.customer?app.customer.name:'')} 様）`;
+    const bankPending=bankPaymentPending(app);
+    title=`5 ${returnPending?(bankPending?'返却確認・振込待ち':'返却確認'):(bankPending?'振込待ち':'振込不要・完了手続き')}：番号札${esc(queueTicketNo(app))}（${esc(app.customer?app.customer.name:'')} 様）`;
     desc=returnPending
-      ?'辞める分を返したら、下の行をタップしてチェックしてください（その場で記録され、全部チェックすると振込待ち一覧へ進みます）。振込が終わったら振込待ち一覧で振込写真を付けて完了にします。完了になるまで店頭進行中に残ります。'
-      :`お支払い額 ${yen(app.payableAmount)}。振込が終わったら振込待ち一覧で振込写真を付けて完了にしてください。完了になるまで店頭進行中に残ります。`;
+      ?'辞める分を返したら、下の行をタップしてチェックしてください（その場で記録されます）。'+(bankPending?'全部チェックすると振込待ち一覧へ進みます。振込が終わったら振込待ち一覧で振込写真を付けて完了にします。':'振込する分はありません。全部チェックすると完了手続きへ進みます。')+'完了になるまで店頭進行中に残ります。'
+      :bankPending?`お支払い額 ${yen(app.payableAmount)}。振込が終わったら振込待ち一覧で振込写真を付けて完了にしてください。完了になるまで店頭進行中に残ります。`
+      :'振込する分はありません（現金・支払い済み・振込額0円のいずれか）。次へ進んでください。';
     action=returnPending
       ?big('辞める分の返却を確認する',`confirmReturnWizard('${app.id}')`,'green')
-      :big('振込待ち一覧へ',`openStorePayment('${app.id}')`,'green');
+      :bankPending?big('振込待ち一覧へ',`openStorePayment('${app.id}')`,'green')
+      :big('次へ進む',`goNextAfterStoreDone('${app.id}','振込する分はありません。')`,'green');
     extra=adminFinalCheckHtml(app,'wiz');
-    if(returnPending)extra+=`<button type="button" class="btn" style="width:100%;font-size:18px;padding:14px;margin-top:8px" onclick="openStorePayment('${app.id}')">振込待ち一覧へ</button>`;
+    if(returnPending&&bankPending)extra+=`<button type="button" class="btn" style="width:100%;font-size:18px;padding:14px;margin-top:8px" onclick="openStorePayment('${app.id}')">振込待ち一覧へ</button>`;
   }else if(step===5&&appNothingToBuy(app)&&!app.acceptedAt){
     title=`5 身分証確認・返却：番号札${esc(queueTicketNo(app))}（${esc(app.customer?app.customer.name:'')} 様）`;
     desc='買取する物が無いため、紙サイン・お支払いは不要です。身分証を見て本人であることを確認し、辞める分を全部返したら下のチェックを付けて返却完了にしてください。';
@@ -4024,7 +4043,7 @@ function returnBadgeHtml(a){
 /* 振込待ち一覧：サイン承諾済み（成立・振込待ち／振込手続き中）だけが集まる。振込写真を添付して完了する */
 function renderAdminPayments(){
   if(!adminData)return;
-  const list=adminData.applications.filter(a=>['成立・振込待ち','振込手続き中','承諾済み'].includes(a.status));
+  const list=adminData.applications.filter(a=>bankPaymentPending(a));
   $('#aPayments').innerHTML=list.length? list.map(a=>{
     const pay=a.payableAmount??a.totalAmount??0, retN=returnItemsOf(a).reduce((n,x)=>n+assessQty(x),0), up=rankUpliftOf(a), payBase=up.base+up.uplift;
     return `
@@ -4343,7 +4362,7 @@ function scanAppHtml(a){
     ${canAssess?slipButtonsHtml(a):''}
     <div class="row" style="margin-top:6px;align-items:center"><span class="mut">取引記録：</span><label style="margin:0"><input type="checkbox" id="recIdImg-scan-${a.id}" checked style="width:auto"> 本人確認画像も含める</label><button type="button" class="btn primary" onclick="printTransactionRecord('${a.id}','recIdImg-scan-${a.id}')">取引記録を一括印刷</button></div>
     <div class="row" style="margin-top:6px">
-      ${['成立・振込待ち','振込手続き中','承諾済み'].includes(a.status)?`<button type="button" class="btn" onclick="showAdminSec('aSecPayments')">振込待ち一覧へ</button>`:''}
+      ${bankPaymentPending(a)?`<button type="button" class="btn" onclick="showAdminSec('aSecPayments')">振込待ち一覧へ</button>`:''}
     </div>
     <div id="scan-as-${a.id}" class="hidden"></div>
     ${a.status==='査定額提示済み'&&a.method!=='store'?`<div style="margin-top:10px">
@@ -4779,7 +4798,7 @@ function assessmentSheetHtml(app,shopName,nowText,opts){
       `<td>${ret?`<span class="asRetMark">返却・辞退</span><br>${esc(x.returnStatus)}`:'買取'}</td></tr>`;
   }).join('');
   const retSection=retItems.length
-    ? `<h2>返却・辞退分（お支払い額に含まれません）</h2><table class="asItems"><colgroup><col style="width:52%"><col style="width:10%"><col style="width:18%"><col style="width:20%"></colgroup><thead><tr><th>カード名（種類）</th><th>状態</th><th class="amt">査定額</th><th>区分</th></tr></thead><tbody>`+
+    ? `<h2>返却・辞退分（お支払い額に含まれません）</h2><table class="asItems"><colgroup><col style="width:48%"><col style="width:10%"><col style="width:22%"><col style="width:20%"></colgroup><thead><tr><th>カード名（種類）</th><th>状態</th><th class="amt">査定額</th><th>区分</th></tr></thead><tbody>`+
       retItems.map(x=>{
         const it=(app.items||[])[x.itemIndex]||null;
         return `<tr class="asRet"><td><span class="asStrike">${esc(x.name)}${esc(kindLabel(it))}${assessQtyLabel(x)}</span></td><td>${x.grade?esc(x.grade):'―'}</td>`+
@@ -4808,12 +4827,12 @@ function assessmentSheetHtml(app,shopName,nowText,opts){
     `<span class="asShop">${esc(shopName||'カードショップ')}</span><span class="asTitle">${o.final?'査定結果票（確定）':'査定結果票'}</span>`+
     (o.copyLabel?`<span class="asCopy">${esc(o.copyLabel)}</span>`:'')+
     `<span class="asNum">${esc(app.number)}</span></div>`+
-    `<table class="kv"><colgroup><col style="width:16%"><col style="width:34%"><col style="width:16%"><col style="width:34%"></colgroup>`+
+    `<table class="kv"><colgroup><col style="width:14%"><col style="width:36%"><col style="width:14%"><col style="width:36%"></colgroup>`+
     `<tr><th>受付番号</th><td><b>${esc(app.number)}</b></td><th>区分</th><td>${app.method==='store'?'店頭買取':'郵送買取'}${app.channel==='admin-store'?'（店頭受付）':''}</td></tr>`+
-    `<tr><th>お名前</th><td>${esc(c.name||'')} 様${app.memberNumber?`（会員番号：${esc(app.memberNumber)}）`:''}</td><th>状態</th><td>${esc(app.status||'―')}</td></tr>`+
+    `<tr><th>お名前</th><td>${esc(c.name||'')} 様${app.memberNumber?`<span class="asMemberNo">（会員番号：${esc(app.memberNumber)}）</span>`:''}</td><th>状態</th><td>${esc(app.status||'―')}</td></tr>`+
     `<tr><th>申込日時</th><td>${esc(fmtDate(app.createdAt))}</td><th>印刷日時</th><td>${esc(nowText||'')}</td></tr>`+
     `</table>`+
-    `<h2>査定明細</h2><table class="asItems"><colgroup><col style="width:5%"><col style="width:34%"><col style="width:8%"><col style="width:15%"><col style="width:16%"><col style="width:12%"><col style="width:10%"></colgroup><thead><tr><th>No.</th><th>カード名（種類）</th><th>状態</th><th class="amt">査定額</th><th>備考</th><th>写真</th><th>区分</th></tr></thead><tbody>${rows}</tbody></table>`+
+    `<h2>査定明細</h2><table class="asItems"><colgroup><col style="width:4%"><col style="width:28%"><col style="width:7%"><col style="width:21%"><col style="width:16%"><col style="width:13%"><col style="width:11%"></colgroup><thead><tr><th>No.</th><th>カード名（種類）</th><th>状態</th><th class="amt">査定額</th><th>備考</th><th>写真</th><th>区分</th></tr></thead><tbody>${rows}</tbody></table>`+
     retSection+
     `<div class="asFoot"><div class="asTotals">${totals}</div>`+
     `<p class="asNote">${note}</p>`+
@@ -5011,12 +5030,22 @@ function syncRetCheckboxes(aid,idx,checked,except){
   }
 }
 async function advanceAfterReturnRecorded(ctx,aid){
+  /* 返却記録後の最新状態で判定する（画面側の古いお支払い額で
+     振込不要なのに振込待ち一覧へ進まないため・§114） */
+  const idWasChecked=!!(document.getElementById(`idCheck-${ctx}-${aid}`)||{}).checked;
+  await loadAdmin(); loadPublic();
+  if(idWasChecked){const nb=document.getElementById(`idCheck-${ctx}-${aid}`);if(nb)nb.checked=true;}
   const app=findAppForBankCheck(aid);
-  const accepted=app&&(['成立・振込待ち','振込手続き中','承諾済み'].includes(app.status)||app.acceptedAt||app.paperSignedAt);
-  if(accepted){
-    await loadAdmin(); loadPublic();
+  if(bankPaymentPending(app)){
     msg('辞める分の返却確認を記録しました。振込待ち一覧へ進みます（振込写真を付けると完了です）',1);
     window.openStorePayment(aid);
+    return;
+  }
+  const accepted=app&&(['成立・振込待ち','振込手続き中','承諾済み','支払い完了','返送済み'].includes(app.status)||app.acceptedAt||app.paperSignedAt);
+  if(accepted){
+    /* 現金・支払い済み・振込額0円・全て辞める分：振込する分は無い */
+    if(app.method==='store'){await goNextAfterStoreDone(aid,'返却確認を記録しました。振込する分はありません。');return;}
+    msg('返却確認を記録しました。振込する分はありません',1);
     return;
   }
   if(app&&app.method==='store'&&appNothingToBuy(app)&&!app.acceptedAt){
@@ -5075,7 +5104,7 @@ window.confirmReturnWizard=async(aid)=>{
   const ctx='wiz';
   const boxes=retBoxes(ctx,aid);
   const idBox=document.getElementById(`idCheck-${ctx}-${aid}`);
-  if(!boxes.length&&!idBox){window.openStorePayment(aid);return;}
+  if(!boxes.length&&!idBox){await advanceAfterReturnRecorded(ctx,aid);return;}
   const missing=flashUncheckedRetChecks(ctx,aid);
   if(missing){
     const text='辞めるカードを返したら、上の行をタップしてチェックを付けてください'+(idBox&&!idBox.checked?'（身分証の確認も）':'')+'。全部チェックすると次へ進みます。';
@@ -5469,7 +5498,7 @@ function recordSheetHtml(a,opts){
   /* 明細：査定行（×枚数の1行）があれば状態・1枚分の査定額と合計・返送・写真まで、無ければ申込明細を出す */
   let itemsHtml;
   if(a.assessmentItems&&a.assessmentItems.length){
-    itemsHtml='<table><tr><th style="width:9mm">No.</th><th>カード名（種類）</th><th style="width:16mm">状態</th><th class="amt" style="width:24mm">掲載価格</th><th class="amt" style="width:24mm">査定額</th><th style="width:20mm">返送</th><th>備考・査定写真</th></tr>'+
+    itemsHtml='<table><tr><th style="width:9mm">No.</th><th>カード名（種類）</th><th style="width:14mm">状態</th><th class="amt" style="width:22mm">掲載価格</th><th class="amt" style="width:34mm">査定額</th><th style="width:16mm">返送</th><th>備考・査定写真</th></tr>'+
       a.assessmentItems.map((x,i)=>{
         const it=(a.items||[])[x.itemIndex]||{};
         return `<tr><td>${i+1}</td><td>${esc(x.name)}${esc(kindLabel(it))}${assessQtyLabel(x)}</td>`+
@@ -5500,7 +5529,7 @@ function recordSheetHtml(a,opts){
       ['区分',(a.method==='store'?'店頭買取':'郵送買取')+(a.channel==='admin-store'?'（店頭受付）':'')],
       ['現在のステータス',esc(a.status||'―')],
       ['未成年（18歳未満）',a.minor?'はい（保護者同意書要確認）':'いいえ'],
-      ['会員番号',txt(a.memberNumber||(member&&member.memberNumber))],
+      ['会員番号',`<span style="white-space:nowrap">${txt(a.memberNumber||(member&&member.memberNumber))}</span>`],
       ['会員ランク',a.memberRank?esc(a.memberRank)+(a.memberRankBonusPercent?`（買取 +${a.memberRankBonusPercent}%）`:''):'―'],
     ])+
     `<h2>お客様情報</h2>`+kv([
