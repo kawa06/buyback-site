@@ -692,6 +692,13 @@ function assessQty(x) {
   return Number.isFinite(q) && q > 0 ? Math.min(999, q) : 1;
 }
 function assessLineTotal(x) { return (Number(x && x.price) || 0) * assessQty(x); }
+/* 査定明細の写真・備考の正規化（§108）：写真は自サイトのアップロードURLだけ・最大6枚、
+   備考は文字列500字まで。追加・保存・申込作成の全経路で同じ形にそろえる */
+function assessPhotosOf(src) {
+  return (Array.isArray(src) ? src : [])
+    .filter((u) => typeof u === 'string' && /^\/uploads\/[A-Za-z0-9._-]+$/.test(u)).slice(0, 6);
+}
+function assessNoteOf(src) { return typeof src === 'string' ? src.slice(0, 500) : ''; }
 
 /* ---- 在庫（買取上限）集計・ランク計算 ---- */
 function appliedCount(cardId) {
@@ -1235,10 +1242,17 @@ function buildApplication(body, memberId, channel) {
   if (!items.length && channel !== 'admin-store') return { error: '申込カードがありません' };
   db.settings.appSeq += 1;
   const number = 'KB-' + String(db.settings.appSeq).padStart(6, '0');
-  // 査定行は枚数分に増やさず1行（§107）。qty が枚数、price は1枚分の査定額
-  const assessmentItems = items.map((it, idx) => (
-    { itemIndex: idx, unitIndex: 0, qty: it.qty, name: it.name, grade: '', price: null, note: '', photos: [], returnStatus: null }
-  ));
+  // 査定行は枚数分に増やさず1行（§107）。qty が枚数、price は1枚分の査定額。
+  // 店頭受付（admin-store）で明細と一緒に状態・査定額・備考・写真が来たらそのまま持つ（§108）。
+  // オンライン申込ではお客様側から査定欄は受け付けない（空で作る）
+  const srcItems = [...listedItems, ...(body.freeItems || []).filter((f) => f && f.name)];
+  const assessmentItems = items.map((it, idx) => {
+    const src = channel === 'admin-store' ? (srcItems[idx] || {}) : {};
+    return { itemIndex: idx, unitIndex: 0, qty: it.qty, name: it.name,
+      grade: ['A', 'B', 'C', 'D'].includes(src.grade) ? src.grade : '',
+      price: src.price !== null && src.price !== '' && src.price !== undefined && Number.isFinite(Number(src.price)) ? yen(src.price) : null,
+      note: assessNoteOf(src.note), photos: assessPhotosOf(src.photos), returnStatus: null };
+  });
   const now = new Date();
   const app = {
     id: uid(), number, method, channel: channel === 'admin-store' ? 'admin-store' : 'online', memberId: memberId || null,
@@ -3882,7 +3896,7 @@ function adminMemberDetail(m) {
     taxMode: a.taxMode, taxAmount: a.taxAmount || 0, paidAt: a.paidAt || null, paidAmount: a.paidAmount != null ? a.paidAmount : null,
     acceptedAt: a.acceptedAt || null, paperSignedAt: a.paperSignedAt || null, hasSignature: !!a.signature, paymentMethod: a.paymentMethod || null,
     idCheckedAt: a.idCheckedAt || null, returnedCompletedAt: a.returnedCompletedAt || null,
-    assessmentItems: (a.assessmentItems || []).map((x) => ({ itemIndex: x.itemIndex, unitIndex: x.unitIndex, qty: assessQty(x), name: x.name, grade: x.grade || '', price: x.price, returnStatus: x.returnStatus || null })),
+    assessmentItems: (a.assessmentItems || []).map((x) => ({ itemIndex: x.itemIndex, unitIndex: x.unitIndex, qty: assessQty(x), name: x.name, grade: x.grade || '', price: x.price, note: x.note || '', photos: assessPhotosOf(x.photos), returnStatus: x.returnStatus || null })), /* 写真・備考も会員詳細へ（§108：要約で落とさない） */
     returnCount: (a.assessmentItems || []).reduce((n, x) => n + (x.returnStatus ? assessQty(x) : 0), 0),
     items: (a.items || []).map((i) => ({ name: i.name, kind: i.kind || 'raw', qty: i.qty, unitListPrice: i.unitListPrice, taxMode: i.taxMode || 'incl' })),
   }));
@@ -4458,11 +4472,10 @@ route('POST', '/api/admin/applications/:id/items', async (req, res, p) => {
   const assessOf = (src) => ({
     grade: ['A', 'B', 'C', 'D'].includes(src && src.grade) ? src.grade : '',
     price: src && src.price !== null && src.price !== '' && src.price !== undefined && Number.isFinite(Number(src.price)) ? yen(src.price) : null,
-    note: src && typeof src.note === 'string' ? src.note.slice(0, 500) : '',
+    note: assessNoteOf(src && src.note),
     /* 連続撮影モード（§97）：撮った写真を明細追加と同時に紐付ける。
        自サイトのアップロードURLだけ受け付ける（外部URL・dataURLは弾く） */
-    photos: (Array.isArray(src && src.photos) ? src.photos : [])
-      .filter((u) => typeof u === 'string' && /^\/uploads\/[A-Za-z0-9._-]+$/.test(u)).slice(0, 6),
+    photos: assessPhotosOf(src && src.photos),
   });
   const newItems = listedItems.map((it) => {
     const card = db.cards.find((c) => c.id === it.cardId);
@@ -4506,7 +4519,11 @@ route('POST', '/api/admin/applications/:id/assessment', async (req, res, p) => {
     const grade = ['A', 'B', 'C', 'D'].includes(it.grade) ? it.grade : '';
     const price = it.price === null || it.price === '' || it.price === undefined ? null : yen(it.price);
     if (price) total += price * assessQty(app.assessmentItems[i]); // price は1枚分（§107）
-    return { ...app.assessmentItems[i], grade, price, note: it.note || '', photos: Array.isArray(it.photos) ? it.photos.slice(0, 6) : [] };
+    /* 備考・写真が送られてこなかった行は既存を消さない（§108：古い画面・別画面からの保存で
+       撮った写真や備考が落ちないようにする）。明示的に空配列・空文字なら消える */
+    return { ...app.assessmentItems[i], grade, price,
+      note: it.note === undefined ? (app.assessmentItems[i].note || '') : assessNoteOf(it.note),
+      photos: it.photos === undefined ? (app.assessmentItems[i].photos || []) : assessPhotosOf(it.photos) };
   });
   app.totalAmount = total;
   // ランク買取アップ率は査定提示時点で会員の現在ランクを確定させる。
