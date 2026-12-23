@@ -422,11 +422,21 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--ink);box
 .compactDetail>.card{margin-bottom:0}
 /* 店頭進行中パネル（受付順・番号札の番号を大きく・完了まで残る §112） */
 .queuePanel{border:2px solid var(--acc)}
-.queueRow{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-bottom:8px;cursor:pointer;font-size:15px;color:var(--ink)}
+.queueRow{display:flex;align-items:flex-start;gap:10px;width:100%;box-sizing:border-box;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-bottom:8px;cursor:pointer;font-size:15px;color:var(--ink);-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+.queueLeft{flex:none;width:56px;display:flex;flex-direction:column;align-items:center;gap:2px}
+.queueMain{flex:1;min-width:0}
+.queueTitle{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
+.queueName{font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.queueSub{display:block;color:var(--mut);font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:2px}
+.queueItems{display:block;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:3px}
+.queueNote{display:block;color:var(--mut);font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:2px}
+.queueThumbs{display:flex;gap:4px;align-items:center;margin-top:4px;min-width:0}
+.queueThumbs img{width:36px;height:36px;object-fit:cover;border-radius:6px;flex:none}
+.queueAction{display:block;text-align:right;color:var(--acc);font-weight:800;font-size:14px;margin-top:4px;white-space:nowrap}
 .queueRow:active{background:var(--bg-sub)}
 .queueRow.current{border-color:var(--acc);background:var(--acc-soft)}
 .queueOrder{flex:none;width:30px;height:30px;border-radius:50%;background:#333;color:#fff;font-weight:800;display:flex;align-items:center;justify-content:center}
-.queueTicket{flex:none;font-size:26px;font-weight:900;min-width:52px;text-align:center;font-variant-numeric:tabular-nums}
+.queueTicket{flex:none;font-size:30px;line-height:1.1;font-weight:900;text-align:center;font-variant-numeric:tabular-nums}
 .badge.stDo{background:var(--acc-soft);color:var(--acc)}
 .badge.stWait{background:var(--badge-bg);color:var(--badge-ink)}
 .badge.stPay{background:#e3ecfd;color:#1d4fa1}
@@ -527,8 +537,17 @@ footer{padding-bottom:8px}
 .photoZoomOverlay .pzHint{font-size:13px;color:#ddd;margin:12px 0 0;text-align:center}
 .photoZoomOverlay .pzClose{position:absolute;top:calc(10px + env(safe-area-inset-top));right:14px;width:48px;height:48px;border:1px solid #888;border-radius:50%;background:#fff;color:#000;font-size:24px;line-height:1;cursor:pointer}
 .assessPhotoNote{margin-top:6px;border-top:1px dashed var(--line);padding-top:6px}
-.assessPhotoNote .apnRow{display:flex;gap:8px;align-items:flex-start;margin-top:6px}
-.assessPhotoNote .apnPhotos{display:flex;gap:4px;flex-wrap:wrap;flex:none}
+.assessPhotoNote .apnRow{display:flex;gap:8px;align-items:flex-start;margin-top:6px;min-width:0}
+.assessPhotoNote .apnPhotos{display:flex;gap:4px;flex-wrap:wrap;flex:none;max-width:104px}
+.assessPhotoNote .apnText{flex:1;min-width:0;overflow-wrap:anywhere;line-height:1.45}
+/* 返却確認チェック（§113）：行全体が大きなタップ範囲。iPhoneで押しにくい
+   小さなチェックボックスだけに頼らず、行をタップしたら即記録する */
+.retCheckRow{display:flex;align-items:center;gap:12px;min-height:64px;box-sizing:border-box;padding:12px;margin:8px 0;background:#fff;border:2px solid #e5c07b;border-radius:10px;font-size:17px;font-weight:700;cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+.retCheckRow input[type=checkbox]{flex:none;width:30px;height:30px;margin:0;accent-color:#137333}
+.retCheckRow .retCheckText{flex:1;min-width:0;overflow-wrap:anywhere;line-height:1.45}
+.retCheckRow:has(input:checked){background:#e6f4ea;border-color:#137333}
+.retCheckRow.retCheckFlash{border-color:#c8102e;background:#fdecec;box-shadow:0 0 0 3px rgba(200,16,46,.35)}
+.retCheckMsg{font-size:15px;font-weight:700;margin:8px 0 0}
 /* 査定明細コンパクト表示（§111）：6列の表はスマホで列が細くなり備考が縦に潰れ、
    写真（84px）が行を長くしていた。明細1件＝横長の1行（名前×枚数・状態・金額を
    1〜2行、備考は名前の下に横書き、写真は48pxサムネイル横並び＋タップ拡大）にする。
@@ -1518,8 +1537,8 @@ function assessPhotoNoteHtml(a,onlyDeclined){
   const rows=(a&&a.assessmentItems||[]).filter(x=>(!onlyDeclined||x.returnStatus)&&(((x.photos||[]).length)||String(x.note||'').trim()));
   if(!rows.length)return '';
   return `<div class="assessPhotoNote">`+rows.map(x=>
-    `<div class="apnRow"><span class="apnPhotos">${itemPhotosHtml(x,x.name,'width:64px;height:64px;object-fit:cover;border-radius:6px')}</span>`+
-    `<span><b>${esc(x.name)}${assessQtyLabel(x)}</b>${x.grade?`（状態${esc(x.grade)}）`:''}`+
+    `<div class="apnRow"><span class="apnPhotos">${itemPhotosHtml(x,x.name,'width:48px;height:48px;object-fit:cover;border-radius:6px')}</span>`+
+    `<span class="apnText"><b>${esc(x.name)}${assessQtyLabel(x)}</b>${x.grade?`（状態${esc(x.grade)}）`:''}`+
     `${x.note?`<br><span class="mut">備考：${esc(x.note)}</span>`:''}`+
     `${(x.photos||[]).length?`<br><span class="mut">写真をタップすると大きく表示されます</span>`:''}</span></div>`).join('')+`</div>`;
 }
@@ -3321,6 +3340,20 @@ document.addEventListener('keydown',e=>{
   }
 },true);
 
+/* 店頭進行中の行に出す明細要約（§113）：名前×枚数は1行（省略）、写真は小さい
+   サムネイル最大4枚、備考は1行だけ。写真・備考が多い申込でも行が縦に
+   長くなったり文字が縦に潰れたりしないようにする（詳細は行タップ先で見る） */
+function queueItemSummaryHtml(a){
+  const rows=(a.assessmentItems&&a.assessmentItems.length)?a.assessmentItems:(a.items||[]);
+  if(!rows.length)return '';
+  const names=rows.map(x=>`${x.name||''}${assessQtyLabel(x)||(x.qty>1?' × '+x.qty+'枚':'')}`).join('、');
+  const photos=[];
+  for(const x of rows)for(const ph of (x.photos||[]))photos.push({ph,name:x.name});
+  const noteRow=rows.find(x=>String(x.note||'').trim());
+  return `<span class="queueItems">${esc(names)}</span>`
+    +(noteRow?`<span class="queueNote">備考：${esc(String(noteRow.note).trim())}</span>`:'')
+    +(photos.length?`<span class="queueThumbs">${photos.slice(0,4).map(o=>itemPhotoImgHtml(o.ph,o.name)).join('')}${photos.length>4?`<span class="mut">+${photos.length-4}枚</span>`:''}</span>`:'');
+}
 function renderAssessQueue(){
   const panel=document.getElementById('aAssessQueue');
   const badge=document.getElementById('aQueueBadge');
@@ -3347,11 +3380,10 @@ function renderAssessQueue(){
       const current=a.id===(currentStoreApp()&&currentStoreApp().id);
       const label=storeStepLabel(a);
       return `<div class="queueRow${current?' current':''}" role="button" tabindex="0" onclick="openQueueAssessment('${a.id}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openQueueAssessment('${a.id}')}">
-        <span class="queueOrder">${i+1}</span>
-        <span class="queueTicket">${esc(queueTicketNo(a))}</span>
-        <span class="compactMain"><span class="compactTitle">${esc(a.customer?a.customer.name:'')} 様</span> <span class="badge ${appStatusBadgeClass(a.status)}">${esc(label)}</span>${current?' <span class="badge stDo">手順を開いています</span>':''}<br>
-        <span class="compactSub">${esc(a.number)} ｜ 状態：${esc(a.status)}${ticketDateLabel(a)?' ｜ 番号札 '+esc(ticketDateLabel(a))+' '+esc(queueTicketNo(a))+'番':''} ｜ 受付 ${fmtDate(a.createdAt)} ｜ ${qty?qty+'枚':'明細未追加'}${a.payableAmount!=null?' ｜ お支払い額 '+yen(a.payableAmount):''}${a.memberNumber?' ｜ 会員 '+esc(a.memberNumber):''}</span>${assessPhotoNoteHtml(a)}</span>
-        <span class="compactChev">${esc(storeOpenLabel(a))}</span></div>`;
+        <span class="queueLeft"><span class="queueOrder">${i+1}</span><span class="queueTicket">${esc(queueTicketNo(a))}</span></span>
+        <span class="queueMain"><span class="queueTitle"><span class="queueName">${esc(a.customer?a.customer.name:'')} 様</span><span class="badge ${appStatusBadgeClass(a.status)}">${esc(label)}</span>${current?'<span class="badge stDo">手順を開いています</span>':''}</span>
+        <span class="queueSub">${esc(a.number)} ｜ ${esc(a.status)}${ticketDateLabel(a)?' ｜ '+esc(ticketDateLabel(a))+' '+esc(queueTicketNo(a))+'番':''} ｜ ${qty?qty+'枚':'明細未追加'}${a.payableAmount!=null?' ｜ '+yen(a.payableAmount):''}</span>${queueItemSummaryHtml(a)}
+        <span class="queueAction">${esc(storeOpenLabel(a))}</span></span></div>`;
     }).join(''):'<p class="mut">進行中の店頭申込はありません。</p>');
   const scanInput=document.getElementById('aQueueScanInput');
   if(scanInput&&prevScanValue)scanInput.value=prevScanValue;
@@ -3527,17 +3559,17 @@ function renderStoreWizard(){
     const returnPending=(app.assessmentItems||[]).some(x=>x.returnStatus==='返送待ち');
     title=`5 ${returnPending?'返却確認・振込待ち':'振込待ち'}：番号札${esc(queueTicketNo(app))}（${esc(app.customer?app.customer.name:'')} 様）`;
     desc=returnPending
-      ?'辞める分を返したら下でチェックして記録してください。振込が終わったら振込待ち一覧で振込写真を付けて完了にします。完了になるまで店頭進行中に残ります。'
+      ?'辞める分を返したら、下の行をタップしてチェックしてください（その場で記録され、全部チェックすると振込待ち一覧へ進みます）。振込が終わったら振込待ち一覧で振込写真を付けて完了にします。完了になるまで店頭進行中に残ります。'
       :`お支払い額 ${yen(app.payableAmount)}。振込が終わったら振込待ち一覧で振込写真を付けて完了にしてください。完了になるまで店頭進行中に残ります。`;
     action=returnPending
-      ?big('辞める分の返却を確認する',`scrollToFinalCheck('${app.id}')`,'green')
+      ?big('辞める分の返却を確認する',`confirmReturnWizard('${app.id}')`,'green')
       :big('振込待ち一覧へ',`openStorePayment('${app.id}')`,'green');
     extra=adminFinalCheckHtml(app,'wiz');
     if(returnPending)extra+=`<button type="button" class="btn" style="width:100%;font-size:18px;padding:14px;margin-top:8px" onclick="openStorePayment('${app.id}')">振込待ち一覧へ</button>`;
   }else if(step===5&&appNothingToBuy(app)&&!app.acceptedAt){
     title=`5 身分証確認・返却：番号札${esc(queueTicketNo(app))}（${esc(app.customer?app.customer.name:'')} 様）`;
     desc='買取する物が無いため、紙サイン・お支払いは不要です。身分証を見て本人であることを確認し、辞める分を全部返したら下のチェックを付けて返却完了にしてください。';
-    action=big('身分証を確認して返却する',`scrollToFinalCheck('${app.id}')`,'green');
+    action=big('身分証を確認して返却する',`confirmReturnWizard('${app.id}')`,'green');
     extra=adminFinalCheckHtml(app,'wiz');
   }else if(step===5){
     title=`5 確定サイン：番号札${esc(queueTicketNo(app))}（${esc(app.customer?app.customer.name:'')} 様）`;
@@ -4893,12 +4925,13 @@ function adminFinalCheckHtml(a,ctx){
   const checks=decl.length?`<div style="background:#fff7e6;border:1px solid #e5c07b;border-radius:8px;padding:10px;margin-top:8px">
     <b>辞めるカードを返しましたか？</b><br><span class="mut">${nothing?'辞める分をお客様へ返したらチェックしてください。':'最後のA4を出した後、辞める分をお客様へ返したらチェックしてください。'}全部チェックすると完了できます。</span>
     ${assessPhotoNoteHtml(a,true)}
-    ${decl.map(x=>`<label style="display:block;margin:8px 0;font-size:16px"><input type="checkbox" class="retCheck-${ctx}-${a.id}" data-idx="${x._i}" style="width:auto;transform:scale(1.4);margin-right:8px" ${x.returnStatus==='返送済み'?'checked':''} onchange="updatePaperBtn('${ctx}','${a.id}')"> ${esc(x.name)}${x.grade?`（状態${esc(x.grade)}）`:''}${assessQtyLabel(x)} を返した</label>`).join('')}
+    ${decl.map(x=>`<label class="retCheckRow" for="retCheck-${ctx}-${a.id}-${x._i}"><input type="checkbox" id="retCheck-${ctx}-${a.id}-${x._i}" class="retCheck-${ctx}-${a.id}" data-idx="${x._i}" ${x.returnStatus==='返送済み'?'checked':''} onchange="onReturnCheckTap(this,'${ctx}','${a.id}')"><span class="retCheckText">${esc(x.name)}${x.grade?`（状態${esc(x.grade)}）`:''}${assessQtyLabel(x)} を返した</span></label>`).join('')}
+    <p class="retCheckMsg" id="retCheckMsg-${ctx}-${a.id}" aria-live="polite"></p>
   </div>`:'';
   const allDone=!decl.length||decl.every(x=>x.returnStatus==='返送済み');
   const idCheck=nothing?`<div style="background:#eef4ff;border:1px solid #c9d8f2;border-radius:8px;padding:10px;margin-top:8px">
     <b>買取する物が無いため、紙サイン・お支払いは不要です。</b><br>
-    <label style="display:block;margin:8px 0;font-size:17px;font-weight:700"><input type="checkbox" id="idCheck-${ctx}-${a.id}" style="width:auto;transform:scale(1.5);margin-right:8px" onchange="updatePaperBtn('${ctx}','${a.id}')"> 身分証を見て、本人であることを確認した</label>
+    <label class="retCheckRow" for="idCheck-${ctx}-${a.id}"><input type="checkbox" id="idCheck-${ctx}-${a.id}" onchange="updatePaperBtn('${ctx}','${a.id}')"><span class="retCheckText">身分証を見て、本人であることを確認した</span></label>
     <span class="mut">本人の身分証を確認できたら、辞める分を返して返却完了にしてください。</span>
   </div>`:'';
   return `<div id="finalCheck-${ctx}-${a.id}" style="margin-top:10px">${idCheck}${checks}
@@ -4952,15 +4985,131 @@ window.completeStoreReturn=async(aid,ctx)=>{
     await goNextAfterStoreDone(aid,'身分証を確認して返却完了にしました。');
   }catch(e){msg(e.message);}
 };
-window.confirmReturned=async(aid,ctx)=>{
+/* 返却確認（§113）：チェック行をタップしたらその場でサーバーへ記録する。
+   以前はチェックが下の完了ボタンを有効にするだけで、緑の大きなボタンも
+   スクロールするだけだったため「確認しても進まない／押しても無理」に見えた。
+   全部チェックしたら自動で次へ進み、未チェックで緑ボタンを押したら
+   チェック行を光らせて「チェックして」とその場に出す（死んだボタンを無くす） */
+const retCheckBusy=new Set();
+function retBoxes(ctx,aid){return [...document.querySelectorAll(`.retCheck-${ctx}-${aid}`)];}
+function setRetCheckMsg(ctx,aid,text){
+  const el=document.getElementById(`retCheckMsg-${ctx}-${aid}`);
+  if(el)el.textContent=text||'';
+}
+function flashUncheckedRetChecks(ctx,aid){
+  const unchecked=retBoxes(ctx,aid).filter(b=>!b.checked);
+  const idBox=document.getElementById(`idCheck-${ctx}-${aid}`);
+  const targets=unchecked.map(b=>b.closest('.retCheckRow')||b);
+  if(idBox&&!idBox.checked)targets.push(idBox.closest('.retCheckRow')||idBox);
+  for(const t of targets){t.classList.add('retCheckFlash');setTimeout(()=>t.classList.remove('retCheckFlash'),2400);}
+  if(targets[0])scrollFocusEl(targets[0],unchecked[0]||idBox,'center');
+  return unchecked.length+(idBox&&!idBox.checked?1:0);
+}
+function syncRetCheckboxes(aid,idx,checked,except){
+  for(const b of document.querySelectorAll('input[type="checkbox"][data-idx]')){
+    if(b!==except&&b.id.startsWith('retCheck-')&&b.id.includes(aid)&&parseInt(b.dataset.idx,10)===idx)b.checked=checked;
+  }
+}
+async function advanceAfterReturnRecorded(ctx,aid){
+  const app=findAppForBankCheck(aid);
+  const accepted=app&&(['成立・振込待ち','振込手続き中','承諾済み'].includes(app.status)||app.acceptedAt||app.paperSignedAt);
+  if(accepted){
+    await loadAdmin(); loadPublic();
+    msg('辞める分の返却確認を記録しました。振込待ち一覧へ進みます（振込写真を付けると完了です）',1);
+    window.openStorePayment(aid);
+    return;
+  }
+  if(app&&app.method==='store'&&appNothingToBuy(app)&&!app.acceptedAt){
+    const idBox=document.getElementById(`idCheck-${ctx}-${aid}`);
+    if(idBox&&!idBox.checked){
+      flashUncheckedRetChecks(ctx,aid);
+      setRetCheckMsg(ctx,aid,'返却を記録しました。身分証の確認にもチェックを付けてください。');
+      msg('身分証を見て本人であることを確認し、チェックを付けてください');
+      return;
+    }
+    const btn=document.getElementById(`paperBtn-${ctx}-${aid}`);
+    setRetCheckMsg(ctx,aid,'全部返しました。「身分証を確認して返却完了にする」を押してください。');
+    msg('全部返しました。「身分証を確認して返却完了にする」を押してください',1);
+    if(btn)scrollFocusEl(btn,btn,'center');
+    return;
+  }
+  /* 紙サイン前：返却は記録済み。あとは紙サイン完了ボタンへ案内する */
+  const btn=document.getElementById(`paperBtn-${ctx}-${aid}`);
+  setRetCheckMsg(ctx,aid,'全部返しました。店用の紙にサインをもらったら「紙サイン済み・完了にする」を押してください。');
+  msg('辞める分を全部返したことを記録しました。紙サイン済み・完了にするを押してください',1);
+  if(btn)scrollFocusEl(btn,btn,'center');
+}
+window.onReturnCheckTap=async(el,ctx,aid)=>{
+  const idx=parseInt(el.dataset.idx,10);
+  const checked=el.checked;
+  updatePaperBtn(ctx,aid);
+  const key=aid+':'+idx;
+  if(retCheckBusy.has(key))return;
+  retCheckBusy.add(key);
+  el.disabled=true;
+  try{
+    await api(`/api/admin/applications/${aid}/return-item`,{method:'POST',headers:aHead(),
+      body:JSON.stringify({index:idx,returnStatus:checked?'返送済み':'返送待ち'})});
+    syncRetCheckboxes(aid,idx,checked,el);
+    const app=findAppForBankCheck(aid);
+    if(app&&app.assessmentItems&&app.assessmentItems[idx])app.assessmentItems[idx].returnStatus=checked?'返送済み':'返送待ち';
+    updatePaperBtn(ctx,aid);
+    const boxes=retBoxes(ctx,aid);
+    const rest=boxes.filter(b=>!b.checked).length;
+    if(checked&&boxes.length&&rest===0){await advanceAfterReturnRecorded(ctx,aid);return;}
+    const text=checked?`返したことを記録しました（未確認あと${rest}件）`:'返却確認を取り消しました（返送待ちに戻しました）';
+    setRetCheckMsg(ctx,aid,text);
+    msg(text,1);
+  }catch(e){
+    el.checked=!checked;
+    syncRetCheckboxes(aid,idx,!checked,el);
+    updatePaperBtn(ctx,aid);
+    setRetCheckMsg(ctx,aid,'記録できませんでした：'+e.message);
+    msg('返却確認を記録できませんでした：'+e.message);
+  }finally{
+    retCheckBusy.delete(key);
+    if(el.isConnected)el.disabled=false;
+  }
+};
+window.confirmReturnWizard=async(aid)=>{
+  const ctx='wiz';
+  const boxes=retBoxes(ctx,aid);
+  const idBox=document.getElementById(`idCheck-${ctx}-${aid}`);
+  if(!boxes.length&&!idBox){window.openStorePayment(aid);return;}
+  const missing=flashUncheckedRetChecks(ctx,aid);
+  if(missing){
+    const text='辞めるカードを返したら、上の行をタップしてチェックを付けてください'+(idBox&&!idBox.checked?'（身分証の確認も）':'')+'。全部チェックすると次へ進みます。';
+    setRetCheckMsg(ctx,aid,text);
+    msg(text);
+    return;
+  }
+  const btn=document.getElementById('wizardMainBtn');
+  if(btn){btn.disabled=true;btn.textContent='記録しています…';}
   try{
     for(const idx of checkedReturnedIndexes(ctx,aid)){
       await api(`/api/admin/applications/${aid}/return-item`,{method:'POST',headers:aHead(),body:JSON.stringify({index:idx,returnStatus:'返送済み'})});
     }
-    if(isStoreApp(aid)){await goNextAfterStoreDone(aid,'辞める分を返したことを記録しました。');return;}
-    msg('辞める分を返したことを記録しました',1);
-    await loadAdmin(); loadPublic();
-    if(scanMember)await refreshScanDetail(aid);
+    if(idBox){await completeStoreReturn(aid,ctx);return;}
+    await advanceAfterReturnRecorded(ctx,aid);
+  }catch(e){
+    setRetCheckMsg(ctx,aid,'記録できませんでした：'+e.message);
+    msg('返却確認を記録できませんでした：'+e.message);
+    if(btn&&btn.isConnected){btn.disabled=false;btn.textContent='辞める分の返却を確認する';}
+  }
+};
+window.confirmReturned=async(aid,ctx)=>{
+  const missing=flashUncheckedRetChecks(ctx,aid);
+  if(missing){
+    const text='辞めるカードを返したら、行をタップしてチェックを付けてください。全部チェックすると次へ進みます。';
+    setRetCheckMsg(ctx,aid,text);
+    msg(text);
+    return;
+  }
+  try{
+    for(const idx of checkedReturnedIndexes(ctx,aid)){
+      await api(`/api/admin/applications/${aid}/return-item`,{method:'POST',headers:aHead(),body:JSON.stringify({index:idx,returnStatus:'返送済み'})});
+    }
+    await advanceAfterReturnRecorded(ctx,aid);
   }catch(e){msg(e.message);}
 };
 /* 郵送サインの自動反映（§103）：お客様が自分の画面でサインしても管理画面は
