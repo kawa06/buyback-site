@@ -1146,7 +1146,7 @@ tr.memberHit td{background:var(--acc-soft)}
       </div>
       <div id="aSecAnalytics">
       <h3>買取集計</h3>
-      <p class="mut">「支払い完了」の申込だけを集計します。金額は実際に支払った額（返送分を除く）で、支払い日時（無い旧申込は申込日時）を日本時間の日付で数えます。種類別・カテゴリ別は返送分を除く査定明細（1枚ごとの査定額）の合計で、ランクアップ額・消費税の加算分は含みません。</p>
+      <p class="mut">「支払い完了」の申込だけを集計します。金額は実際に支払った額（返送分を除く）で、支払い日時（無い旧申込は申込日時）を日本時間の日付で数えます。種類別・カテゴリ別は返送分を除く査定明細（1枚分の査定額×枚数）の合計で、ランクアップ額・消費税の加算分は含みません。</p>
       <div class="analyticsPeriod" id="buyPeriodChips"></div>
       <div class="row hidden" id="buyCustomRow" style="align-items:center">
         <label style="margin:0">開始日<input id="buyFrom" type="date" style="width:auto;margin:0 4px"></label>
@@ -1428,10 +1428,21 @@ const appHasTax=a=>!!a&&(a.taxMode==='excl'||a.taxMode==='mixed');
 /* 会員ランクの買取アップ率：査定保存時点のスナップショット（rankBonusPercent）。
    返送分を除く査定合計へ税区分ごとに切り捨てて加算され、税別分は課税対象にも含まれる（サーバーと同じ計算） */
 const rankPctOf=a=>{const p=Number(a&&a.rankBonusPercent);return Number.isFinite(p)?Math.min(100,Math.max(0,p)):0;};
+/* 査定明細の数量（§107）：明細は枚数分に増やさず1行、qty が枚数、price は1枚分の査定額。
+   行の金額は price × qty。qty が無い旧明細（1枚ごとに展開済み）は1枚として扱う */
+const assessQty=x=>{const q=parseInt(x&&x.qty,10);return Number.isFinite(q)&&q>0?Math.min(999,q):1;};
+const assessLineTotal=x=>(Number(x&&x.price)||0)*assessQty(x);
+const assessQtyLabel=x=>assessQty(x)>1?` × ${assessQty(x)}枚`:'';
+/* 査定額の表示：複数枚は「1枚分 ¥◯ × N枚 ＝ ¥合計」、1枚は金額だけ */
+function assessPriceHtml(a,x,emptyText){
+  if(!x||x.price==null)return emptyText||'-';
+  const tax=itemTaxExcl(a,(a.items||[])[x.itemIndex])?'<span class="mut" style="font-size:11px">（税別）</span>':'';
+  return assessQty(x)>1?`1枚分 ${yen(x.price)} × ${assessQty(x)}枚<br><b>${yen(assessLineTotal(x))}</b>${tax}`:`${yen(x.price)}${tax}`;
+}
 function rankUpliftOf(a){
   const pct=rankPctOf(a); let incl=0,excl=0;
   if(a.assessmentItems&&a.assessmentItems.length){
-    for(const x of a.assessmentItems){ if(x.returnStatus)continue; if(itemTaxExcl(a,(a.items||[])[x.itemIndex]))excl+=x.price||0; else incl+=x.price||0; }
+    for(const x of a.assessmentItems){ if(x.returnStatus)continue; if(itemTaxExcl(a,(a.items||[])[x.itemIndex]))excl+=assessLineTotal(x); else incl+=assessLineTotal(x); }
   }else if(a.taxMode==='excl'){excl=a.totalAmount||0;}else{incl=a.totalAmount||0;}
   const upIncl=Math.floor(Math.max(0,incl)*pct/100), upExcl=Math.floor(Math.max(0,excl)*pct/100);
   return {base:incl+excl,uplift:upIncl+upExcl,taxable:excl+upExcl,pct};
@@ -2088,8 +2099,8 @@ function memberReturnBoxHtml(a){
   const rs=(a.assessmentItems||[]).filter(x=>x.returnStatus);
   if(!rs.length)return '';
   const g={};
-  for(const x of rs){const k=x.name+'|'+(x.grade||'')+'|'+x.returnStatus; g[k]=g[k]||{name:x.name,grade:x.grade,st:x.returnStatus,n:0}; g[k].n++;}
-  const lines=Object.values(g).map(v=>`${v.name}${v.grade?`（状態${v.grade}）`:''} × ${v.n}枚（${v.returnStatus==='返送済み'?(a.method==='store'?'返却済み':'返送済み'):(a.method==='store'?'返却予定':'返送予定')}）`).join('、');
+  for(const x of rs){const k=x.name+'|'+(x.grade||'')+'|'+x.returnStatus; g[k]=g[k]||{name:x.name,grade:x.grade,st:x.returnStatus,n:0}; g[k].n+=assessQty(x);}
+  const lines=Object.values(g).map(v=>`${v.name}${v.grade?`（状態${v.grade}）`:''} × ${v.n}枚（${v.st==='返送済み'?(a.method==='store'?'返却済み':'返送済み'):(a.method==='store'?'返却予定':'返送予定')}）`).join('、');
   const store=a.method==='store';
   return `<div style="background:#fff7e6;border:1px solid #e5c07b;border-radius:8px;padding:10px;margin-top:8px"><b>${store?'返却されるカード':'返送されるカード'}：</b>${lines}<br><span class="mut">上記のカードは買取対象外となり、${store?'店頭でそのままお返しします。買取する物が無い場合は、身分証で本人確認のうえ返却します':'店舗からご登録の住所へ返送されます'}。お支払い額は${store?'返却':'返送'}分を除いた金額です。</span></div>`;
 }
@@ -2097,7 +2108,7 @@ function assessmentHtml(a){
   if(!a.assessmentItems||!a.assessmentItems.some(x=>x.price!=null))return '';
   const hasRet=a.assessmentItems.some(x=>x.returnStatus);
   return '<table><tr><th>カード</th><th>状態</th><th>査定額</th><th>備考</th><th>写真</th><th>返送</th></tr>'+
-    a.assessmentItems.map(x=>`<tr><td>${x.name}${kindLabel(a.items?a.items[x.itemIndex]:null)}</td><td>${x.grade||'-'}</td><td>${x.price!=null?yen(x.price):'-'}${x.price!=null&&itemTaxExcl(a,a.items?a.items[x.itemIndex]:null)?'<span class="mut" style="font-size:11px">（税別）</span>':''}</td><td>${x.note||''}</td><td>${(x.photos||[]).map(p=>`<img class="photo" loading="lazy" decoding="async" src="${p}">`).join('')}</td><td>${x.returnStatus?`<span class="badge stop">${x.returnStatus==='返送済み'?'返送済み':'返送予定'}</span>`:''}</td></tr>`).join('')+'</table>'+
+    a.assessmentItems.map(x=>`<tr><td>${x.name}${kindLabel(a.items?a.items[x.itemIndex]:null)}${assessQtyLabel(x)}</td><td>${x.grade||'-'}</td><td>${assessPriceHtml(a,x)}</td><td>${x.note||''}</td><td>${(x.photos||[]).map(p=>`<img class="photo" loading="lazy" decoding="async" src="${p}">`).join('')}</td><td>${x.returnStatus?`<span class="badge stop">${x.returnStatus==='返送済み'?'返送済み':'返送予定'}</span>`:''}</td></tr>`).join('')+'</table>'+
     appTotalsHtml(a)+
     memberReturnBoxHtml(a);
 }
@@ -3614,7 +3625,7 @@ function adminAssessReadonlyHtml(a){
   if(!a.assessmentItems||!a.assessmentItems.some(x=>x.price!=null))return '';
   const hasRet=a.assessmentItems.some(x=>x.returnStatus);
   return '<div style="margin-top:8px"><b>査定結果</b></div><table><tr><th>カード</th><th>状態</th><th>査定額</th><th>備考</th><th>写真</th><th>返送</th></tr>'+
-    a.assessmentItems.map((x,i)=>`<tr><td>${x.name}${kindLabel(a.items?a.items[x.itemIndex]:null)}</td><td>${x.grade||'-'}</td><td>${x.price!=null?yen(x.price):'-'}${x.price!=null&&itemTaxExcl(a,a.items?a.items[x.itemIndex]:null)?'<span class="mut" style="font-size:11px">（税別）</span>':''}</td><td>${x.note||''}</td><td>${(x.photos||[]).map(p=>`<img class="photo" loading="lazy" decoding="async" src="${p}">`).join('')}</td><td>${x.returnStatus?`<span class="badge stop">${x.returnStatus}</span><br>${x.returnStatus==='返送待ち'
+    a.assessmentItems.map((x,i)=>`<tr><td>${x.name}${kindLabel(a.items?a.items[x.itemIndex]:null)}${assessQtyLabel(x)}</td><td>${x.grade||'-'}</td><td>${assessPriceHtml(a,x)}</td><td>${x.note||''}</td><td>${(x.photos||[]).map(p=>`<img class="photo" loading="lazy" decoding="async" src="${p}">`).join('')}</td><td>${x.returnStatus?`<span class="badge stop">${x.returnStatus}</span><br>${x.returnStatus==='返送待ち'
       ? `<button class="btn" onclick="setReturnItem('${a.id}',${i},'返送済み')">返送済みにする</button>`
       : `<button class="btn" onclick="setReturnItem('${a.id}',${i},'返送待ち')">返送待ちに戻す</button>`}`:''}</td></tr>`).join('')+'</table>'+
     appTotalsHtml(a);
@@ -3735,27 +3746,28 @@ window.clearHistoryRecordSelection=()=>{
   historyRecordSelectedIds.clear();
   renderAdminHistory();
 };
-/* 返送対象の明細（1枚単位）を取り出す。_i は明細のインデックス */
+/* 返送対象の明細（×枚数の行ごと）を取り出す。_i は明細のインデックス */
 function returnItemsOf(a){return (a.assessmentItems||[]).map((x,i)=>({...x,_i:i})).filter(x=>x.returnStatus);}
 /* 返送対象を「カード名（状態）× n枚」でまとめた表示文字列 */
 function returnGroupText(a,onlyStatus){
   const rs=returnItemsOf(a).filter(x=>!onlyStatus||x.returnStatus===onlyStatus);
   const g={};
-  for(const x of rs){const k=x.name+'|'+(x.grade||''); g[k]=g[k]||{name:x.name,grade:x.grade,n:0}; g[k].n++;}
+  for(const x of rs){const k=x.name+'|'+(x.grade||''); g[k]=g[k]||{name:x.name,grade:x.grade,n:0}; g[k].n+=assessQty(x);}
   return Object.values(g).map(v=>`${v.name}${v.grade?`（状態${v.grade}）`:''} × ${v.n}枚`).join('、');
 }
 /* 申込カード内に出す返送サマリ（管理・申込一覧用） */
 function returnBadgeHtml(a){
   const rs=returnItemsOf(a); if(!rs.length)return '';
-  const wait=rs.filter(x=>x.returnStatus==='返送待ち').length, done=rs.length-wait;
-  return `<br><span class="badge stop">返送対象 ${rs.length} 枚（返送待ち ${wait} ／ 返送済み ${done}）</span> <span class="mut">${returnGroupText(a)}</span>`;
+  const wait=rs.filter(x=>x.returnStatus==='返送待ち').reduce((n,x)=>n+assessQty(x),0);
+  const total=rs.reduce((n,x)=>n+assessQty(x),0), done=total-wait;
+  return `<br><span class="badge stop">返送対象 ${total} 枚（返送待ち ${wait} ／ 返送済み ${done}）</span> <span class="mut">${returnGroupText(a)}</span>`;
 }
 /* 振込待ち一覧：サイン承諾済み（成立・振込待ち／振込手続き中）だけが集まる。振込写真を添付して完了する */
 function renderAdminPayments(){
   if(!adminData)return;
   const list=adminData.applications.filter(a=>['成立・振込待ち','振込手続き中','承諾済み'].includes(a.status));
   $('#aPayments').innerHTML=list.length? list.map(a=>{
-    const pay=a.payableAmount??a.totalAmount??0, retN=returnItemsOf(a).length, up=rankUpliftOf(a), payBase=up.base+up.uplift;
+    const pay=a.payableAmount??a.totalAmount??0, retN=returnItemsOf(a).reduce((n,x)=>n+assessQty(x),0), up=rankUpliftOf(a), payBase=up.base+up.uplift;
     return `
     <div class="card"><b>${a.number}</b> ｜ ${a.method==='store'?'店頭':'郵送'} ｜ ${a.customer.name}（${a.customer.phone}） ｜ 状態：${a.status}
     <br><span class="mut">振込先：${a.customer.bank||'-'} ｜ メール：${a.customer.email||'-'} ｜ 住所：${a.customer.address||'-'}</span>
@@ -3794,12 +3806,13 @@ function renderAdminReturns(){
   if(pending.length){
     html+=pending.map(a=>{
       const rs=returnItemsOf(a);
-      const wait=rs.filter(x=>x.returnStatus==='返送待ち');
+      const waitQty=rs.filter(x=>x.returnStatus==='返送待ち').reduce((n,x)=>n+assessQty(x),0);
+      const totalQty=rs.reduce((n,x)=>n+assessQty(x),0);
       return `<div class="card"><b>${a.number}</b> ｜ ${a.method==='store'?'店頭':'郵送'} ｜ ${a.customer.name}（${a.customer.phone}） ｜ 状態：${a.status}
       <br><span class="mut">返送先住所：${a.customer.address||'-'} ｜ メール：${a.customer.email||'-'}</span>
       <div style="margin-top:6px"><b>返送するカード：</b>${returnGroupText(a,'返送待ち')||'なし'}<br>
-      <span class="mut">返送残り ${wait.length} 枚 ／ 返送済み ${rs.length-wait.length} 枚</span></div>
-      ${rs.map(x=>`<div class="row" style="margin-top:6px"><span>${x.name}${x.grade?`（状態${x.grade}）`:''}（${x.unitIndex+1}枚目）</span>
+      <span class="mut">返送残り ${waitQty} 枚 ／ 返送済み ${totalQty-waitQty} 枚</span></div>
+      ${rs.map(x=>`<div class="row" style="margin-top:6px"><span>${x.name}${x.grade?`（状態${x.grade}）`:''}${assessQtyLabel(x)}</span>
         <span class="badge ${x.returnStatus==='返送待ち'?'stop':''}">${x.returnStatus}</span>
         ${x.returnStatus==='返送待ち'
           ? `<button class="btn" onclick="setReturnItem('${a.id}',${x._i},'返送済み')">返送済みにする</button>`
@@ -4445,8 +4458,8 @@ function receiptHtml(app,member,shopName,nowText){
   const lines=assessed
     ? app.assessmentItems.map(x=>{
         const it=(app.items||[])[x.itemIndex];
-        return `<tr><td>${esc(x.name)}${kindLabel(it)}${x.grade?`（状態${esc(x.grade)}）`:''}${x.returnStatus?'<br>返送対象':''}</td>`+
-          `<td class="rcAmt">${x.price!=null?yen(x.price):'-'}${x.price!=null&&itemTaxExcl(app,it)?'<br>（税別）':''}</td></tr>`;
+        return `<tr><td>${esc(x.name)}${kindLabel(it)}${assessQtyLabel(x)}${x.grade?`（状態${esc(x.grade)}）`:''}${x.returnStatus?'<br>返送対象':''}</td>`+
+          `<td class="rcAmt">${assessPriceHtml(app,x)}</td></tr>`;
       }).join('')
     : (app.items||[]).map(i=>`<tr><td>${esc(i.name)}${kindLabel(i)} × ${i.qty}</td><td class="rcAmt">${yen((i.unitListPrice||0)*i.qty)}</td></tr>`).join('');
   const hasRet=(app.assessmentItems||[]).some(x=>x.returnStatus);
@@ -4483,7 +4496,8 @@ function assessmentSheetHtml(app,shopName,nowText,opts){
   const c=app.customer||{};
   const items=app.assessmentItems||[];
   const retItems=items.filter(x=>x.returnStatus);
-  const retSum=retItems.reduce((n,x)=>n+(x.price||0),0);
+  const retSum=retItems.reduce((n,x)=>n+assessLineTotal(x),0);
+  const retQty=retItems.reduce((n,x)=>n+assessQty(x),0);
   const up=rankUpliftOf(app);
   const payable=app.payableAmount!=null?app.payableAmount:(app.totalAmount||0);
   const paid=app.status==='支払い完了';
@@ -4491,9 +4505,9 @@ function assessmentSheetHtml(app,shopName,nowText,opts){
     const it=(app.items||[])[x.itemIndex]||null;
     const ret=!!x.returnStatus;
     return `<tr${ret?' class="asRet"':''}><td>${i+1}</td>`+
-      `<td class="asName"><span${ret?' class="asStrike"':''}>${esc(x.name)}${esc(kindLabel(it))}</span>${x.unitIndex!=null?`<br><span style="font-size:9pt">${x.unitIndex+1}枚目</span>`:''}</td>`+
+      `<td class="asName"><span${ret?' class="asStrike"':''}>${esc(x.name)}${esc(kindLabel(it))}${assessQtyLabel(x)}</span></td>`+
       `<td>${x.grade?esc(x.grade):'―'}</td>`+
-      `<td class="amt"><span${ret?' class="asStrike"':''}>${x.price!=null?yen(x.price):'未査定'}</span>${x.price!=null&&itemTaxExcl(app,it)?'<br>（税別）':''}</td>`+
+      `<td class="amt"><span${ret?' class="asStrike"':''}>${assessPriceHtml(app,x,'未査定')}</span></td>`+
       `<td>${x.note?esc(x.note):''}</td>`+
       `<td class="asPhoto">${(x.photos||[]).map(ph=>`<img src="${escAttr(ph)}" alt="品物写真">`).join('')}</td>`+
       `<td>${ret?`<span class="asRetMark">返却・辞退</span><br>${esc(x.returnStatus)}`:'買取'}</td></tr>`;
@@ -4502,10 +4516,10 @@ function assessmentSheetHtml(app,shopName,nowText,opts){
     ? `<h2>返却・辞退分（お支払い額に含まれません）</h2><table class="asItems"><colgroup><col style="width:52%"><col style="width:10%"><col style="width:18%"><col style="width:20%"></colgroup><thead><tr><th>カード名（種類）</th><th>状態</th><th class="amt">査定額</th><th>区分</th></tr></thead><tbody>`+
       retItems.map(x=>{
         const it=(app.items||[])[x.itemIndex]||null;
-        return `<tr class="asRet"><td><span class="asStrike">${esc(x.name)}${esc(kindLabel(it))}</span></td><td>${x.grade?esc(x.grade):'―'}</td>`+
-          `<td class="amt"><span class="asStrike">${x.price!=null?yen(x.price):'未査定'}</span></td><td>${esc(x.returnStatus)}</td></tr>`;
+        return `<tr class="asRet"><td><span class="asStrike">${esc(x.name)}${esc(kindLabel(it))}${assessQtyLabel(x)}</span></td><td>${x.grade?esc(x.grade):'―'}</td>`+
+          `<td class="amt"><span class="asStrike">${assessPriceHtml(app,x,'未査定')}</span></td><td>${esc(x.returnStatus)}</td></tr>`;
       }).join('')+
-      `<tr><td colspan="2" style="text-align:right;font-weight:700">返却・辞退分 合計（${retItems.length}枚）</td><td class="amt" style="font-weight:700">−${yen(retSum)}</td><td></td></tr></tbody></table>`
+      `<tr><td colspan="2" style="text-align:right;font-weight:700">返却・辞退分 合計（${retQty}枚）</td><td class="amt" style="font-weight:700">−${yen(retSum)}</td><td></td></tr></tbody></table>`
     : '';
   const totals=
     `<div>査定合計：${yen(app.totalAmount||0)}${app.taxMode==='excl'?'（税別）':''}</div>`+
@@ -4644,7 +4658,7 @@ function adminFinalCheckHtml(a,ctx){
   if(!canPaper&&!accepted&&!decl.length&&!nothing)return '';
   const checks=decl.length?`<div style="background:#fff7e6;border:1px solid #e5c07b;border-radius:8px;padding:10px;margin-top:8px">
     <b>辞めるカードを返しましたか？</b><br><span class="mut">${nothing?'辞める分をお客様へ返したらチェックしてください。':'最後のA4を出した後、辞める分をお客様へ返したらチェックしてください。'}全部チェックすると完了できます。</span>
-    ${decl.map(x=>`<label style="display:block;margin:8px 0;font-size:16px"><input type="checkbox" class="retCheck-${ctx}-${a.id}" data-idx="${x._i}" style="width:auto;transform:scale(1.4);margin-right:8px" ${x.returnStatus==='返送済み'?'checked':''} onchange="updatePaperBtn('${ctx}','${a.id}')"> ${esc(x.name)}${x.grade?`（状態${esc(x.grade)}）`:''} を返した</label>`).join('')}
+    ${decl.map(x=>`<label style="display:block;margin:8px 0;font-size:16px"><input type="checkbox" class="retCheck-${ctx}-${a.id}" data-idx="${x._i}" style="width:auto;transform:scale(1.4);margin-right:8px" ${x.returnStatus==='返送済み'?'checked':''} onchange="updatePaperBtn('${ctx}','${a.id}')"> ${esc(x.name)}${x.grade?`（状態${esc(x.grade)}）`:''}${assessQtyLabel(x)} を返した</label>`).join('')}
   </div>`:'';
   const allDone=!decl.length||decl.every(x=>x.returnStatus==='返送済み');
   const idCheck=nothing?`<div style="background:#eef4ff;border:1px solid #c9d8f2;border-radius:8px;padding:10px;margin-top:8px">
@@ -4788,26 +4802,27 @@ function assessmentSheetReceiptHtml(app,shopName,nowText){
   const c=app.customer||{};
   const items=app.assessmentItems||[];
   const retItems=items.filter(x=>x.returnStatus);
-  const retSum=retItems.reduce((n,x)=>n+(x.price||0),0);
+  const retSum=retItems.reduce((n,x)=>n+assessLineTotal(x),0);
+  const retQty=retItems.reduce((n,x)=>n+assessQty(x),0);
   const up=rankUpliftOf(app);
   const payable=app.payableAmount!=null?app.payableAmount:(app.totalAmount||0);
   const paid=app.status==='支払い完了';
   const rows=items.map((x,i)=>{
     const it=(app.items||[])[x.itemIndex]||null;
     const ret=!!x.returnStatus;
-    return `<tr><td>${i+1}. <span${ret?' class="rcStrike"':''}>${esc(x.name)}${esc(kindLabel(it))}</span>${x.unitIndex!=null?`（${x.unitIndex+1}枚目）`:''}`+
+    return `<tr><td>${i+1}. <span${ret?' class="rcStrike"':''}>${esc(x.name)}${esc(kindLabel(it))}${assessQtyLabel(x)}</span>`+
       `<br>状態：${x.grade?esc(x.grade):'―'}${x.note?` ｜ 備考：${esc(x.note)}`:''}`+
       (ret?`<br><span class="rcRetMark">返却・辞退（${esc(x.returnStatus)}）</span>`:'')+`</td>`+
-      `<td class="rcAmt"><span${ret?' class="rcStrike"':''}>${x.price!=null?yen(x.price):'未査定'}</span>${x.price!=null&&itemTaxExcl(app,it)?'<br>（税別）':''}</td></tr>`;
+      `<td class="rcAmt"><span${ret?' class="rcStrike"':''}>${assessPriceHtml(app,x,'未査定')}</span></td></tr>`;
   }).join('');
   const retSection=retItems.length
     ? `<div style="margin-top:3mm;border-top:1px dashed #000;padding-top:2mm"><b>返却・辞退分（お支払い額に含まれません）</b></div>`+
       `<table>`+retItems.map(x=>{
         const it=(app.items||[])[x.itemIndex]||null;
-        return `<tr><td><span class="rcStrike">${esc(x.name)}${esc(kindLabel(it))}</span><br>状態：${x.grade?esc(x.grade):'―'} ｜ ${esc(x.returnStatus)}</td>`+
-          `<td class="rcAmt"><span class="rcStrike">${x.price!=null?yen(x.price):'未査定'}</span></td></tr>`;
+        return `<tr><td><span class="rcStrike">${esc(x.name)}${esc(kindLabel(it))}${assessQtyLabel(x)}</span><br>状態：${x.grade?esc(x.grade):'―'} ｜ ${esc(x.returnStatus)}</td>`+
+          `<td class="rcAmt"><span class="rcStrike">${assessPriceHtml(app,x,'未査定')}</span></td></tr>`;
       }).join('')+
-      `<tr><td style="font-weight:700">返却・辞退分 合計（${retItems.length}枚）</td><td class="rcAmt" style="font-weight:700">−${yen(retSum)}</td></tr></table>`
+      `<tr><td style="font-weight:700">返却・辞退分 合計（${retQty}枚）</td><td class="rcAmt" style="font-weight:700">−${yen(retSum)}</td></tr></table>`
     : '';
   return `<div class="receiptBox"><div class="rcShop">${esc(shopName||'カードショップ')}</div><h1>査定結果票</h1>`+
     `<div class="rcMeta">受付番号：${esc(app.number)} ｜ ${app.method==='store'?'店頭買取':'郵送買取'}${app.channel==='admin-store'?'（店頭受付）':''}<br>`+
@@ -5067,15 +5082,15 @@ function recordSheetHtml(a,opts){
   const idvText=!a.memberId?'会員申込ではありません':idvStatus==='verified'?'確認済み':idvStatus==='pending'?'確認中（未承認）':'未確認';
   const kv=rows=>'<table class="kv">'+rows.map(r=>`<tr><th>${esc(r[0])}</th><td>${r[1]}</td></tr>`).join('')+'</table>';
   const txt=v=>v?esc(v):'―';
-  /* 明細：査定行（1枚ごと）があれば状態・査定額・返送・写真まで、無ければ申込明細を出す */
+  /* 明細：査定行（×枚数の1行）があれば状態・1枚分の査定額と合計・返送・写真まで、無ければ申込明細を出す */
   let itemsHtml;
   if(a.assessmentItems&&a.assessmentItems.length){
     itemsHtml='<table><tr><th style="width:9mm">No.</th><th>カード名（種類）</th><th style="width:16mm">状態</th><th class="amt" style="width:24mm">掲載価格</th><th class="amt" style="width:24mm">査定額</th><th style="width:20mm">返送</th><th>備考・査定写真</th></tr>'+
       a.assessmentItems.map((x,i)=>{
         const it=(a.items||[])[x.itemIndex]||{};
-        return `<tr><td>${i+1}</td><td>${esc(x.name)}${esc(kindLabel(it))}${x.unitIndex!=null?`<br><span style="font-size:8.5pt">${x.unitIndex+1}枚目</span>`:''}</td>`+
+        return `<tr><td>${i+1}</td><td>${esc(x.name)}${esc(kindLabel(it))}${assessQtyLabel(x)}</td>`+
         `<td>${x.grade?esc(x.grade):'未入力'}</td><td class="amt">${it.unitListPrice!=null?yen(it.unitListPrice):'―'}${itemTaxExcl(a,it)?'（税別）':''}</td>`+
-        `<td class="amt">${x.price!=null?yen(x.price):'未査定'}${x.price!=null&&itemTaxExcl(a,it)?'（税別）':''}</td>`+
+        `<td class="amt">${assessPriceHtml(a,x,'未査定')}</td>`+
         `<td>${x.returnStatus?esc(x.returnStatus):'買取対象'}</td>`+
         `<td>${x.note?esc(x.note)+'<br>':''}${(x.photos||[]).map(p=>`<img class="rcPhoto" src="${escAttr(p)}" alt="査定写真">`).join('')}</td></tr>`;
       }).join('')+'</table>';
@@ -5917,11 +5932,11 @@ function addAppItemsHtml(a,p){
   const d=addDraft(a.id,p);
   return `<div class="card"><b style="font-size:17px">査定するカードを追加</b>`+
     `<button type="button" class="btn primary" style="width:100%;font-size:19px;padding:16px;margin:8px 0 4px" onclick="startContCapture('${a.id}','${p}')">📸 連続撮影で査定する（撮る→入れる→次へ）</button>`+
-    `<p class="mut" style="margin:4px 0 8px">1個ずつ写真を撮って、名前・枚数・状態・査定額を入れて「次へ」を押すと、すぐ次の撮影になります。同じカードが複数枚ある時は枚数を入れてください（デフォルト1枚）。</p>`+
-    `<p class="mut">リスト外は複数行まとめて追加できます。名前→Enter→枚数→Enter→査定額→Enterで次の行へ進みます。状態と査定額もその場で入れられます（複数枚は同じ状態・査定額になります）。複数行の貼り付けも行ごとに分かれます。査定保存後に追加すると、査定は未提示に戻るので再保存してください。</p>`+
+    `<p class="mut" style="margin:4px 0 8px">1個ずつ写真を撮って、名前・枚数・状態・査定額を入れて「次へ」を押すと、すぐ次の撮影になります。同じカードが複数枚ある時は枚数を入れてください（デフォルト1枚・1行に「×枚数」で入ります）。</p>`+
+    `<p class="mut">リスト外は複数行まとめて追加できます。名前→Enter→枚数→Enter→査定額→Enterで次の行へ進みます。状態と査定額もその場で入れられます（複数枚は1行に「×枚数」で入り、査定額は1枚分の金額です）。複数行の貼り付けも行ごとに分かれます。査定保存後に追加すると、査定は未提示に戻るので再保存してください。</p>`+
     (activeCards.length?`<label style="font-size:16px;font-weight:700">買取表から探す（カード名を入力→候補をタップで追加）</label>`+
     `<input id="addCardSearch-${p}${a.id}" placeholder="カード名を入力（例：ピカチュウ）" autocomplete="off" value="${escAttr(d.search||'')}" style="font-size:18px;padding:13px;margin:4px 0" oninput="renderCardCandidates('${a.id}','${p}')">`+
-    `<p class="mut" style="margin:6px 0 0">同じカードが複数枚ある時は、先に枚数を入れてから候補をタップしてください（デフォルト1枚・査定額は1枚の金額）。</p>`+
+    `<p class="mut" style="margin:6px 0 0">同じカードが複数枚ある時は、先に枚数を入れてから候補をタップしてください（デフォルト1枚・1行に「×枚数」で入ります・査定額は1枚分の金額）。</p>`+
     `<div class="row" style="align-items:center"><select id="addKindSel-${p}${a.id}" style="width:auto;margin:0" aria-label="種類" onchange="renderCardCandidates('${a.id}','${p}')">${KIND_DEFS.map(k=>`<option value="${k.key}"${d.kind===k.key?' selected':''}>${k.label}</option>`).join('')}</select>`+
     `<b>枚数</b><button type="button" class="btn" style="padding:10px 14px;font-size:18px" onclick="stepListedQty('${a.id}','${p}',-1)" aria-label="枚数を減らす">−</button>`+
     `<input id="addQty-${p}${a.id}" type="number" min="1" max="999" inputmode="numeric" value="${d.qty||1}" style="width:64px;margin:0;text-align:center;font-size:18px" aria-label="枚数（デフォルト1枚）" oninput="syncListedDraft('${a.id}','${p}');renderCardCandidates('${a.id}','${p}')">`+
@@ -5930,7 +5945,7 @@ function addAppItemsHtml(a,p){
     `<input id="addPrice-${p}${a.id}" type="number" min="0" placeholder="査定額（空欄=買取表価格）" value="${escAttr(d.price??'')}" style="width:170px;margin:0" aria-label="査定額（1枚・空欄なら買取表価格）" oninput="syncListedDraft('${a.id}','${p}')"></div>`+
     `<div id="addCardCandidates-${p}${a.id}">${cardCandidatesHtml(a,p)}</div>`:'')+
     `<label style="font-size:16px;font-weight:700;display:block;margin-top:14px">リスト外（名前・枚数・状態・査定額）</label>`+
-    `<p class="mut" style="margin:2px 0 0">同じカードは枚数を入れてください（デフォルト1枚・査定額は1枚の金額）。</p>`+
+    `<p class="mut" style="margin:2px 0 0">同じカードは枚数を入れてください（デフォルト1枚・1行に「×枚数」で入ります・査定額は1枚分の金額）。</p>`+
     `<div id="addFreeRows-${p}${a.id}">${freeRowsHtml(a.id,p)}</div>`+
     `<div class="row" style="margin-top:8px"><button type="button" class="btn" style="font-size:15px;padding:10px 14px" onclick="addFreeRow('${a.id}','${p}')">＋ 行を追加</button>`+
     `<button type="button" class="btn primary" style="font-size:16px;padding:10px 18px" onclick="addAppFreeItems('${a.id}','${p}')">リスト外をまとめて追加（<span id="addFreeCount-${p}${a.id}">${d.free.filter(f=>f.name.trim()).reduce((n,f)=>n+(f.qty||1),0)}</span>枚）</button></div></div>`;
@@ -5962,7 +5977,7 @@ window.addAppFreeItems=(aid,p)=>{
   postAppItems(aid,p,{freeItems},'addFreeName-'+p+aid+'-0');
 };
 window.addAppFreeItem=window.addAppFreeItems;
-/* 査定入力フォーム（1枚ごとに状態A〜D・査定額・満額・写真・備考・返送切替）。
+/* 査定入力フォーム（明細1行ごとに状態A〜D・1枚分の査定額・満額・写真・備考・返送切替。×枚数の行は合計も出す）。
    prefix は入力欄IDの重複回避用。申込一覧では ''、会員詳細（店頭査定）では 'scan-' を使う */
 /* 明細ごとの写真：撮ったらその場でアップロードしてプレビュー（保存時に査定明細へ紐付く） */
 function assessPhotosHtml(a,p,i){
@@ -6021,7 +6036,7 @@ window.startContCapture=(aid,p)=>{
 function contCapPrevLabel(){
   if(!contCap||!contCap.prev)return '';
   const pv=contCap.prev;
-  return `前：${esc(pv.name)}${pv.qty>1?' × '+pv.qty+'枚':''}${pv.grade?'／状態'+pv.grade:''}${pv.price!==''&&pv.price!=null?'／'+yen(pv.price):''}`;
+  return `前：${esc(pv.name)}${pv.qty>1?' × '+pv.qty+'枚':''}${pv.grade?'／状態'+pv.grade:''}${pv.price!==''&&pv.price!=null?'／1枚分 '+yen(pv.price)+(pv.qty>1?'（合計 '+yen(pv.price*pv.qty)+'）':''):''}`;
 }
 function renderContCapture(phase){
   const el=contCapOverlay();
@@ -6211,19 +6226,19 @@ function assessForm(a,prefix){
   const bulkBar=`<div class="card" style="padding:10px"><div class="row" style="align-items:center">
     <b>一括入力</b>
     <span>状態</span>${['A','B','C','D'].map(g=>`<button type="button" class="btn" style="padding:8px 12px" onclick="bulkGrade('${a.id}','${p}','${g}')">全て${g}</button>`).join('')}
-    <input id="bulkPrice-${p}${a.id}" type="number" min="0" placeholder="一括査定額" style="width:110px;margin:0" aria-label="一括査定額" onkeydown="if(event.key==='Enter'&&!event.isComposing){event.preventDefault();bulkPrice('${a.id}','${p}',true);}">
+    <input id="bulkPrice-${p}${a.id}" type="number" min="0" placeholder="一括査定額（1枚分）" style="width:140px;margin:0" aria-label="一括査定額（1枚分）" onkeydown="if(event.key==='Enter'&&!event.isComposing){event.preventDefault();bulkPrice('${a.id}','${p}',true);}">
     <button type="button" class="btn" onclick="bulkPrice('${a.id}','${p}',true)">空欄だけに入れる</button>
     <button type="button" class="btn" onclick="bulkPrice('${a.id}','${p}',false)">全てに入れる</button>
     </div><p class="mut" style="margin:6px 0 0">査定額でEnterを押すと次の行へ進みます。「前と同じ」で上の行の状態・査定額をコピーできます。</p></div>`;
   const rows=a.assessmentItems.map((x,i)=>{
     const g=gradeOf(x,i);
     return `<tr id="assessRow-${p}${a.id}-${i}"${x.returnStatus?' style="opacity:.55"':''}>
-    <td style="min-width:150px"><b>${i+1}. ${esc(x.name)}</b>${kindLabel(a.items[x.itemIndex])}<br><span class="mut">${x.unitIndex+1}枚目／掲載 ${yen(a.items[x.itemIndex].unitListPrice)}${itemTaxExcl(a,a.items[x.itemIndex])?'（税別）':''}</span>
+    <td style="min-width:150px"><b>${i+1}. ${esc(x.name)}${assessQtyLabel(x)}</b>${kindLabel(a.items[x.itemIndex])}<br><span class="mut">掲載（1枚分） ${yen(a.items[x.itemIndex].unitListPrice)}${itemTaxExcl(a,a.items[x.itemIndex])?'（税別）':''}</span>
       <div class="row" style="margin-top:4px"><input placeholder="備考" id="nt-${p}${a.id}-${i}" value="${escAttr(noteOf(x,i))}" style="flex:1;min-width:90px;margin:0;padding:6px" onkeydown="assessKey(event,'${a.id}','${p}',${i})">
       <label class="btn" style="padding:8px 12px;cursor:pointer">📷 写真を撮る／選ぶ<input type="file" accept="image/*" capture="environment" multiple id="ph-${p}${a.id}-${i}" class="hidden" onchange="uploadAssessPhoto('${a.id}','${p}',${i},this)"></label></div>
       <div id="phv-${p}${a.id}-${i}">${assessPhotosHtml(a,p,i)}</div></td>
     <td style="white-space:nowrap">${['A','B','C','D'].map(gr=>`<button type="button" class="btn" id="gr-${p}${a.id}-${i}-${gr}" style="padding:10px 11px;${g===gr?'background:#c8102e;color:#fff;border-color:#c8102e;':''}" onclick="setGrade('${a.id}',${i},'${gr}','${p}')">${gr}</button>`).join('')}<span id="grv-${p}${a.id}-${i}" class="hidden">${g||'未選択'}</span></td>
-    <td style="white-space:nowrap"><input type="number" min="0" placeholder="査定額" id="pr-${p}${a.id}-${i}" value="${escAttr(priceOf(x,i))}" style="width:110px;margin:0;font-size:17px" oninput="updateAssessTotal('${a.id}','${p}')" onkeydown="assessKey(event,'${a.id}','${p}',${i})">
+    <td style="white-space:nowrap">${assessQty(x)>1?`<span class="mut">1枚分</span><br>`:''}<input type="number" min="0" placeholder="査定額（1枚分）" aria-label="査定額（1枚分）" id="pr-${p}${a.id}-${i}" value="${escAttr(priceOf(x,i))}" style="width:110px;margin:0;font-size:17px" oninput="updateAssessTotal('${a.id}','${p}')" onkeydown="assessKey(event,'${a.id}','${p}',${i})">${assessQty(x)>1?`<div id="lineTotal-${p}${a.id}-${i}" style="font-weight:700;margin-top:2px">× ${assessQty(x)}枚 ＝ ${yen((Number(priceOf(x,i))||0)*assessQty(x))}</div>`:''}
       <div class="row" style="margin-top:4px"><button type="button" class="btn" style="padding:6px 10px" onclick="fullPrice('${a.id}',${i},'${p}')">満額</button>
       ${i>0?`<button type="button" class="btn" style="padding:6px 10px" onclick="copyPrevAssess('${a.id}','${p}',${i})">前と同じ</button>`:''}</div></td>
     <td style="white-space:nowrap">${x.returnStatus?`<span class="badge stop">辞める（${x.returnStatus}）</span><br>`:'<span class="mut">買取対象</span><br>'}
@@ -6232,14 +6247,14 @@ function assessForm(a,prefix){
       ${x.returnStatus?`<button type="button" data-return-btn class="btn" style="padding:8px 10px" onclick="setReturnItem('${a.id}',${i},null)">買取に戻す</button>`:''}</td>
     </tr>`;
   }).join('');
-  const total0=a.assessmentItems.reduce((sum,x,i)=>sum+(x.returnStatus?0:(Number(priceOf(x,i))||0)),0);
+  const total0=a.assessmentItems.reduce((sum,x,i)=>sum+(x.returnStatus?0:(Number(priceOf(x,i))||0)*assessQty(x)),0);
   const sticky=`<div style="position:sticky;bottom:0;z-index:6;background:#fff;border-top:2px solid #c8102e;padding:10px 4px;margin-top:8px">
     <div class="row" style="align-items:center"><b style="font-size:17px">査定合計（辞める分を除く）<span id="assessTotal-${p}${a.id}">${yen(total0)}</span></b>
     <button type="button" class="btn primary" id="saveAssessBtn-${p}${a.id}" style="font-size:17px;padding:12px 20px" onclick="saveAssess('${a.id}','${p}')">査定を保存して提示する</button>
     ${a.totalAmount!=null?'<span class="mut">結果票は上のボタン／手順から印刷できます</span>':'<span class="mut">保存すると結果票を印刷できます</span>'}
     </div></div>`;
   return storeStepsHtml(a)+addItemsHtml+rankNote+flowNote+bulkBar+
-    `<div style="overflow-x:auto"><table><thead><tr><th>カード</th><th>状態</th><th>査定額（円）</th><th>辞める／返却</th></tr></thead><tbody>${rows}</tbody></table></div>`+sticky;
+    `<div style="overflow-x:auto"><table><thead><tr><th>カード</th><th>状態</th><th>査定額（1枚分・円）</th><th>辞める／返却</th></tr></thead><tbody>${rows}</tbody></table></div>`+sticky;
 }
 /* 査定額・備考でEnter→次の行の査定額へ（最後の行は保存ボタンへ） */
 window.assessKey=(ev,aid,p,i)=>{
@@ -6253,9 +6268,12 @@ window.updateAssessTotal=(aid,p)=>{
   const a=adminData&&adminData.applications.find(x=>x.id===aid); if(!a)return;
   let total=0;
   a.assessmentItems.forEach((x,i)=>{
-    if(x.returnStatus)return;
     const el=document.getElementById('pr-'+p+aid+'-'+i);
-    total+=Number(el?el.value:0)||0;
+    const v=Number(el?el.value:0)||0;
+    const lt=document.getElementById('lineTotal-'+p+aid+'-'+i);
+    if(lt)lt.textContent='× '+assessQty(x)+'枚 ＝ '+yen(v*assessQty(x));
+    if(x.returnStatus)return;
+    total+=v*assessQty(x);
   });
   const el=document.getElementById('assessTotal-'+p+aid);
   if(el)el.textContent=yen(total);
