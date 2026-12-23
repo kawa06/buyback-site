@@ -1333,7 +1333,9 @@ function applyAcceptedPayment(app, paymentMethod, now) {
   const allReturned = app.assessmentItems.length > 0 && declined.length === app.assessmentItems.length;
   if (allReturned) {
     app.status = '返送済み';
-  } else if (paymentMethod === 'cash') {
+  } else if (paymentMethod === 'cash' || payableAmount(app) <= 0) {
+    /* 振込額0円（全て辞める分・0円買取等）は振込する分が無いので
+       振込待ちにせず、その場で支払い完了にする（§114） */
     refreshAppTax(app);
     app.paidAt = now;
     app.paidAmount = payableAmount(app);
@@ -4456,6 +4458,20 @@ route('POST', '/api/admin/applications/:id/return-item', async (req, res, p) => 
   if (app.status === '辞退（返送）' && app.assessmentItems.length && app.assessmentItems.every((x) => x.returnStatus === '返送済み')) app.status = '返送済み';
   else if (app.status === '返送済み' && app.assessmentItems.some((x) => x.returnStatus !== '返送済み')) app.status = '辞退（返送）';
   refreshAppTax(app); // 返送対象の増減で課税対象額が変わるため税額も合わせる
+  /* 振込待ちでも、返却確認後に振込額が0円／全て辞める分になったら
+     振込する分は無いので完了にする（振込待ち一覧へ進ませない・§114） */
+  if (['成立・振込待ち', '振込手続き中', '承諾済み'].includes(app.status)
+      && app.paymentMethod !== 'cash' && !app.paidAt && payableAmount(app) <= 0
+      && !(app.assessmentItems || []).some((x) => x.returnStatus === '返送待ち')) {
+    if (assessmentAllDeclined(app)) {
+      app.status = '返送済み';
+    } else {
+      app.paidAt = new Date().toISOString();
+      app.paidAmount = 0;
+      app.status = '支払い完了';
+      linkApplicationPaid(app);
+    }
+  }
   saveDB();
   send(res, 200, { ok: true, application: { ...app, payableAmount: payableAmount(app) } });
 });
