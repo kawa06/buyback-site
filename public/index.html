@@ -241,7 +241,7 @@ img.thumb-s{width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px
 .recordTable>thead{display:table-header-group}
 .recordTable>thead th{border-bottom:.6mm solid #000;padding:0 0 2mm;text-align:left;font-weight:400}
 .recordTable>tbody>tr>td{padding:0;border:none}
-.recordHead{display:flex;justify-content:space-between;align-items:baseline;gap:4mm;border-bottom:.6mm solid #000;padding-bottom:2mm;break-after:avoid}
+.recordHead{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:2mm 4mm;border-bottom:.6mm solid #000;padding-bottom:2mm;break-after:avoid}
 .recordHead .rhShop{font-size:11pt;font-weight:700}
 .recordHead .rhTitle{font-size:16pt;font-weight:800;letter-spacing:.08em}
 .recordHead .rhNum{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12pt;font-weight:800;white-space:nowrap}
@@ -417,6 +417,8 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--ink);box
 .adminHead h2{margin:8px 0}
 .adminRefreshBtn{flex:none;font-size:17px;font-weight:800;padding:12px 20px;min-height:48px}
 .adminRefreshBtn[disabled]{opacity:.55}
+.adminDrawerBtn{flex:none;font-size:15px;font-weight:800;padding:12px 12px;min-height:48px;white-space:nowrap}
+.adminDrawerBtn.off{opacity:.45}
 /* 上部固定の検索バー＋カテゴリチップ */
 .stickyBar{position:sticky;top:0;z-index:40;background:#fff;margin:0 -16px;padding:8px 16px 6px}
 .searchWrap{position:relative}
@@ -1030,7 +1032,7 @@ tr.memberHit td{background:var(--acc-soft)}
 
   <!-- 店舗管理（#shop-admin のときだけ表示。お客様画面に導線なし） -->
   <section id="view-admin" class="hidden">
-    <div class="listHead adminHead"><h2>店舗管理</h2><span class="row" style="margin:0;align-items:center;flex:none"><button type="button" id="adminRefreshBtn" class="btn primary adminRefreshBtn hidden" onclick="refreshAdminTop()" aria-label="最新の状態に更新">↻ 更新</button><button id="adminMenuBtn" class="burger hidden" aria-label="管理メニューを開く"><span></span><span></span><span></span></button></span></div>
+    <div class="listHead adminHead"><h2>店舗管理</h2><span class="row" style="margin:0;align-items:center;flex:none"><button type="button" id="adminDrawerBtn" class="btn adminDrawerBtn hidden" onclick="openDrawerTop()" aria-label="レジを開く">レジを開く</button><button type="button" id="adminRefreshBtn" class="btn primary adminRefreshBtn hidden" onclick="refreshAdminTop()" aria-label="最新の状態に更新">↻ 更新</button><button id="adminMenuBtn" class="burger hidden" aria-label="管理メニューを開く"><span></span><span></span><span></span></button></span></div>
     <div id="adminAuth"></div>
     <div id="adminBody" class="hidden">
       <!-- 会員／商品バーコードの共通読み取り欄：M始まり=会員（詳細・店頭査定へ）、C始まり=商品（カード編集へ）。
@@ -3206,7 +3208,7 @@ async function initAdmin(){
   const st=await api('/api/admin/state');
   if(adminToken){try{await loadAdmin();return;}catch(e){if(e&&e.status===401){adminToken='';localStorage.removeItem('adminToken');}else{$('#adminAuth').innerHTML='<p class="err">通信エラーが発生しました。ページを再読み込みしてください。</p>';return;}}}
   $('#adminBody').classList.add('hidden');
-  $('#adminMenuBtn').classList.add('hidden'); const rb0=$('#adminRefreshBtn'); if(rb0)rb0.classList.add('hidden'); closeAdminDrawer(); /* ログイン前は管理メニュー・更新ボタンを出さない */
+  $('#adminMenuBtn').classList.add('hidden'); const rb0=$('#adminRefreshBtn'); if(rb0)rb0.classList.add('hidden'); const db0=$('#adminDrawerBtn'); if(db0)db0.classList.add('hidden'); closeAdminDrawer(); /* ログイン前は管理メニュー・更新ボタンを出さない */
   $('#adminAuth').innerHTML= st.passwordSet
     ? `<label>店舗パスワード</label><input id="apPass" type="password"><button class="btn primary" id="apLogin">管理ログイン</button>`
     : `<p>初回設定：店舗管理パスワードを設定してください（4文字以上）。</p><label>パスワード</label><input id="apPass" type="password"><button class="btn primary" id="apSetup">設定してログイン</button>`;
@@ -4112,7 +4114,7 @@ async function loadAdmin(){
   if(typeof fillAone72295Adj==='function')fillAone72295Adj();
   $('#adminAuth').innerHTML=''; $('#adminBody').classList.remove('hidden');
   $('#adminMenuBtn').classList.remove('hidden'); /* ログイン後にだけ管理メニューの3本線ボタンを出す */
-  const rb=$('#adminRefreshBtn'); if(rb)rb.classList.remove('hidden'); /* 更新ボタンは管理上部に1つだけ（§104） */
+  const rb=$('#adminRefreshBtn'); if(rb)rb.classList.remove('hidden'); const db=$('#adminDrawerBtn'); if(db)db.classList.remove('hidden'); /* 更新の横にレジを開く（§133） */
   showAdminSec(adminSec); /* タブ切り替え：選択中のセクションだけを表示（再描画でも維持） */
   renderAdminCards();
   renderPriceSheetPicker(); /* 買取表画像ツールの候補・プレビューを最新カードで描き直す（選択は保持） */
@@ -5793,7 +5795,10 @@ function recordSheetHtml(a,opts){
   /* 明細：査定行（×枚数の1行）があれば状態・1枚分の査定額と合計・返送・写真まで、無ければ申込明細を出す */
   let itemsHtml;
   if(a.assessmentItems&&a.assessmentItems.length){
-    itemsHtml='<table><tr><th style="width:8mm">No.</th><th>カード名（種類）</th><th style="width:13mm">状態</th><th class="amt" style="width:22mm">掲載価格</th><th class="amt" style="width:34mm">査定額</th><th style="width:42mm">備考・査定写真</th></tr>'+
+    /* §132 明細列はmm固定にしない（スマホ画面では固定幅の合計が画面を超え、
+       幅指定の無いカード名列だけが1文字幅に潰れて表が右へはみ出した）。
+       %指定のcolgroupで画面・A4どちらでも合計100%に収める */
+    itemsHtml='<table class="detail"><colgroup><col style="width:6%"><col style="width:34%"><col style="width:10%"><col style="width:15%"><col style="width:18%"><col style="width:17%"></colgroup><tr><th>No.</th><th>カード名（種類）</th><th>状態</th><th class="amt">掲載価格</th><th class="amt">査定額</th><th>備考・査定写真</th></tr>'+
       a.assessmentItems.map((x,i)=>{
         const it=(a.items||[])[x.itemIndex]||{};
         return `<tr><td>${i+1}</td><td>${esc(x.name)}${esc(kindLabel(it))}${assessQtyLabel(x)}${assessDeclineQty(x)>0?`<br><span class="rcRetMark">返却・辞退 ${assessDeclineQty(x)}枚${assessBuyQty(x)>0?`／買取 ${assessBuyQty(x)}枚`:''}</span>`:''}</td>`+
@@ -5802,7 +5807,7 @@ function recordSheetHtml(a,opts){
         `<td>${x.note?esc(x.note)+'<br>':''}${(x.photos||[]).map(p=>`<img class="rcPhoto" src="${escAttr(absPrintUrl(p))}" alt="査定写真">`).join('')}</td></tr>`;
       }).join('')+'</table>';
   }else{
-    itemsHtml='<table><tr><th style="width:9mm">No.</th><th>カード名（種類）</th><th class="amt" style="width:18mm">数量</th><th class="amt" style="width:26mm">掲載価格</th></tr>'+
+    itemsHtml='<table class="detail"><colgroup><col style="width:6%"><col style="width:52%"><col style="width:14%"><col style="width:28%"></colgroup><tr><th>No.</th><th>カード名（種類）</th><th class="amt">数量</th><th class="amt">掲載価格</th></tr>'+
       (a.items||[]).map((it,i)=>`<tr><td>${i+1}</td><td>${esc(it.name)}${esc(kindLabel(it))}</td><td class="amt">${Number(it.qty||0)}枚</td><td class="amt">${yen(it.unitListPrice)}${itemTaxExcl(a,it)?'（税別）':''}</td></tr>`).join('')+'</table>';
   }
   const totals=a.totalAmount!=null?appTotalsHtml(a):'<p>査定合計：未確定（査定前）</p>';
@@ -5865,7 +5870,7 @@ function recordSheetHtml(a,opts){
     ((a.paymentPhotos||[]).length
       ?`<p style="margin:3mm 0 0">${a.paymentPhotos.map(p=>`<img class="rcPhoto" style="width:22mm;height:22mm" src="${escAttr(absPrintUrl(p))}" alt="振込証跡写真">`).join('')}</p>`
       :'<p style="margin:3mm 0 0">振込証跡写真はありません。</p>')+
-    `<h2>経過</h2><table><tr><th style="width:38mm">日時</th><th>内容</th></tr>`+
+    `<h2>経過</h2><table><colgroup><col style="width:30%"><col style="width:70%"></colgroup><tr><th>日時</th><th>内容</th></tr>`+
     events.map(e=>`<tr><td>${esc(fmtDate(e[0]))}</td><td>${esc(e[1])}</td></tr>`).join('')+'</table>'+
     `<p class="rcNote">本記録は、古物営業法に基づく本人確認および取引記録の保管のために印刷したものです。個人情報を含むため、取扱いには十分ご注意ください。印刷日時：${esc(o.nowText||'')}</p>`;
   /* 外側を巨大な表セルにするとiPhoneの印刷で途中で切れることがあるため通常の流れで出す */
@@ -5983,16 +5988,21 @@ html,body{margin:0;padding:0;background:#e8e8e8;color:#000;font-family:-apple-sy
 #rpMark{background:#0a7d4f;color:#fff}
 #rpNoMark{background:#eee;color:#222}
 #rpMsg{width:100%;font-size:15px}
-.sheets{padding:12px 8px 40px}
-.recordSheet{background:#fff;width:210mm;max-width:100%;margin:0 auto 16px;padding:9mm 10mm;font-size:8.5pt;line-height:1.25;box-shadow:0 2px 10px rgba(0,0,0,.25)}
-.recordHead{display:flex;justify-content:space-between;align-items:baseline;gap:4mm;border-bottom:.6mm solid #000;padding-bottom:1.5mm}
+.sheets{padding:12px 8px 40px;overflow-x:hidden}
+.recordSheet{background:#fff;width:100%;max-width:210mm;margin:0 auto 16px;padding:9mm 10mm;font-size:8.5pt;line-height:1.25;box-shadow:0 2px 10px rgba(0,0,0,.25)}
+@media screen and (max-width:600px){.recordSheet{padding:4mm 3mm}.sheets{padding:8px 4px 40px}}
+.recordHead{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:2mm 4mm;border-bottom:.6mm solid #000;padding-bottom:1.5mm}
 .rhShop{font-size:10.5pt;font-weight:700}.rhTitle{font-size:15pt;font-weight:800;letter-spacing:.08em}
 .rhNum{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11.5pt;font-weight:800;white-space:nowrap}
 .recordBox h2{font-size:10pt;margin:2mm 0 .8mm;border-bottom:.4mm solid #000;padding-bottom:.8mm;break-after:avoid}
-.recordBox table{width:100%;border-collapse:collapse;table-layout:fixed}
+.recordBox table{width:100%;max-width:100%;border-collapse:collapse;table-layout:fixed}
 .recordBox th,.recordBox td{border:.3mm solid #666;padding:.6mm 1.2mm;font-size:8.5pt;text-align:left;vertical-align:top;overflow-wrap:anywhere}
 .recordBox th{background:#f3f3f3;font-weight:700}
-.recordBox table.kv th{width:32mm;white-space:nowrap}
+/* §132 ラベル列も%指定（32mm固定×2列がスマホ画面で表を右へ押し出していた）。
+   A4では20%≒38mmで従来より広く、画面では折り返して収まる */
+.recordBox table.kv th{width:20%}
+.recordBox table.detail td{overflow-wrap:break-word}
+.recordBox img{max-width:100%}
 .recordBox td.amt,.recordBox th.amt{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 .recordBox td.amt .asPerPrint{display:block;white-space:nowrap;font-size:8pt;color:#555}
 .recordBox .rcTotals{margin-top:1.2mm;text-align:right;font-size:10pt;line-height:1.4}
@@ -6577,6 +6587,7 @@ async function loadCloudPrnt(){
   if(!adminToken)return;
   try{
     cloudPrntState=await api('/api/admin/cloudprnt',{headers:aHead()});
+    syncAdminDrawerBtn();
     renderCloudPrnt();
   }catch(e){
     const el=$('#cpRoles');if(el)el.innerHTML='<p class="err">プリンター連携の状態を取得できませんでした。</p>';
@@ -6648,6 +6659,17 @@ window.cpDrawerToggle=async on=>{
     renderCloudPrnt();
     cpMsg(on?'現金買取の完了でレジが自動で開くようにしました':'レジの自動オープンを止めました',1);
   }catch(e){cpMsg(e.message);loadCloudPrnt();}
+};
+function syncAdminDrawerBtn(){const b=$('#adminDrawerBtn');if(!b)return;const on=!!(cloudPrntState&&cloudPrntState.roles&&cloudPrntState.roles.receipt&&cloudPrntState.roles.receipt.enabled);b.classList.toggle('off',!on);b.title=on?'レジを開く':'プリンター連携が無効です';b.setAttribute('aria-disabled',on?'false':'true');}
+window.openDrawerTop=async()=>{
+  if(!cloudPrntState){try{cloudPrntState=await api('/api/admin/cloudprnt',{headers:aHead()});}catch(e){msg('レジを開けませんでした：'+e.message);return;}}
+  const on=!!(cloudPrntState.roles&&cloudPrntState.roles.receipt&&cloudPrntState.roles.receipt.enabled);
+  syncAdminDrawerBtn();
+  if(!on){msg('プリンター連携（レシート）が無効なのでレジを開けません。管理画面のプリンター連携で有効化してください');return;}
+  const b=$('#adminDrawerBtn');if(b)b.disabled=true;
+  try{await api('/api/admin/cloudprnt/open-drawer',{method:'POST',headers:aHead(),body:'{}'});msg('レジを開きます。',1);}
+  catch(e){msg('レジを開けませんでした：'+e.message);}
+  finally{if(b)b.disabled=false;}
 };
 window.cpOpenDrawer=async()=>{
   try{
@@ -8031,7 +8053,7 @@ $('#aTransferReset').onclick=async()=>{
     $('#adminBody').classList.add('hidden'); initAdmin();
   }catch(e){msg(e.message);}
 };
-function doAdminLogout(){adminToken='';localStorage.removeItem('adminToken');location.hash='';closeAdminDrawer();$('#adminMenuBtn').classList.add('hidden');const rb1=$('#adminRefreshBtn');if(rb1)rb1.classList.add('hidden');stopCameraScan();scanMember=null;scanItems=[];scanFreeItems=[];const d=$('#aMemberDetail');if(d)d.innerHTML='';const si=$('#aScanInput');if(si)si.value='';const ms=$('#aMemberSearch');if(ms)ms.value='';scanMsg('');show('list');}
+function doAdminLogout(){adminToken='';localStorage.removeItem('adminToken');location.hash='';closeAdminDrawer();$('#adminMenuBtn').classList.add('hidden');const rb1=$('#adminRefreshBtn');if(rb1)rb1.classList.add('hidden');const db1=$('#adminDrawerBtn');if(db1)db1.classList.add('hidden');stopCameraScan();scanMember=null;scanItems=[];scanFreeItems=[];const d=$('#aMemberDetail');if(d)d.innerHTML='';const si=$('#aScanInput');if(si)si.value='';const ms=$('#aMemberSearch');if(ms)ms.value='';scanMsg('');show('list');}
 $('#adminLogout').onclick=doAdminLogout;
 $('#adminLogout2').onclick=doAdminLogout;
 $('#adminBack').onclick=()=>{location.hash='';show('list');};
