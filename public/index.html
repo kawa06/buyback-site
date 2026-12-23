@@ -1213,10 +1213,9 @@ tr.memberHit td{background:var(--acc-soft)}
       <input class="compactSearch" id="aHistorySearch" placeholder="申込番号・名前・電話番号・メールで検索" autocomplete="off">
       <div class="card" style="margin:8px 0">
         <b>期間でまとめて印刷</b>
-        <p class="mut" style="margin:4px 0">履歴（終わった申込）から、<b>終わった日</b>（支払い完了日／返却完了日。無いものは承諾日・申込日）で数えます。期間を押すとすぐ下に印刷内容が出るので、大きな「印刷する」を押してください。</p>
+        <p class="mut" style="margin:4px 0">履歴（終わった申込）から、<b>終わった日</b>（支払い完了日／返却完了日。無いものは承諾日・申込日）で数えます。期間を押すと印刷専用ページが開いて印刷画面が出ます。キャンセルしてもそのページの「印刷する」でもう一度印刷できます。「閉じる」でここへ戻ります。</p>
         <div class="row" style="flex-wrap:wrap;gap:8px" id="aHistoryPeriodPrint"></div>
         <div id="aHistoryPrintStatus" class="printInlineStatus" aria-live="polite"></div>
-        <div id="aHistoryPrintPreview"></div>
       </div>
       <div class="row" style="margin:6px 0;align-items:center">
         <span class="mut">取引記録の印刷：</span>
@@ -5258,7 +5257,7 @@ window.acceptPaper=async(aid,ctx)=>{
   try{
     const r=await api(`/api/admin/applications/${aid}/accept-paper`,{method:'POST',headers:aHead(),
       body:JSON.stringify({returnedIndexes:checkedReturnedIndexes(ctx,aid),paymentMethod})});
-    const doneMsg=r.application.status==='支払い完了'?'紙サイン済みで完了しました（現金）。':r.application.status==='返送済み'?'辞める分を返して終了しました。':'紙サイン済みで承諾しました（振込待ち）。';
+    const doneMsg=r.application.status==='支払い完了'?'紙サイン済みで完了しました（現金）。'+(r.drawerKickQueued?'レジを開きます。':''):r.application.status==='返送済み'?'辞める分を返して終了しました。':'紙サイン済みで承諾しました（振込待ち）。';
     if(isStoreApp(aid)){await goNextAfterStoreDone(aid,doneMsg);return;}
     msg(doneMsg,1);
     await loadAdmin(); loadPublic();
@@ -5756,6 +5755,7 @@ window.printConsentForm=number=>{
 /* 取引記録の一括印刷（管理画面のみ・保存用A4）。
    1申込分を recordSheetHtml で組み立て、複数申込は1申込ごとに改ページして1ジョブで印刷する。
    本人確認画像は管理トークン付き経路（fetchIdImageBlob）で取得した blob URL のみ使う（公開URLでは配信されない） */
+function absPrintUrl(u){u=String(u||'');return u.startsWith('/')?location.origin+u:u;}
 function recordSheetHtml(a,opts){
   const o=opts||{};
   const c=a.customer||{};
@@ -5777,7 +5777,7 @@ function recordSheetHtml(a,opts){
         return `<tr><td>${i+1}</td><td>${esc(x.name)}${esc(kindLabel(it))}${assessQtyLabel(x)}${assessDeclineQty(x)>0?`<br><span class="rcRetMark">返却・辞退 ${assessDeclineQty(x)}枚${assessBuyQty(x)>0?`／買取 ${assessBuyQty(x)}枚`:''}</span>`:''}</td>`+
         `<td>${x.grade?esc(x.grade):'未入力'}</td><td class="amt">${it.unitListPrice!=null?yen(it.unitListPrice):'―'}${itemTaxExcl(a,it)?'（税別）':''}</td>`+
         `<td class="amt">${assessPriceHtml(a,x,'未査定')}</td>`+
-        `<td>${x.note?esc(x.note)+'<br>':''}${(x.photos||[]).map(p=>`<img class="rcPhoto" src="${escAttr(p)}" alt="査定写真">`).join('')}</td></tr>`;
+        `<td>${x.note?esc(x.note)+'<br>':''}${(x.photos||[]).map(p=>`<img class="rcPhoto" src="${escAttr(absPrintUrl(p))}" alt="査定写真">`).join('')}</td></tr>`;
       }).join('')+'</table>';
   }else{
     itemsHtml='<table><tr><th style="width:9mm">No.</th><th>カード名（種類）</th><th class="amt" style="width:18mm">数量</th><th class="amt" style="width:26mm">掲載価格</th></tr>'+
@@ -5822,7 +5822,7 @@ function recordSheetHtml(a,opts){
       ['返却完了日時',txt(a.returnedCompletedAt&&fmtDate(a.returnedCompletedAt))],
     ])+
     (o.includeIdImage
-      ? (o.idImageUrl?`<p style="margin:3mm 0 0"><img class="rcIdImg" src="${escAttr(o.idImageUrl)}" alt="本人確認書類"></p>`
+      ? (o.idImageUrl?`<p style="margin:3mm 0 0"><img class="rcIdImg" src="${escAttr(absPrintUrl(o.idImageUrl))}" alt="本人確認書類"></p>`
         :'<p style="margin:3mm 0 0">本人確認書類の画像はありません。</p>')
       :'<p style="margin:3mm 0 0">本人確認書類の画像は含めていません（印刷時の選択）。</p>')+
     `<h2>申込明細・査定結果</h2>`+itemsHtml+
@@ -5841,7 +5841,7 @@ function recordSheetHtml(a,opts){
       ['振込先',txt(c.bank)],
     ])+
     ((a.paymentPhotos||[]).length
-      ?`<p style="margin:3mm 0 0">${a.paymentPhotos.map(p=>`<img class="rcPhoto" style="width:34mm;height:34mm" src="${escAttr(p)}" alt="振込証跡写真">`).join('')}</p>`
+      ?`<p style="margin:3mm 0 0">${a.paymentPhotos.map(p=>`<img class="rcPhoto" style="width:34mm;height:34mm" src="${escAttr(absPrintUrl(p))}" alt="振込証跡写真">`).join('')}</p>`
       :'<p style="margin:3mm 0 0">振込証跡写真はありません。</p>')+
     `<h2>経過</h2><table><tr><th style="width:42mm">日時</th><th>内容</th></tr>`+
     events.map(e=>`<tr><td>${esc(fmtDate(e[0]))}</td><td>${esc(e[1])}</td></tr>`).join('')+'</table>'+
@@ -5913,12 +5913,15 @@ function recordPrintStatus(t,ok){
 function withTimeout(promise,ms,label){
   return Promise.race([promise,new Promise((_,rej)=>setTimeout(()=>rej(new Error((label||'通信')+'が時間内に終わりませんでした')),ms))]);
 }
-/* §124 同期プレビュー方式：期間／選択を押した瞬間に手元のデータだけで
-   印刷内容を組み立て、履歴カード内プレビュー＋印刷エリアへ入れる。
-   本人確認API・画像取得・画像読み込み待ち・ダイアログを挟まないので
-   iPhoneでも止まらない。大きな「印刷する」タップの中で window.print()。
-   本人確認画像を含める選択のときだけ裏で取得して差し替える（印刷は待たない） */
-let recordPreviewState=null;
+/* §127 取引記録は独立した印刷専用ドキュメントで印刷する。
+   同一ページ内 #printArea 方式は、アプリのCSS・高さ・印刷後確認（afterprint/focus）と
+   競合して「下が見えない／余白ページが多い／横に傾けたら消える／キャンセル後に
+   もう一度押しても反応しない」が起きた。期間・選択ボタンはタップの中で
+   空ウィンドウを同期で開き（ポップアップブロック回避）、記録だけのHTML
+   （Blob・専用A4 CSS・アプリCSSなし）へ遷移する。印刷ページ側に
+   「印刷する／閉じる」を常時置き、自動で一度印刷画面を出す。キャンセルしても
+   ページは残り、何度でも印刷し直せる。回転（resize）では何も再描画しない。
+   ポップアップが開けない場合は同一タブで開き、「戻る」で履歴へ戻る */
 function buildRecordHtml(apps,includeIdImage,idImageByMember){
   const nowText=new Date().toLocaleString('ja-JP');
   return apps.map((a,i)=>recordSheetHtml(a,{
@@ -5928,70 +5931,134 @@ function buildRecordHtml(apps,includeIdImage,idImageByMember){
     idImageUrl:(idImageByMember&&a.memberId&&idImageByMember[a.memberId])||'',
   })).join('');
 }
+const RECORD_DOC_CSS=`
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;background:#e8e8e8;color:#000;font-family:-apple-system,BlinkMacSystemFont,"Hiragino Kaku Gothic ProN","Yu Gothic",sans-serif}
+.toolbar{position:sticky;top:0;z-index:10;background:#222;color:#fff;padding:12px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.toolbar .tTitle{font-size:18px;font-weight:800;margin-right:auto}
+.toolbar button{font-size:20px;font-weight:800;padding:16px 22px;border:0;border-radius:8px;cursor:pointer}
+#rpPrint{background:#c8102e;color:#fff;flex:1;min-width:180px}
+#rpClose{background:#fff;color:#222}
+#rpConfirm{display:none;width:100%;background:#fff;color:#222;border-radius:8px;padding:12px;font-size:17px;font-weight:700}
+#rpConfirm button{font-size:17px;padding:14px 18px;margin:8px 8px 0 0}
+#rpMark{background:#0a7d4f;color:#fff}
+#rpNoMark{background:#eee;color:#222}
+#rpMsg{width:100%;font-size:15px}
+.sheets{padding:12px 8px 40px}
+.recordSheet{background:#fff;width:210mm;max-width:100%;margin:0 auto 16px;padding:10mm;font-size:9pt;line-height:1.35;box-shadow:0 2px 10px rgba(0,0,0,.25)}
+.recordHead{display:flex;justify-content:space-between;align-items:baseline;gap:4mm;border-bottom:.6mm solid #000;padding-bottom:2mm}
+.rhShop{font-size:11pt;font-weight:700}.rhTitle{font-size:16pt;font-weight:800;letter-spacing:.08em}
+.rhNum{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12pt;font-weight:800;white-space:nowrap}
+.recordBox h2{font-size:10.5pt;margin:2.5mm 0 1mm;border-bottom:.4mm solid #000;padding-bottom:1mm;break-after:avoid}
+.recordBox table{width:100%;border-collapse:collapse;table-layout:fixed}
+.recordBox th,.recordBox td{border:.3mm solid #666;padding:.8mm 1.4mm;font-size:9pt;text-align:left;vertical-align:top;overflow-wrap:anywhere}
+.recordBox th{background:#f3f3f3;font-weight:700}
+.recordBox table.kv th{width:23mm;white-space:nowrap}
+.recordBox td.amt,.recordBox th.amt{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.recordBox td.amt .asPerPrint{display:block;white-space:nowrap;font-size:8.5pt;color:#555}
+.recordBox .rcTotals{margin-top:1.5mm;text-align:right;font-size:10.5pt;line-height:1.5}
+.recordBox img.rcPhoto{width:11mm;height:11mm;object-fit:cover;border:.3mm solid #999;margin:0 2mm 2mm 0;vertical-align:top}
+.recordBox img.rcIdImg{max-width:100%;max-height:70mm;object-fit:contain;border:.3mm solid #999}
+.recordBox img.rcSign{max-width:75mm;max-height:22mm;object-fit:contain;border:.3mm solid #999;background:#fff}
+.recordBox .rcNote{font-size:8.5pt;margin-top:3mm;border:.3mm solid #999;padding:2mm}
+.recordBox p{margin:1mm 0}
+.recordBox tr{break-inside:avoid}
+.rcRetMark{display:inline-block;margin-top:.8mm;border:.3mm solid #c8102e;border-radius:1mm;padding:0 1.5mm;font-weight:800;color:#c8102e;white-space:nowrap}
+@page{size:A4 portrait;margin:10mm}
+@media print{
+  html,body{background:#fff}
+  .toolbar{display:none!important}
+  .sheets{padding:0}
+  .recordSheet{width:auto;max-width:none;margin:0;padding:0;box-shadow:none;break-after:page;page-break-after:always}
+  .recordSheet:last-child{break-after:auto;page-break-after:auto}
+}`;
+function buildRecordDocument(apps,includeIdImage,idImageByMember,label){
+  const sheets=buildRecordHtml(apps,includeIdImage,idImageByMember);
+  if(!sheets.trim()||sheets.indexOf('買取取引記録')<0)throw new Error('印刷内容を作れませんでした');
+  const idsJson=JSON.stringify(apps.map(a=>a.id)).replace(/</g,'\\u003c');
+  const originJson=JSON.stringify(location.origin);
+  /* 印刷ページ側スクリプト：resize/orientation では何もしない（回転で消えない）。
+     キャンセル後もページが残り「印刷する」で何度でも出し直せる */
+  const script='<script>\n'+
+  'var IDS='+idsJson+',ORIGIN='+originJson+',printed=false;\n'+
+  'function rpMsg(t){document.getElementById("rpMsg").textContent=t||"";}\n'+
+  'function rpPrint(){try{window.print();}catch(e){rpMsg("印刷画面を開けませんでした。もう一度「印刷する」を押してください。");}}\n'+
+  'document.getElementById("rpPrint").onclick=rpPrint;\n'+
+  'document.getElementById("rpClose").onclick=function(){\n'+
+  '  if(window.opener){window.close();setTimeout(function(){rpMsg("閉じられない場合は、このタブを閉じて管理画面へ戻ってください。");},400);}\n'+
+  '  else if(history.length>1){history.back();}\n'+
+  '  else{location.href=ORIGIN+"/#shop-admin";}};\n'+
+  'window.addEventListener("afterprint",function(){document.getElementById("rpConfirm").style.display="block";});\n'+
+  'document.getElementById("rpNoMark").onclick=function(){document.getElementById("rpConfirm").style.display="none";rpMsg("印刷済みには記録しませんでした。「印刷する」でもう一度印刷できます。");};\n'+
+  'document.getElementById("rpMark").onclick=function(){\n'+
+  '  var btn=this;btn.disabled=true;rpMsg("印刷済みとして記録しています…");\n'+
+  '  var token="";try{token=localStorage.getItem("adminToken")||"";}catch(e){}\n'+
+  '  fetch(ORIGIN+"/api/admin/applications/record-printed",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},body:JSON.stringify({ids:IDS})})\n'+
+  '  .then(function(r){if(!r.ok)throw new Error("HTTP "+r.status);return r.json();})\n'+
+  '  .then(function(){rpMsg("印刷済みとして記録しました。「閉じる」で管理画面へ戻ってください。");document.getElementById("rpConfirm").style.display="none";\n'+
+  '    if(window.opener)window.opener.postMessage({type:"krx-record-printed-done",ids:IDS},ORIGIN);})\n'+
+  '  .catch(function(e){btn.disabled=false;rpMsg("印刷済みの記録に失敗しました（"+e.message+"）。もう一度押してください。");});};\n'+
+  'window.addEventListener("load",function(){\n'+
+  '  var imgs=[].slice.call(document.images),wait=imgs.map(function(im){return im.complete?Promise.resolve():new Promise(function(res){im.onload=im.onerror=res;});});\n'+
+  '  Promise.race([Promise.all(wait),new Promise(function(res){setTimeout(res,1500);})]).then(function(){setTimeout(rpPrint,250);});});\n'+
+  '<\/script>';
+  return '<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8">'+
+    '<meta name="viewport" content="width=device-width,initial-scale=1">'+
+    '<title>'+esc(label)+'</title><style>'+RECORD_DOC_CSS+'</style></head><body>'+
+    '<div class="toolbar"><span class="tTitle">'+esc(label)+'</span>'+
+    '<button type="button" id="rpPrint">印刷する（'+apps.length+'件）</button>'+
+    '<button type="button" id="rpClose">閉じる（戻る）</button>'+
+    '<div id="rpConfirm">印刷できましたか？<br>'+
+    '<button type="button" id="rpMark">印刷済みとして記録する</button>'+
+    '<button type="button" id="rpNoMark">記録しない</button></div>'+
+    '<div id="rpMsg">印刷画面が出ます。キャンセルしてもこのページは消えません。「印刷する」で何度でも出し直せます。</div></div>'+
+    '<div class="sheets">'+sheets+'</div>'+script+'</body></html>';
+}
+const recordPrintBlobUrls=[];
+function openRecordDocument(html,label){
+  const url=URL.createObjectURL(new Blob([html],{type:'text/html;charset=utf-8'}));
+  recordPrintBlobUrls.push(url); /* 開いている間は消さない（回転・再印刷で消えない） */
+  return url;
+}
+async function fetchRecordIdImages(apps){
+  const byMember={};
+  for(const a of apps){
+    if(!a.memberId||a.memberId in byMember)continue;
+    try{
+      const url=URL.createObjectURL(await withTimeout(fetchIdImageBlob(a.memberId),8000,'本人確認画像の取得'));
+      byMember[a.memberId]=url; recordPrintBlobUrls.push(url);
+    }catch(e){ byMember[a.memberId]=''; }
+  }
+  return byMember;
+}
 function printTransactionRecords(ids,includeIdImage,periodLabel){
   const apps=(ids||[]).map(id=>(adminData&&adminData.applications||[]).find(a=>a.id===id)).filter(Boolean);
   const label=(periodLabel?periodLabel+'の':'')+'取引記録 '+apps.length+'件';
   if(!apps.length){recordPrintStatus('印刷する申込がありません。期間・申込を選んでから押してください');msg('印刷する申込がありません');return;}
   if(apps.length>100){recordPrintStatus('一度に印刷できるのは100件までです（'+apps.length+'件）。期間を短くしてください');return;}
-  let html;
-  try{ html=buildRecordHtml(apps,includeIdImage,null); }
-  catch(e){ recordPrintStatus('印刷内容を作れませんでした：'+e.message); return; }
-  if(!html.trim()||html.indexOf('買取取引記録')<0){recordPrintStatus('印刷内容を作れませんでした');return;}
-  setPrintArea('record',html);
-  recordPreviewState={ids:apps.map(a=>a.id),label,includeIdImage:!!includeIdImage,blobUrls:[]};
-  const pv=document.getElementById('aHistoryPrintPreview');
-  if(!pv||pv.offsetParent===null){
-    /* 履歴以外の画面（申込詳細・会員詳細）からの単体印刷：同期ダイアログで大きな印刷ボタン */
-    showPrintReady(label+'の準備ができました','用紙A4で印刷します。',()=>window.printRecordPreview(),()=>window.closeRecordPreview());
+  /* タップの中で同期に空ウィンドウを開く（後から開くとiPhoneでブロックされる）。
+     開けない場合は同一タブで開き、印刷ページの「閉じる（戻る）」で戻る */
+  let win=null;
+  try{win=window.open('','_blank');}catch(e){win=null;}
+  const go=url=>{
+    if(win&&!win.closed){try{win.location.href=url;return;}catch(e){}}
+    location.href=url;
+  };
+  const fail=e=>{
+    recordPrintStatus('印刷内容を作れませんでした：'+e.message);
+    if(win&&!win.closed){try{win.document.body.innerHTML='<p style="font-size:18px;padding:20px">印刷内容を作れませんでした。タブを閉じて、もう一度押してください。</p>';}catch(_){}}
+  };
+  if(includeIdImage){
+    if(win&&!win.closed){try{win.document.open();win.document.write('<!DOCTYPE html><meta charset="utf-8"><p style="font-size:18px;padding:20px;font-family:sans-serif">印刷内容を準備しています…</p>');win.document.close();}catch(e){}}
+    recordPrintStatus(label+'を準備しています…',1);
+    fetchRecordIdImages(apps)
+      .then(byMember=>go(openRecordDocument(buildRecordDocument(apps,true,byMember,label),label)))
+      .catch(fail);
   }else{
-    pv.innerHTML=`<div class="recordPreview"><div class="recordPreviewHead">${esc(label)}の準備ができました</div>`+
-      `<div class="recordPreviewList">対象：${apps.map(a=>esc(a.number)).join('、')}（内容は印刷画面のプレビューで確認できます）</div>`+
-      `<button type="button" class="btn primary" id="recordPrintGoBtn" style="width:100%;font-size:24px;padding:18px;font-weight:800" onclick="printRecordPreview()">印刷する（${apps.length}件）</button>`+
-      `<button type="button" class="btn" style="width:100%;font-size:16px;padding:12px;margin-top:8px" onclick="closeRecordPreview()">やめる（閉じる）</button></div>`;
-    const go=document.getElementById('recordPrintGoBtn');
-    if(go)go.scrollIntoView({behavior:'smooth',block:'center'});
+    try{go(openRecordDocument(buildRecordDocument(apps,false,null,label),label));}
+    catch(e){fail(e);return;}
   }
-  recordPrintStatus(label+'の準備ができました。大きな「印刷する」を押してください。',1);
-  if(includeIdImage)loadRecordIdImages(apps);
-}
-window.printRecordPreview=()=>{
-  if(!recordPreviewState)return;
-  pendingRecordPrint={ids:recordPreviewState.ids.slice(),startedAt:Date.now()};
-  if(!doPrint('取引記録')){pendingRecordPrint=null;recordPrintStatus('印刷画面を開けませんでした。もう一度「印刷する」を押してください');}
-};
-/* §125 印刷後・やめた後はプレビュー／ダイアログ／印刷エリアを必ず片付け、
-   スクロールロック等を残さず履歴の先頭へ戻す（操作出来なくなる防止） */
-function cleanupRecordPrint(scrollTop){
-  closePrintReady();
-  if(recordPreviewState)recordPreviewState.blobUrls.forEach(u=>URL.revokeObjectURL(u));
-  recordPreviewState=null;
-  const pv=document.getElementById('aHistoryPrintPreview'); if(pv)pv.innerHTML='';
-  const area=document.getElementById('printArea'); if(area){area.className='';area.innerHTML='';}
-  document.body.style.overflow='';document.documentElement.style.overflow='';
-  if(scrollTop){
-    const sec=document.getElementById('aSecHistory');
-    if(sec&&sec.offsetParent!==null)sec.scrollIntoView({behavior:'smooth',block:'start'});
-  }
-}
-window.closeRecordPreview=()=>{
-  cleanupRecordPrint(true);
-  recordPrintStatus('印刷をやめました');
-};
-/* 本人確認画像は任意・裏取得。取れたらプレビューと印刷エリアを差し替えるだけ */
-async function loadRecordIdImages(apps){
-  const state=recordPreviewState; if(!state)return;
-  const idImageByMember={};
-  for(const a of apps){
-    if(!a.memberId||a.memberId in idImageByMember)continue;
-    try{
-      const url=URL.createObjectURL(await withTimeout(fetchIdImageBlob(a.memberId),8000,'本人確認画像の取得'));
-      idImageByMember[a.memberId]=url; state.blobUrls.push(url);
-    }catch(e){ idImageByMember[a.memberId]=''; }
-  }
-  if(recordPreviewState!==state)return; /* やめた／別の期間に切り替えたら捨てる */
-  if(!Object.values(idImageByMember).some(Boolean))return;
-  const html=buildRecordHtml(apps,true,idImageByMember);
-  setPrintArea('record',html); /* §125 画面プレビューへは複製しない */
+  recordPrintStatus(label+'の印刷ページを開きました。キャンセルしても印刷ページの「印刷する」で出し直せます。',1);
 }
 window.printTransactionRecord=(aid,checkboxId)=>{
   const cb=document.getElementById(checkboxId||('recIdImg-'+aid));
@@ -6023,33 +6090,22 @@ window.printUnprintedDisplayedApps=()=>{
   if(!ids.length){msg('表示中に未印刷の取引記録はありません');return;}
   printTransactionRecords(ids,false);
 };
-/* 取引記録の印刷済み記録：印刷ダイアログから戻った後（afterprint／focus）に確認し、
-   OKのときだけサーバーへ記録する（ラベル印刷と同じ方式） */
-let pendingRecordPrint=null;
-function askRecordPrinted(){
-  if(!pendingRecordPrint)return;
-  const ids=pendingRecordPrint.ids; pendingRecordPrint=null;
-  if(!ids.length)return;
-  const printedOk=confirm('取引記録を印刷しましたか？（'+ids.length+'件）\n印刷できた場合は「OK」、キャンセルした・印刷していない場合は「キャンセル」を押してください。OKのときだけ印刷済みとして記録します。');
-  cleanupRecordPrint(true); /* §125 確認の後は必ず片付けて操作できる状態に戻す */
-  if(!printedOk){
-    msg('印刷済みには記録しませんでした'); recordPrintStatus('印刷済みには記録しませんでした'); return;
-  }
-  api('/api/admin/applications/record-printed',{method:'POST',headers:aHead(),body:JSON.stringify({ids})})
-    .then(r=>{
-      (r.updated||[]).forEach(u=>{
-        const a=(adminData&&adminData.applications||[]).find(x=>x.id===u.id);
-        if(a)a.recordPrintedAt=u.recordPrintedAt;
-        historyRecordSelectedIds.delete(u.id);
-      });
-      renderAdminApps(); renderAdminHistory();
-      msg('取引記録を印刷済みとして記録しました（'+(r.updated||[]).length+'件）',1);
-      recordPrintStatus('取引記録を印刷済みとして記録しました（'+(r.updated||[]).length+'件）',1);
-    })
-    .catch(e=>msg('印刷済みの記録に失敗しました：'+e.message));
-}
-window.addEventListener('afterprint',()=>askRecordPrinted());
-window.addEventListener('focus',()=>{if(pendingRecordPrint&&Date.now()-pendingRecordPrint.startedAt>800)askRecordPrinted();});
+/* 印刷ページで「印刷済みとして記録する」を押したら、こちら側の表示も更新する。
+   印刷後確認（afterprint/focus）の競合でボタンが死ぬ旧方式は廃止 */
+window.addEventListener('message',e=>{
+  if(e.origin!==location.origin)return;
+  const d=e.data||{};
+  if(d.type!=='krx-record-printed-done'||!Array.isArray(d.ids))return;
+  const now=new Date().toISOString();
+  d.ids.forEach(id=>{
+    const a=(adminData&&adminData.applications||[]).find(x=>x.id===id);
+    if(a)a.recordPrintedAt=now;
+    historyRecordSelectedIds.delete(id);
+  });
+  renderAdminApps(); renderAdminHistory();
+  msg('取引記録を印刷済みとして記録しました（'+d.ids.length+'件）',1);
+  recordPrintStatus('取引記録を印刷済みとして記録しました（'+d.ids.length+'件）',1);
+});
 /* 受付票をレシートプリンターへ送る（店頭はお客様用＋店用控えの2枚） */
 window.sendSlipToPrinter=async(aid,copies)=>{
   try{
@@ -6349,6 +6405,11 @@ function renderCloudPrnt(){
         <input id="cpUrl-${role}" readonly value="${escAttr(url)}" placeholder="有効化するとURLが発行されます" style="flex:1;min-width:240px;margin:0">
         <button type="button" class="btn" onclick="cpCopyUrl('${role}')" ${url?'':'disabled'}>URLをコピー</button>
       </div>
+      ${role==='receipt'?`<div style="margin-top:10px">
+        <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" ${cloudPrntState.drawerKickOnCashBuyback!==false?'checked':''} onchange="cpDrawerToggle(this.checked)" style="width:22px;height:22px"> 現金で買取完了したらレジ（ドロア）を自動で開く</label>
+        <p class="mut">レシートプリンターのドロア端子（DK）に繋いだキャッシュドロアが、店頭の現金買取が完了したときに開きます。振込・郵送・0円・買取なし（全部返却）のときは開きません。</p>
+        <div class="row"><button type="button" class="btn" onclick="cpOpenDrawer()" ${r.enabled?'':'disabled'}>レジを開く（テスト）</button></div>
+      </div>`:''}
       <p class="mut">${esc(status)}${detail?`<br>${esc(detail)}`:''}</p>
     </div>`;
   }).join('');
@@ -6381,6 +6442,20 @@ window.cpTestPrint=async role=>{
   try{
     await api(`/api/admin/cloudprnt/${role}/test-print`,{method:'POST',headers:aHead(),body:'{}'});
     cpMsg('テスト印刷をプリンターへ送信しました（プリンターが次に問い合わせたときに印刷されます）',1);
+    loadCloudPrnt();
+  }catch(e){cpMsg(e.message);}
+};
+window.cpDrawerToggle=async on=>{
+  try{
+    cloudPrntState=await api('/api/admin/cloudprnt',{method:'PUT',headers:aHead(),body:JSON.stringify({drawerKickOnCashBuyback:!!on})});
+    renderCloudPrnt();
+    cpMsg(on?'現金買取の完了でレジが自動で開くようにしました':'レジの自動オープンを止めました',1);
+  }catch(e){cpMsg(e.message);loadCloudPrnt();}
+};
+window.cpOpenDrawer=async()=>{
+  try{
+    await api('/api/admin/cloudprnt/open-drawer',{method:'POST',headers:aHead(),body:'{}'});
+    cpMsg('レジを開く信号をプリンターへ送信しました（プリンターが次に問い合わせたときに開きます）',1);
     loadCloudPrnt();
   }catch(e){cpMsg(e.message);}
 };
