@@ -343,6 +343,7 @@ function defaultDB() {
         label: { enabled: false, token: '', lastPollAt: null, mac: '', model: '', statusCode: '' },
       },
       printJobSeq: 0,
+      cashRegister: { denominationPromptOnCashBuyback: false }, // 現金買取完了後に金種入力画面を出すか（初期値OFF・§129）
       link: { peerUrl: '', secret: '', inventoryEnabled: false, memberEnabled: false, markupPercent: 130, buybackPointsEnabled: false, buybackPointEarnAmount: 100, buybackPointEarnPoints: 1, lastSyncAt: null, lastError: '', peerName: '' }, // 販売サイト連携（初期値は無効・未設定）
        label72295: { offsetX: 0, offsetY: 0, start: 1}, // エーワン72295ラベル調整（ずらしmm・開始位置）
  email: null, // メール通知（Resend）設定。normalizeEmailSettings で補完する（APIキーはサーバー側のみ）
@@ -354,6 +355,7 @@ function defaultDB() {
     favorites: [], // 会員のいいね（お気に入り）: [{memberId, cardId, createdAt}]。ゲストのいいねは端末内（localStorage）のみでサーバーには保存しない
     pointLedger: [], linkOutbox: [], linkInboxIds: [], linkSentIds: [], linkActivity: [], linkStockMirror: [], linkSsoTokens: [], // 会員統合SSOのワンタイムトークン（ハッシュのみ・60秒）
     labelHistory: [], // ラベル印刷記録の変更履歴（「一つ戻る」用・直近20件。店舗管理のみ）
+    cashEntries: [], // レジ現金の記録（買取支払い・補充・引き出しの金種。店舗管理のみ・§129）
  emailLog: [], // メール通知の送信ログ（直近20件。店舗管理のみ）
  pendingRegistrations: [], // 会員登録の仮登録（認証コード待ち。パスワードはハッシュのみ・30分で失効）
   };
@@ -3590,6 +3592,8 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   // CloudPRNTのトークン・印刷ジョブも必ず消去する（データ保持／全消去のどちらのモードでも。
   // 譲渡先が旧URLでプリンター接続できたり、旧ジョブ（お客様情報入り明細）が印刷されたりしないように）
   resetCloudPrnt();
+  db.cashEntries = []; // レジ現金の記録も次の所有者に残さない
+  db.settings.cashRegister = { denominationPromptOnCashBuyback: false }; // 金種入力も初期値（OFF）に戻す
  resetEmailSettings(); // メール通知のAPIキー・設定・送信ログも所有者に紐付くため必ず消去する
   resetLinkSettings(); // サイト連携の秘密・キューも必ず消去する
   db.labelHistory = []; // ラベル印刷記録の履歴も次の所有者に残さない
@@ -3702,6 +3706,7 @@ route('POST', '/api/admin/duplicate-reset', async (req, res) => {
   db.linkActivity = []; db.linkStockMirror = []; db.linkSsoTokens = [];
   // ---- 個人・取引データの消去 ----
   db.cards = []; db.applications = []; db.inquiries = []; db.notices = [];
+  db.cashEntries = []; // レジ現金の記録は店舗固有のため消去（金種入力のON/OFF設定は型として残す）
   db.labelHistory = []; // ラベル印刷履歴（カード側の印刷記録もカード消去で消える）
   db.pendingRegistrations = [];
   db.sessions = []; // 管理・会員とも全セッション無効化
@@ -3793,6 +3798,7 @@ function selectiveDeleteCounts() {
     { key: 'recordPrintHistory', label: '取引記録の印刷履歴', note: '印刷済み記録のある申込を未印刷に戻します（申込自体は残ります）', count: db.applications.filter((a) => a.recordPrintedAt).length },
     { key: 'notices', label: 'お知らせ', note: '公開中・下書きを含む全てのお知らせ', count: db.notices.length },
     { key: 'emailLog', label: 'メール送信ログ', note: '送信ログだけを消します（メール設定は残ります）', count: (db.emailLog || []).length },
+    { key: 'cashEntries', label: 'レジ現金の記録', note: '買取支払い・補充・引き出しの金種記録を消します（残高は0に戻ります。設定は残ります）', count: (db.cashEntries || []).length },
     { key: 'members', label: '会員（お客様）', note: '退会済み記録・仮登録・ポイント台帳・いいねも含みます。残る申込・メッセージの連絡先は匿名化されます', count: db.members.length },
   ];
 }
@@ -3828,7 +3834,7 @@ route('POST', '/api/admin/selective-delete', async (req, res) => {
   /* 実行順：ラベル履歴→カード→申込→本人確認画像→メッセージ→お知らせ→メールログ→会員。
      カードの受付終了判定は申込の上限集計に依存するため申込より先に、
      会員は申込・メッセージの匿名化対象を確定させるため最後に処理する */
-  const order = ['labelHistory', 'recordPrintHistory', 'cardsInactive', 'cardsAll', 'applicationsFinished', 'applicationsAll', 'idImages', 'messages', 'notices', 'emailLog', 'members'];
+  const order = ['labelHistory', 'recordPrintHistory', 'cardsInactive', 'cardsAll', 'applicationsFinished', 'applicationsAll', 'idImages', 'messages', 'notices', 'emailLog', 'cashEntries', 'members'];
   for (const key of order) {
     if (!selected.includes(key)) continue;
     if (key === 'labelHistory') {
@@ -3881,6 +3887,9 @@ route('POST', '/api/admin/selective-delete', async (req, res) => {
     } else if (key === 'emailLog') {
       deleted[key] = (db.emailLog || []).length;
       db.emailLog = [];
+    } else if (key === 'cashEntries') {
+      deleted[key] = (db.cashEntries || []).length;
+      db.cashEntries = [];
     } else if (key === 'members') {
       /* 退会処理と同じ匿名化を、残る申込・メッセージへ適用してから会員を消す。
          セッション・仮登録・本人確認画像・口座情報・ポイント台帳も一緒に消す */
@@ -4198,7 +4207,15 @@ route('POST', '/api/admin/applications/:id/accept-paper', async (req, res, p) =>
   saveNow(); // サイン・紙サイン完了は応答前にDBへ確実に書く
   if (app.status === '支払い完了') emailApplicationPaid(app);
   const drawerJob = maybeKickDrawerForCashBuyback(app); // 現金完了でレジを開く（失敗しても完了は止めない）
-  send(res, 200, { ok: true, drawerKickQueued: !!drawerJob, application: { ...app, payableAmount: payableAmount(app) } });
+  // 金種入力画面（§129）：設定ON・店頭現金・支払い完了・お支払い額>0・買取ありのときだけ出す。
+  // 振込・郵送・0円・買取なしでは出さない。初期値OFFなので設定でONにした店舗だけ
+  ensureCashRegister();
+  const cashPayoutAmount = app.paidAmount != null ? app.paidAmount : payableAmount(app);
+  const cashDenominationPrompt = !!db.settings.cashRegister.denominationPromptOnCashBuyback
+    && app.method === 'store' && app.paymentMethod === 'cash' && app.status === '支払い完了'
+    && !hasNothingToBuy(app) && cashPayoutAmount > 0
+    && !db.cashEntries.some((e) => e.type === 'buyback-payout' && e.applicationId === app.id);
+  send(res, 200, { ok: true, drawerKickQueued: !!drawerJob, cashDenominationPrompt, cashPayoutAmount, application: { ...app, payableAmount: payableAmount(app) } });
 });
 /* 店頭での辞退（店舗管理のみ）：お客様が査定に同意しない場合に、その場で辞退として記録する */
 route('POST', '/api/admin/applications/:id/decline', async (req, res, p) => {
@@ -5436,6 +5453,123 @@ route('DELETE', '/cloudprnt/:role/:token', async (req, res, p) => {
     saveDB();
   }
   send(res, 200, { ok: true });
+});
+
+/* ---- レジ現金の金種記録（§129・店舗管理のみ） ----
+   ドロア自体は開くだけで記録しないため、サイト側で金種を記録する。
+   現金買取の支払い（申込に紐付け）・補充（入れる）・引き出し（出す）を
+   金種ごとの枚数で残し、残高と金種別残高を出す。
+   現金買取完了後の金種入力画面は設定でON/OFFでき、初期値はOFF
+   （海斗「初期は出さないで」）。振込・郵送・0円・買取なしでは出さない */
+const CASH_DENOMINATIONS = [10000, 5000, 1000, 500, 100, 50, 10, 5, 1];
+function ensureCashRegister() {
+  let changed = false;
+  if (!db.settings || typeof db.settings !== 'object') { db.settings = {}; changed = true; }
+  if (!db.settings.cashRegister || typeof db.settings.cashRegister !== 'object') {
+    db.settings.cashRegister = { denominationPromptOnCashBuyback: false }; changed = true;
+  }
+  if (typeof db.settings.cashRegister.denominationPromptOnCashBuyback !== 'boolean') {
+    db.settings.cashRegister.denominationPromptOnCashBuyback = false; changed = true;
+  }
+  if (!Array.isArray(db.cashEntries)) { db.cashEntries = []; changed = true; }
+  return changed;
+}
+function normalizeDenominations(v) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return { error: '金種の枚数が不正です' };
+  const denominations = {};
+  let total = 0;
+  for (const d of CASH_DENOMINATIONS) {
+    const raw = v[d] != null ? v[d] : v[String(d)];
+    const n = raw == null || raw === '' ? 0 : Number(raw);
+    if (!Number.isInteger(n) || n < 0 || n > 9999) return { error: `${d}円の枚数が不正です（0〜9999の整数で入力してください）` };
+    denominations[d] = n;
+    total += d * n;
+  }
+  if (total <= 0) return { error: '金種を1枚以上入力してください' };
+  return { denominations, total };
+}
+function cashRegisterState() {
+  ensureCashRegister();
+  const denominationBalance = {};
+  for (const d of CASH_DENOMINATIONS) denominationBalance[d] = 0;
+  let balance = 0;
+  for (const e of db.cashEntries) {
+    const sign = e.direction === 'out' ? -1 : 1;
+    balance += sign * (Number(e.amount) || 0);
+    for (const d of CASH_DENOMINATIONS) denominationBalance[d] += sign * (Number(e.denominations && e.denominations[d]) || 0);
+  }
+  const entries = [...db.cashEntries]
+    .sort((x, y) => String(y.createdAt || '').localeCompare(String(x.createdAt || '')))
+    .slice(0, 100);
+  return {
+    denominationPromptOnCashBuyback: !!db.settings.cashRegister.denominationPromptOnCashBuyback,
+    denominations: CASH_DENOMINATIONS,
+    balance, denominationBalance, entries,
+  };
+}
+route('GET', '/api/admin/cash-register', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  if (ensureCashRegister()) saveDB();
+  send(res, 200, { ok: true, ...cashRegisterState() });
+});
+route('PUT', '/api/admin/cash-register', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  ensureCashRegister();
+  const b = await readBody(req);
+  if (typeof b.denominationPromptOnCashBuyback !== 'boolean') return send(res, 400, { ok: false, error: '金種入力画面のON/OFFが不正です' });
+  db.settings.cashRegister.denominationPromptOnCashBuyback = b.denominationPromptOnCashBuyback;
+  saveDB();
+  send(res, 200, { ok: true, ...cashRegisterState() });
+});
+/* 補充（入れる）・引き出し（出す）の手入力。開店時の釣り銭は補充で入れる */
+route('POST', '/api/admin/cash-register/entries', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  ensureCashRegister();
+  const b = await readBody(req);
+  if (!['deposit', 'withdrawal'].includes(b.type)) return send(res, 400, { ok: false, error: '補充／引き出しの指定が不正です' });
+  const norm = normalizeDenominations(b.denominations);
+  if (norm.error) return send(res, 400, { ok: false, error: norm.error });
+  const entry = {
+    id: uid(), createdAt: new Date().toISOString(), type: b.type,
+    direction: b.type === 'deposit' ? 'in' : 'out',
+    amount: norm.total, denominations: norm.denominations,
+    applicationId: null, applicationNumber: '',
+    note: String(b.note || '').trim().slice(0, 200),
+  };
+  db.cashEntries.push(entry);
+  saveDB();
+  send(res, 200, { ok: true, entry, ...cashRegisterState() });
+});
+/* 現金買取の支払い金種（申込に紐付け・1申込1件）。合計がお支払い額と
+   合わない場合は記録せず、差額を返して入力し直してもらう */
+route('POST', '/api/admin/cash-register/payout', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  ensureCashRegister();
+  const b = await readBody(req);
+  const app = db.applications.find((a) => a.id === b.applicationId);
+  if (!app) return send(res, 404, { ok: false, error: '申込が見つかりません' });
+  if (app.method !== 'store' || app.paymentMethod !== 'cash' || app.status !== '支払い完了' || hasNothingToBuy(app)) {
+    return send(res, 400, { ok: false, error: '現金で買取完了した申込だけ金種を記録できます' });
+  }
+  const payoutAmount = app.paidAmount != null ? app.paidAmount : payableAmount(app);
+  if (!(payoutAmount > 0)) return send(res, 400, { ok: false, error: 'お支払い額が0円のため金種の記録は不要です' });
+  if (db.cashEntries.some((e) => e.type === 'buyback-payout' && e.applicationId === app.id)) {
+    return send(res, 409, { ok: false, error: 'この申込の金種は記録済みです' });
+  }
+  const norm = normalizeDenominations(b.denominations);
+  if (norm.error) return send(res, 400, { ok: false, error: norm.error });
+  if (norm.total !== payoutAmount) {
+    return send(res, 400, { ok: false, error: `金種の合計 ${norm.total.toLocaleString('ja-JP')}円 がお支払い額 ${payoutAmount.toLocaleString('ja-JP')}円 と合いません（差額 ${(norm.total - payoutAmount).toLocaleString('ja-JP')}円）`, payoutAmount, total: norm.total });
+  }
+  const entry = {
+    id: uid(), createdAt: new Date().toISOString(), type: 'buyback-payout', direction: 'out',
+    amount: norm.total, denominations: norm.denominations,
+    applicationId: app.id, applicationNumber: app.number || '',
+    note: String(b.note || '').trim().slice(0, 200),
+  };
+  db.cashEntries.push(entry);
+  saveDB();
+  send(res, 200, { ok: true, entry, ...cashRegisterState() });
 });
 
 /* ---- CloudPRNT 店舗管理API（管理ログイン必須） ---- */
