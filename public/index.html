@@ -2138,8 +2138,11 @@ function assessmentHtml(a){
   /* 査定待ち（受付済み・査定中／査定合計未提示）の間は、お客様側に査定明細を出さない（§109）。
      空の備考・写真列も出ない。写真・備考は管理側（査定待ちキュー等）だけで見え、
      査定を提示した後（査定額提示済み以降）は従来どおり明細・備考・写真を出す */
-  if(['受付済み','査定中'].includes(a.status)||a.totalAmount==null)return '';
-  if(!a.assessmentItems||!a.assessmentItems.some(x=>x.price!=null||x.grade||String(x.note||'').trim()||(x.photos||[]).length||x.returnStatus))return '';
+  if(['受付済み','査定中'].includes(a.status)&&a.totalAmount==null)return '';
+  /* 提示後・支払い完了・履歴では、明細があれば必ず査定明細（写真・備考含む）を出す（§110）。
+     以前は査定額・状態・備考・写真のどれも無い明細だと表ごと消えて、完了後も
+     「写真の品 × 1」の名前だけしか見えなかった */
+  if(!a.assessmentItems||!a.assessmentItems.length)return '';
   return `<div style="margin-top:8px"><b>査定明細</b></div>`+
     '<table><tr><th>カード</th><th>状態</th><th>査定額</th><th>備考</th><th>写真</th><th>返送</th></tr>'+
     a.assessmentItems.map(x=>`<tr><td>${esc(x.name)}${kindLabel(a.items?a.items[x.itemIndex]:null)}${assessQtyLabel(x)}</td><td>${esc(x.grade||'-')}</td><td>${assessPriceHtml(a,x,'未査定')}</td><td>${esc(x.note||'')}</td><td>${itemPhotosHtml(x,x.name)}</td><td>${x.returnStatus?`<span class="badge stop">${x.returnStatus==='返送済み'?'返送済み':'返送予定'}</span>`:''}</td></tr>`).join('')+'</table>'+
@@ -2153,7 +2156,7 @@ function appHtml(a,respond){
   ${a.method==='mail'&&['受付済み','査定中'].includes(a.status)?`<div style="background:#fff7e6;border:1px solid #e5c07b;border-radius:8px;padding:10px;margin:6px 0"><b>受付票を印刷して、段ボールの外側に貼ってください。</b><br><span class="mut">受付票が貼られていない場合、確認に時間がかかり査定が遅れる場合があります。<br>印刷できない場合は受付番号を大きく書いて貼ってください。</span><div class="row" style="margin-top:8px"><button type="button" class="btn primary" onclick="printCustomerSlip('${escAttr(a.number)}')">受付票を印刷</button></div></div>`:''}
   <div data-barcode-zoom="${escAttr(a.number)}" data-barcode-label="受付番号" role="button" tabindex="0" aria-label="受付番号バーコードを大きく表示" style="max-width:240px;margin:6px 0;cursor:pointer">${code128Svg(a.number)}<div class="mut" style="text-align:center;font-size:12px">${esc(a.number)}（タップで拡大）</div></div>
   ${a.minor?`<div style="background:#fff7e6;border:1px solid #e5c07b;border-radius:8px;padding:10px;margin:6px 0"><b>【18歳未満の方】印刷した保護者同意書を${a.method==='mail'?'梱包時にお品物へ同封':'ご来店時に持参'}してください。</b><br><span class="mut">保護者の方に記入・署名してもらい、未成年者本人と保護者の本人確認書類の${a.method==='mail'?'コピーも同封':'原本も持参'}してください。確認できない場合、買取をお断りすることがあります。</span><div class="row" style="margin-top:8px"><button type="button" class="btn primary" onclick="printConsentForm('${escAttr(a.number)}')">保護者同意書を印刷</button></div></div>`:''}
-  ${a.items.map(i=>`${i.image?itemPhotoImgHtml(i.image,i.name,'width:40px;height:40px;object-fit:cover;border-radius:6px;vertical-align:middle')+' ':''}${i.name}${kindLabel(i)} × ${i.qty}${itemTaxExcl(a,i)?'<span class="mut" style="font-size:11px">（税別）</span>':''}`).join('、')}${assessmentHtml(a)}
+  ${(['受付済み','査定中'].includes(a.status)&&a.totalAmount==null)?'':a.items.map(i=>`${i.image?itemPhotoImgHtml(i.image,i.name,'width:40px;height:40px;object-fit:cover;border-radius:6px;vertical-align:middle')+' ':''}${i.name}${kindLabel(i)} × ${i.qty}${itemTaxExcl(a,i)?'<span class="mut" style="font-size:11px">（税別）</span>':''}`).join('、')}${assessmentHtml(a)}
   ${a.signature?`<div class="row" style="margin-top:8px"><span class="mut">承諾サイン：</span>${itemPhotoImgHtml(a.signature,'承諾サイン')}<span class="mut">承諾日時：${fmtDate(a.acceptedAt)}</span></div>`:''}
   ${a.status==='支払い完了'&&a.paidAt?`<div class="ok" style="margin-top:8px">お支払いが完了しました（振込完了日時：${fmtDate(a.paidAt)}${a.paidAmount!=null?` ｜ お支払い金額：${yen(a.paidAmount)}`:''}）</div>`:''}
   ${appMessagesHtml(a,respond)}
@@ -3050,14 +3053,21 @@ function appInTab(a,tab){
 let currentAssessAppId=null;
 const assessDrafts={}; /* appId -> {明細index:{price,note,grade}} */
 function captureAssessDrafts(){
+  /* 申込一覧（''）と会員詳細（'scan-'）の査定フォームが同時に画面にあるため、
+     古い方の空欄が新しい方の入力を上書きしないようにする（§110：備考が消えた原因）。
+     空欄では既存の下書きを消さず、両方入っている場合は見えている方を優先する */
   document.querySelectorAll('input[id^="pr-"],input[id^="nt-"]').forEach(inp=>{
     const m=inp.id.match(/^(pr|nt)-(scan-)?(.+)-(\d+)$/);
     if(!m)return;
     const aid=m[3], idx=m[4];
     if(!assessDrafts[aid])assessDrafts[aid]={};
     if(!assessDrafts[aid][idx])assessDrafts[aid][idx]={};
-    if(m[1]==='pr')assessDrafts[aid][idx].price=inp.value;
-    else assessDrafts[aid][idx].note=inp.value;
+    const key=m[1]==='pr'?'price':'note';
+    const cur=assessDrafts[aid][idx][key];
+    const visible=inp.getClientRects().length>0;
+    if(inp.value!==''&&(cur==null||cur===''||visible||!assessDrafts[aid][idx][key+'Visible']))
+      assessDrafts[aid][idx][key]=inp.value;
+    if(inp.value!=='')assessDrafts[aid][idx][key+'Visible']=visible;
   });
   if(typeof grades!=='undefined'){
     for(const k of Object.keys(grades)){
@@ -3690,8 +3700,8 @@ $('#aInqSearch').oninput=()=>{inqSearch=$('#aInqSearch').value;renderAdminInquir
 /* 履歴用：査定結果の読み取り専用表示（明細・状態・査定額・写真・返送状況）。
    一部返送の申込は分割せず申込ごと履歴へ移るため、返送分の操作（返送済みにする等）は履歴の詳細からも行えるようにする */
 function adminAssessReadonlyHtml(a){
-  /* 査定待ちでも写真・備考・状態があれば出す（§108） */
-  if(!a.assessmentItems||!a.assessmentItems.some(x=>x.price!=null||x.grade||String(x.note||'').trim()||(x.photos||[]).length||x.returnStatus))return '';
+  /* 明細があれば必ず出す（§110：完了・履歴でも写真・備考の明細が見えるように） */
+  if(!a.assessmentItems||!a.assessmentItems.length)return '';
   const priced=a.assessmentItems.some(x=>x.price!=null);
   return `<div style="margin-top:8px"><b>${priced?'査定結果':'査定明細（査定待ち）'}</b></div>`+'<table><tr><th>カード</th><th>状態</th><th>査定額</th><th>備考</th><th>写真</th><th>返送</th></tr>'+
     a.assessmentItems.map((x,i)=>`<tr><td>${esc(x.name)}${kindLabel(a.items?a.items[x.itemIndex]:null)}${assessQtyLabel(x)}</td><td>${esc(x.grade||'-')}</td><td>${assessPriceHtml(a,x,'未査定')}</td><td>${esc(x.note||'')}</td><td>${itemPhotosHtml(x,x.name)}</td><td>${x.returnStatus?`<span class="badge stop">${x.returnStatus}</span><br>${x.returnStatus==='返送待ち'
@@ -6055,6 +6065,35 @@ function assessPhotosHtml(a,p,i){
   const photos=(photoCache[a.id+':'+i]||x.photos||[]);
   return photos.map((ph,n)=>`<span style="position:relative;display:inline-block;margin:2px">${itemPhotoImgHtml(ph,x.name,'width:72px;height:72px;object-fit:cover;border-radius:6px')}<button type="button" class="btn" style="position:absolute;top:0;right:0;padding:2px 7px" onclick="removeAssessPhoto('${a.id}','${p}',${i},${n})" aria-label="写真を消す">✕</button></span>`).join('');
 }
+/* 写真・備考をその場でサーバーへ残す（§110）：査定保存前でも再読み込み・反映で消えない */
+const assessCleared={}; /* aid:index -> {note:true,photos:true} 明示的に消した印 */
+async function persistAssessPhotos(aid,i,mode){
+  const key=aid+':'+i;
+  const r=await api(`/api/admin/applications/${aid}/assessment-item`,{method:'POST',headers:aHead(),
+    body:JSON.stringify({index:i,photos:(photoCache[key]||[]).slice(),photosMode:mode||'union'})});
+  const a=adminData&&adminData.applications.find(x=>x.id===aid);
+  if(a&&r.application&&r.application.assessmentItems[i]){
+    a.assessmentItems[i].photos=(r.application.assessmentItems[i].photos||[]).slice();
+    photoCache[key]=a.assessmentItems[i].photos.slice();
+  }
+  return r;
+}
+window.persistAssessNote=async(aid,p,i)=>{
+  const el=document.getElementById('nt-'+p+aid+'-'+i); if(!el)return;
+  const a=adminData&&adminData.applications.find(x=>x.id===aid);
+  const prev=a&&a.assessmentItems[i]?a.assessmentItems[i].note||'':'';
+  if(el.value===prev)return;
+  try{
+    await api(`/api/admin/applications/${aid}/assessment-item`,{method:'POST',headers:aHead(),
+      body:JSON.stringify({index:i,note:el.value})});
+    if(a&&a.assessmentItems[i])a.assessmentItems[i].note=el.value;
+    if(!assessCleared[aid+':'+i])assessCleared[aid+':'+i]={};
+    assessCleared[aid+':'+i].note=el.value==='';
+    /* もう一方のフォームの備考欄もそろえる（古い空欄で上書きしない） */
+    ['', 'scan-'].forEach(pp=>{const o=document.getElementById('nt-'+pp+aid+'-'+i); if(o&&o!==el)o.value=el.value;});
+    msg('備考を保存しました',1);
+  }catch(e){msg('備考の保存に失敗しました：'+e.message);}
+};
 window.uploadAssessPhoto=async(aid,p,i,input)=>{
   const a=adminData.applications.find(x=>x.id===aid); if(!a)return;
   const key=aid+':'+i; /* 申込一覧／会員詳細で共通（§108：片方で足した写真がもう片方で消えない） */
@@ -6066,19 +6105,21 @@ window.uploadAssessPhoto=async(aid,p,i,input)=>{
       const up=await api(`/api/admin/applications/${aid}/photo`,{method:'POST',headers:aHead(),body:JSON.stringify({data})});
       photoCache[key].push(up.url);
     }
-    const box=document.getElementById('phv-'+p+aid+'-'+i);
-    if(box)box.innerHTML=assessPhotosHtml(a,p,i);
-    msg('写真を載せました（査定保存で確定します）',1);
+    await persistAssessPhotos(aid,i,'union'); /* 撮った時点で明細へ紐付けて保存（§110） */
+    ['', 'scan-'].forEach(pp=>{const box=document.getElementById('phv-'+pp+aid+'-'+i); if(box)box.innerHTML=assessPhotosHtml(a,pp,i);});
+    msg('写真を保存しました',1);
   }catch(e){msg(e.message);}
   input.value='';
 };
-window.removeAssessPhoto=(aid,p,i,n)=>{
+window.removeAssessPhoto=async(aid,p,i,n)=>{
   const a=adminData.applications.find(x=>x.id===aid); if(!a)return;
   const key=aid+':'+i; /* 申込一覧／会員詳細で共通（§108：片方で足した写真がもう片方で消えない） */
   if(!photoCache[key])photoCache[key]=(a.assessmentItems[i].photos||[]).slice();
   photoCache[key].splice(n,1);
-  const box=document.getElementById('phv-'+p+aid+'-'+i);
-  if(box)box.innerHTML=assessPhotosHtml(a,p,i);
+  if(!assessCleared[key])assessCleared[key]={};
+  assessCleared[key].photos=photoCache[key].length===0;
+  try{await persistAssessPhotos(aid,i,'exact');}catch(e){msg('写真の削除保存に失敗しました：'+e.message);}
+  ['', 'scan-'].forEach(pp=>{const box=document.getElementById('phv-'+pp+aid+'-'+i); if(box)box.innerHTML=assessPhotosHtml(a,pp,i);});
 };
 /* 連続撮影モード（§97）：撮る→名前・状態・査定額を入れる→「次へ」で保存してすぐ次の撮影。
    オーバーレイは body 直下に置くので、保存時の loadAdmin 再描画でも消えない。
@@ -6238,6 +6279,8 @@ window.contCapNext=()=>{
     .finally(()=>{ if(contCap)contCap.busy=false; });
 };
 window.contCapFinish=async()=>{
+  if(!contCap)return;
+  if(contCap.saving)await contCap.saving.catch(()=>{}); /* 前の品の保存待ちで完了を落とさない（§110） */
   if(!contCap||contCap.busy)return;
   contCap.busy=true;
   try{
@@ -6291,8 +6334,9 @@ function assessForm(a,prefix){
   const flowNote=a.totalAmount!=null?`<p class="mut">査定結果票をA4で1枚渡した後、辞めるカードは下の表で「辞める」を選んでください。選び終わったら「確定・サイン用 A4 2枚（お客様用・店用）」を印刷し、店用に紙でサインを書いてもらったら終わりです（お客様の画面でのサインは不要です）。全部辞める場合は紙サイン不要で、身分証を確認して返却完了にしてください。</p>`:'';
   if(!a.assessmentItems.length)return storeStepsHtml(a)+addItemsHtml+rankNote+flowNote+'<p class="mut">明細がまだありません。上の「査定するカードを追加」からカードを追加してください。</p>';
   const gradeOf=(x,i)=>(assessDrafts[a.id]&&assessDrafts[a.id][i]&&assessDrafts[a.id][i].grade)||x.grade||'';
-  const priceOf=(x,i)=>assessDrafts[a.id]&&assessDrafts[a.id][i]&&assessDrafts[a.id][i].price!=null?assessDrafts[a.id][i].price:(x.price??'');
-  const noteOf=(x,i)=>assessDrafts[a.id]&&assessDrafts[a.id][i]&&assessDrafts[a.id][i].note!=null?assessDrafts[a.id][i].note:(x.note||'');
+  /* 空の下書きでサーバーの値（査定額・備考）を消して表示しない（§110：古いフォーム対策） */
+  const priceOf=(x,i)=>assessDrafts[a.id]&&assessDrafts[a.id][i]&&assessDrafts[a.id][i].price?assessDrafts[a.id][i].price:(x.price??'');
+  const noteOf=(x,i)=>assessDrafts[a.id]&&assessDrafts[a.id][i]&&assessDrafts[a.id][i].note?assessDrafts[a.id][i].note:(x.note||'');
   const bulkBar=`<div class="card" style="padding:10px"><div class="row" style="align-items:center">
     <b>一括入力</b>
     <span>状態</span>${['A','B','C','D'].map(g=>`<button type="button" class="btn" style="padding:8px 12px" onclick="bulkGrade('${a.id}','${p}','${g}')">全て${g}</button>`).join('')}
@@ -6304,7 +6348,7 @@ function assessForm(a,prefix){
     const g=gradeOf(x,i);
     return `<tr id="assessRow-${p}${a.id}-${i}"${x.returnStatus?' style="opacity:.55"':''}>
     <td style="min-width:150px"><b>${i+1}. ${esc(x.name)}${assessQtyLabel(x)}</b>${kindLabel(a.items[x.itemIndex])}<br><span class="mut">掲載（1枚分） ${yen(a.items[x.itemIndex].unitListPrice)}${itemTaxExcl(a,a.items[x.itemIndex])?'（税別）':''}</span>
-      <div class="row" style="margin-top:4px"><input placeholder="備考" id="nt-${p}${a.id}-${i}" value="${escAttr(noteOf(x,i))}" style="flex:1;min-width:90px;margin:0;padding:6px" onkeydown="assessKey(event,'${a.id}','${p}',${i})">
+      <div class="row" style="margin-top:4px"><input placeholder="備考" id="nt-${p}${a.id}-${i}" value="${escAttr(noteOf(x,i))}" style="flex:1;min-width:90px;margin:0;padding:6px" oninput="captureAssessDrafts()" onchange="persistAssessNote('${a.id}','${p}',${i})" onkeydown="assessKey(event,'${a.id}','${p}',${i})">
       <label class="btn" style="padding:8px 12px;cursor:pointer">📷 写真を撮る／選ぶ<input type="file" accept="image/*" capture="environment" multiple id="ph-${p}${a.id}-${i}" class="hidden" onchange="uploadAssessPhoto('${a.id}','${p}',${i},this)"></label></div>
       <div id="phv-${p}${a.id}-${i}">${assessPhotosHtml(a,p,i)}</div></td>
     <td style="white-space:nowrap">${['A','B','C','D'].map(gr=>`<button type="button" class="btn" id="gr-${p}${a.id}-${i}-${gr}" style="padding:10px 11px;${g===gr?'background:#c8102e;color:#fff;border-color:#c8102e;':''}" onclick="setGrade('${a.id}',${i},'${gr}','${p}')">${gr}</button>`).join('')}<span id="grv-${p}${a.id}-${i}" class="hidden">${g||'未選択'}</span></td>
@@ -6387,12 +6431,23 @@ window.saveAssess=async (aid,prefix)=>{
   const p=prefix||'';
   try{
     const a=adminData.applications.find(x=>x.id===aid); const items=[];
+    captureAssessDrafts();
     for(let i=0;i<a.assessmentItems.length;i++){
-      let photos=(photoCache[aid+':'+i]||a.assessmentItems[i].photos||[]).slice();
+      /* 写真はキャッシュとサーバー分を合体（古い画面が一部しか持っていなくても消えない §110） */
+      let photos=[...new Set([...(a.assessmentItems[i].photos||[]),...(photoCache[aid+':'+i]||[])])].slice(0,6);
       const files=$('#ph-'+p+aid+'-'+i).files;
       for(const f of files){ if(photos.length>=6)break; const data=await fileToDataURLCompressed(f);
         const up=await api(`/api/admin/applications/${aid}/photo`,{method:'POST',headers:aHead(),body:JSON.stringify({data})}); photos.push(up.url); }
-      items.push({grade:grades[p+aid+':'+i]||(assessDrafts[aid]&&assessDrafts[aid][i]&&assessDrafts[aid][i].grade)||a.assessmentItems[i].grade||'',price:$('#pr-'+p+aid+'-'+i).value===''?null:Number($('#pr-'+p+aid+'-'+i).value),note:$('#nt-'+p+aid+'-'+i).value,photos});
+      /* 備考は今の欄→もう一方の欄→下書き→サーバーの順で、入っているものを優先 */
+      const noteEl=$('#nt-'+p+aid+'-'+i);
+      const otherNoteEl=document.getElementById('nt-'+(p==='scan-'?'':'scan-')+aid+'-'+i);
+      const cleared=assessCleared[aid+':'+i]||{};
+      const note=cleared.note?'':((noteEl&&noteEl.value)||(otherNoteEl&&otherNoteEl.value)
+        ||(assessDrafts[aid]&&assessDrafts[aid][i]&&assessDrafts[aid][i].note)||a.assessmentItems[i].note||'');
+      items.push({grade:grades[p+aid+':'+i]||grades[(p==='scan-'?'':'scan-')+aid+':'+i]||(assessDrafts[aid]&&assessDrafts[aid][i]&&assessDrafts[aid][i].grade)||a.assessmentItems[i].grade||'',
+        price:$('#pr-'+p+aid+'-'+i).value===''?null:Number($('#pr-'+p+aid+'-'+i).value),
+        note,noteCleared:!!cleared.note,
+        photos:cleared.photos?[]:photos,photosCleared:!!cleared.photos,photosExact:!!cleared.photos});
     }
     await api(`/api/admin/applications/${aid}/assessment`,{method:'POST',headers:aHead(),body:JSON.stringify({items})});
     delete assessDrafts[aid];
