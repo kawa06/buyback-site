@@ -420,7 +420,7 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--ink);box
 .compactChev{flex:none;color:var(--mut);font-size:13px}
 .compactDetail{margin:-2px 0 10px}
 .compactDetail>.card{margin-bottom:0}
-/* 店頭査定待ちキュー（受付順・番号札の番号を大きく） */
+/* 店頭進行中パネル（受付順・番号札の番号を大きく・完了まで残る §112） */
 .queuePanel{border:2px solid var(--acc)}
 .queueRow{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-bottom:8px;cursor:pointer;font-size:15px;color:var(--ink)}
 .queueRow:active{background:var(--bg-sub)}
@@ -529,6 +529,26 @@ footer{padding-bottom:8px}
 .assessPhotoNote{margin-top:6px;border-top:1px dashed var(--line);padding-top:6px}
 .assessPhotoNote .apnRow{display:flex;gap:8px;align-items:flex-start;margin-top:6px}
 .assessPhotoNote .apnPhotos{display:flex;gap:4px;flex-wrap:wrap;flex:none}
+/* 査定明細コンパクト表示（§111）：6列の表はスマホで列が細くなり備考が縦に潰れ、
+   写真（84px）が行を長くしていた。明細1件＝横長の1行（名前×枚数・状態・金額を
+   1〜2行、備考は名前の下に横書き、写真は48pxサムネイル横並び＋タップ拡大）にする。
+   備考・写真が増えても行は少し伸びるだけで、表のように縦に長くならない */
+.assessList{margin-top:4px}
+.assessRow{display:flex;gap:10px;align-items:flex-start;padding:8px 2px;border-bottom:1px solid var(--line)}
+.assessRow:last-child{border-bottom:none}
+.assessRow .asMain{flex:1;min-width:0}
+.assessRow .asHead{display:flex;gap:8px;align-items:baseline;justify-content:space-between}
+.assessRow .asName{font-weight:700;overflow-wrap:anywhere;line-height:1.4}
+.assessRow .asGrade{font-weight:400;color:var(--mut);font-size:13px;white-space:nowrap}
+.assessRow .asPrice{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;line-height:1.4}
+.assessRow .asPrice .asPer{color:var(--mut);font-size:11.5px;font-weight:400}
+.assessRow .asNote{margin-top:2px;color:var(--mut);font-size:13px;line-height:1.5;overflow-wrap:anywhere;white-space:pre-wrap}
+.assessRow .asPhotos{display:flex;gap:4px;flex-wrap:wrap;align-items:center;margin-top:6px}
+.assessRow .asPhotos img.photo{width:48px;height:48px;border-radius:6px}
+.assessRow .asPhotoCount{color:var(--mut);font-size:12px}
+.assessRow .asReturn{margin-top:4px}
+.assessRow .asReturn .badge{margin:0}
+.assessRow .asReturn .btn{margin-left:6px;padding:4px 10px;font-size:13px;min-height:0}
 .barcodeZoomOverlay .bzClose{position:absolute;top:calc(10px + env(safe-area-inset-top));right:14px;width:44px;height:44px;border:1px solid #ccc;border-radius:50%;background:#fff;color:#000;font-size:22px;line-height:1;cursor:pointer}
 @media (orientation:landscape){.barcodeZoomOverlay .bzCode svg{height:min(58vh,420px)}}
 /* 手書きサイン：欄をタップすると全画面で書く（§92）。青い選択・長押しメニュー・
@@ -975,7 +995,7 @@ tr.memberHit td{background:var(--acc-soft)}
           <div class="row" style="margin-top:8px"><button type="button" class="btn" id="aCameraScanClose">カメラを閉じる</button><span class="mut">バーコードをカメラに向けてください</span></div>
         </div>
       </div>
-      <!-- 店頭査定待ちキュー：受付済みで未査定の店頭申込を受付順に表示（申込一覧・お客様一覧で表示） -->
+      <!-- 店頭進行中パネル：完了していない店頭申込を受付順に表示（申込一覧・お客様一覧で表示・§112） -->
       <div class="card queuePanel hidden" id="aAssessQueue"></div>
       <div id="aSecCards">
       <h3>買取リスト：カード登録</h3>
@@ -1443,11 +1463,12 @@ const rankPctOf=a=>{const p=Number(a&&a.rankBonusPercent);return Number.isFinite
 const assessQty=x=>{const q=parseInt(x&&x.qty,10);return Number.isFinite(q)&&q>0?Math.min(999,q):1;};
 const assessLineTotal=x=>(Number(x&&x.price)||0)*assessQty(x);
 const assessQtyLabel=x=>assessQty(x)>1?` × ${assessQty(x)}枚`:'';
-/* 査定額の表示：複数枚は「1枚分 ¥◯ × N枚 ＝ ¥合計」、1枚は金額だけ */
+/* 査定額の表示（印刷用・§111）：合計を先に太字、複数枚は下に小さく「（1枚分 ¥◯ × N枚）」。
+   印刷の金額列は幅が決まっているため1行に詰めず、合計→内訳の順で読みやすくする。1枚は金額だけ */
 function assessPriceHtml(a,x,emptyText){
   if(!x||x.price==null)return emptyText||'-';
   const tax=itemTaxExcl(a,(a.items||[])[x.itemIndex])?'<span class="mut" style="font-size:11px">（税別）</span>':'';
-  return assessQty(x)>1?`1枚分 ${yen(x.price)} × ${assessQty(x)}枚<br><b>${yen(assessLineTotal(x))}</b>${tax}`:`${yen(x.price)}${tax}`;
+  return assessQty(x)>1?`<b>${yen(assessLineTotal(x))}</b>${tax}<br><span class="mut" style="font-size:11px">（1枚分 ${yen(x.price)} × ${assessQty(x)}枚）</span>`:`${yen(x.price)}${tax}`;
 }
 /* 品物写真（§108）：どこに出してもタップで大きく表示できるサムネイルにする。
    親（査定待ちの行など）のタップと重ならないよう、画像のタップは伝播を止める */
@@ -1458,7 +1479,40 @@ function itemPhotoImgHtml(src,label,style){
 function itemPhotosHtml(x,label,style){
   return ((x&&x.photos)||[]).map(ph=>itemPhotoImgHtml(ph,label||((x&&x.name)||'品物写真'),style)).join('');
 }
-/* 写真・備考がある明細だけを出す小さな一覧（査定待ちキュー・会員詳細・返却確認など）。
+/* 査定明細コンパクト表示（§111）：お客様マイページ／状況確認と管理の査定結果で共通。
+   6列の表をやめ、明細1件を横長の1行にする（名前×枚数・状態・金額、備考は名前の下に
+   横書き、写真は48pxサムネイル横並び＋枚数・タップ拡大、返送バッジ）。
+   備考や写真の枚数が多くなっても、表のように縦に長くならない。
+   admin=true のときだけ返送状態の切替ボタンを付ける（管理の履歴用） */
+/* 査定額は1行で「¥合計（1枚分 ¥◯ × N枚）」：合計を先に太字、1枚分は小さく後ろに（§111）。
+   枚数が多い時に「1枚分…×N枚／合計」と2行に割れて変に見えるのを防ぐ */
+function assessPriceCompactHtml(a,x,emptyText){
+  if(!x||x.price==null)return `<span class="mut">${emptyText||'-'}</span>`;
+  const tax=itemTaxExcl(a,(a.items||[])[x.itemIndex])?'<span class="mut" style="font-size:11px">（税別）</span>':'';
+  return assessQty(x)>1
+    ? `<b>${yen(assessLineTotal(x))}</b>${tax} <span class="asPer">（1枚分 ${yen(x.price)} × ${assessQty(x)}枚）</span>`
+    : `<b>${yen(x.price)}</b>${tax}`;
+}
+function assessRowHtml(a,x,i,admin){
+  const photos=(x&&x.photos)||[];
+  const ret=x.returnStatus
+    ? `<div class="asReturn"><span class="badge stop">${admin?esc(x.returnStatus):(x.returnStatus==='返送済み'?'返送済み':'返送予定')}</span>`+
+      (admin?(x.returnStatus==='返送待ち'
+        ? `<button class="btn" onclick="setReturnItem('${a.id}',${i},'返送済み')">返送済みにする</button>`
+        : `<button class="btn" onclick="setReturnItem('${a.id}',${i},'返送待ち')">返送待ちに戻す</button>`):'')+
+      `</div>`
+    : '';
+  return `<div class="assessRow"><div class="asMain">`+
+    `<div class="asHead"><span class="asName">${esc(x.name)}${kindLabel(a.items?a.items[x.itemIndex]:null)}${assessQtyLabel(x)}${x.grade?` <span class="asGrade">状態 ${esc(x.grade)}</span>`:''}</span>`+
+    `<span class="asPrice">${assessPriceCompactHtml(a,x,'未査定')}</span></div>`+
+    `${x.note?`<div class="asNote">備考：${esc(x.note)}</div>`:''}`+
+    `${photos.length?`<div class="asPhotos">${itemPhotosHtml(x,x.name)}<span class="asPhotoCount">写真${photos.length}枚（タップで拡大）</span></div>`:''}`+
+    `${ret}</div></div>`;
+}
+function assessListHtml(a,admin){
+  return `<div class="assessList">`+(a.assessmentItems||[]).map((x,i)=>assessRowHtml(a,x,i,admin)).join('')+`</div>`;
+}
+/* 写真・備考がある明細だけを出す小さな一覧（店頭進行中パネル・会員詳細・返却確認など）。
    査定額がまだ入っていない（査定待ち）間も、撮った写真と備考がその場で見えるようにする */
 function assessPhotoNoteHtml(a,onlyDeclined){
   const rows=(a&&a.assessmentItems||[]).filter(x=>(!onlyDeclined||x.returnStatus)&&(((x.photos||[]).length)||String(x.note||'').trim()));
@@ -2136,16 +2190,17 @@ function memberReturnBoxHtml(a){
 }
 function assessmentHtml(a){
   /* 査定待ち（受付済み・査定中／査定合計未提示）の間は、お客様側に査定明細を出さない（§109）。
-     空の備考・写真列も出ない。写真・備考は管理側（査定待ちキュー等）だけで見え、
+     空の備考・写真列も出ない。写真・備考は管理側（店頭進行中パネル等）だけで見え、
      査定を提示した後（査定額提示済み以降）は従来どおり明細・備考・写真を出す */
   if(['受付済み','査定中'].includes(a.status)&&a.totalAmount==null)return '';
   /* 提示後・支払い完了・履歴では、明細があれば必ず査定明細（写真・備考含む）を出す（§110）。
      以前は査定額・状態・備考・写真のどれも無い明細だと表ごと消えて、完了後も
      「写真の品 × 1」の名前だけしか見えなかった */
   if(!a.assessmentItems||!a.assessmentItems.length)return '';
+  /* 提示後の明細はコンパクトな行表示（§111）。6列の表だとスマホで備考が縦に潰れ、
+     写真が大きく行が長くなっていた */
   return `<div style="margin-top:8px"><b>査定明細</b></div>`+
-    '<table><tr><th>カード</th><th>状態</th><th>査定額</th><th>備考</th><th>写真</th><th>返送</th></tr>'+
-    a.assessmentItems.map(x=>`<tr><td>${esc(x.name)}${kindLabel(a.items?a.items[x.itemIndex]:null)}${assessQtyLabel(x)}</td><td>${esc(x.grade||'-')}</td><td>${assessPriceHtml(a,x,'未査定')}</td><td>${esc(x.note||'')}</td><td>${itemPhotosHtml(x,x.name)}</td><td>${x.returnStatus?`<span class="badge stop">${x.returnStatus==='返送済み'?'返送済み':'返送予定'}</span>`:''}</td></tr>`).join('')+'</table>'+
+    assessListHtml(a,false)+
     appTotalsHtml(a)+
     memberReturnBoxHtml(a);
 }
@@ -3046,7 +3101,7 @@ function appInTab(a,tab){
   if(tab==='todo')return appInTab(a,'assess')||appInTab(a,'pay')||appHasReturnWait(a);
   return true; /* all = 進行中すべて */
 }
-/* ---- 店頭査定待ちキュー ----
+/* ---- 店頭進行中パネル ----
    査定中に次のお客様を受け付けても、受付済み・未査定の店頭申込が受付順に並び、
    タップでその査定画面を開ける。入力中の査定（状態・査定額・備考）は下書きとして保持し、
    画面を切り替えて戻っても消えない（写真ファイルの選択だけは保持できない） */
@@ -3079,11 +3134,45 @@ function captureAssessDrafts(){
     }
   }
 }
+function sortStoreApps(list){
+  return list.sort((x,y)=>String(x.createdAt||'').localeCompare(String(y.createdAt||''))||String(x.number||'').localeCompare(String(y.number||'')));
+}
+/* 店頭進行中（§112）：提示後も、支払い完了・返却完了・キャンセルになるまで
+   店頭パネル／手順ウィザードから消さない。終わった申込だけが消えて履歴へ移る */
+function storeInProgressList(){
+  if(!adminData)return [];
+  return sortStoreApps((adminData.applications||[])
+    .filter(a=>a.method==='store'&&!appIsFinished(a)));
+}
+/* 査定待ちだけの順番（お客様の待ち順・番号札照合の「査定待ちN番目」用）。
+   提示後の申込は査定待ち順には数えないが、店頭進行中には残る */
 function assessQueueList(){
   if(!adminData)return [];
-  return (adminData.applications||[])
-    .filter(a=>a.method==='store'&&(a.status==='受付済み'||a.status==='査定中')&&a.totalAmount==null)
-    .sort((x,y)=>String(x.createdAt||'').localeCompare(String(y.createdAt||''))||String(x.number||'').localeCompare(String(y.number||'')));
+  return sortStoreApps((adminData.applications||[])
+    .filter(a=>a.method==='store'&&(a.status==='受付済み'||a.status==='査定中')&&a.totalAmount==null));
+}
+function storeStepLabel(a){
+  if(!a)return '';
+  const stage=typeof wizardStage!=='undefined'?wizardStage[a.id]:null;
+  if(['成立・振込待ち','振込手続き中','承諾済み'].includes(a.status)||a.acceptedAt||a.paperSignedAt)
+    return (a.assessmentItems||[]).some(x=>x.returnStatus==='返送待ち')?'返却確認・振込待ち':'振込待ち';
+  if(a.status==='辞退（返送）')return '身分証確認・返却待ち';
+  if(a.totalAmount!=null&&typeof appNothingToBuy==='function'&&appNothingToBuy(a))
+    return stage===4?'提示済み・辞める選択':'身分証確認・返却待ち';
+  if(a.totalAmount!=null||a.status==='査定額提示済み'){
+    if(stage===5)return '確定サイン待ち';
+    if(stage===4)return '提示済み・辞める選択';
+    return '提示済み・結果票／辞める選択';
+  }
+  return a.status==='査定中'?'査定中':'査定待ち';
+}
+function storeOpenLabel(a){
+  const label=storeStepLabel(a);
+  if(label==='振込待ち')return '振込待ちへ ▶';
+  if(label.includes('返却'))return '返却確認へ ▶';
+  if(label==='確定サイン待ち')return '確定サインへ ▶';
+  if(label.startsWith('提示済み'))return '結果票・辞める選択へ ▶';
+  return '査定する ▶';
 }
 /* 番号札の大きな数字（§101）：日本時間の日付ごとに1番から振る日次番号。
    日次番号が無い申込（郵送・旧データ）は従来どおり受付番号の末尾数字。
@@ -3235,38 +3324,40 @@ document.addEventListener('keydown',e=>{
 function renderAssessQueue(){
   const panel=document.getElementById('aAssessQueue');
   const badge=document.getElementById('aQueueBadge');
-  const list=assessQueueList();
-  if(badge)badge.textContent=list.length?`（査定待ち${list.length}）`:'';
+  const list=storeInProgressList();
+  const waiting=assessQueueList().length;
+  if(badge)badge.textContent=list.length?`（店頭進行中${list.length}）`:'';
   if(!panel)return;
   const prevScan=document.getElementById('aQueueScanInput');
   const prevScanValue=prevScan?prevScan.value:'';
   const prevScanFocus=!!prevScan&&document.activeElement===prevScan;
   panel.innerHTML=`<div class="row" style="align-items:center;justify-content:space-between;margin:0">
-      <b style="font-size:18px">店頭査定待ち（${list.length}件）</b>
+      <b style="font-size:18px">店頭進行中（完了まで ${list.length}件）</b>
       ${adminSec==='aSecApps'?'<span><button type="button" class="btn primary" onclick="nextCustomerReception()">次のお客様を受け付ける</button></span>':''}</div>
-    <p class="mut" style="margin:6px 0">受付順に並んでいます。行をタップするとそのお客様の査定画面が開きます。査定の途中で次のお客様を受け付けても、入力中の査定は保持されます。</p>
+    <p class="mut" style="margin:6px 0">受付順に並んでいます。査定を提示した後も、支払い完了・返却完了・キャンセルになるまでここに残ります${waiting?`（うち査定待ち ${waiting}件）`:''}。行をタップすると、そのお客様のいまの手順が開きます。途中で次のお客様を受け付けても、入力中の査定は保持されます。</p>
     <label style="font-size:16px;font-weight:700">番号札バーコード読み取り（お客様用・店用どちらでも）</label>
     <div class="row" style="margin:4px 0 8px">
       <input id="aQueueScanInput" placeholder="例：KB-000001（番号札のバーコード）" autocomplete="off" style="flex:1;min-width:220px;margin:0;font-size:18px;padding:12px" onkeydown="if(event.key==='Enter'){event.preventDefault();queueScanTicket();}">
-      <button type="button" class="btn primary" style="font-size:16px;padding:12px 18px" onclick="queueScanTicket()">読み取って査定を始める</button>
+      <button type="button" class="btn primary" style="font-size:16px;padding:12px 18px" onclick="queueScanTicket()">読み取って手順を開く</button>
     </div>
-    <p class="mut" style="margin:0 0 8px">お客様用・店用の番号札には同じ受付番号バーコードが付いています。どちらを読み取っても、そのお客様の査定画面が開き、番号が合っているか表示されます。</p>
+    <p class="mut" style="margin:0 0 8px">お客様用・店用の番号札には同じ受付番号バーコードが付いています。どちらを読み取っても、そのお客様のいまの手順が開き、番号が合っているか表示されます。</p>
     ${queueScanMessage?`<div class="${queueScanMessage.ok?'ok':'err'}" style="margin:0 0 8px">${esc(queueScanMessage.text)}</div>`:''}`+
     (list.length?list.map((a,i)=>{
       const qty=(a.items||[]).reduce((n,x)=>n+Number(x.qty||0),0);
-      const current=a.id===currentAssessAppId||openAssessIds.has(a.id);
+      const current=a.id===(currentStoreApp()&&currentStoreApp().id);
+      const label=storeStepLabel(a);
       return `<div class="queueRow${current?' current':''}" role="button" tabindex="0" onclick="openQueueAssessment('${a.id}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openQueueAssessment('${a.id}')}">
         <span class="queueOrder">${i+1}</span>
         <span class="queueTicket">${esc(queueTicketNo(a))}</span>
-        <span class="compactMain"><span class="compactTitle">${esc(a.customer?a.customer.name:'')} 様</span>${current?' <span class="badge stDo">査定を開いています</span>':''}<br>
-        <span class="compactSub">${esc(a.number)}${ticketDateLabel(a)?' ｜ 番号札 '+esc(ticketDateLabel(a))+' '+esc(queueTicketNo(a))+'番':''} ｜ 受付 ${fmtDate(a.createdAt)} ｜ ${qty?qty+'枚':'明細未追加'}${a.memberNumber?' ｜ 会員 '+esc(a.memberNumber):''}</span>${assessPhotoNoteHtml(a)}</span>
-        <span class="compactChev">査定する ▶</span></div>`;
-    }).join(''):'<p class="mut">査定待ちのお客様はいません。</p>');
+        <span class="compactMain"><span class="compactTitle">${esc(a.customer?a.customer.name:'')} 様</span> <span class="badge ${appStatusBadgeClass(a.status)}">${esc(label)}</span>${current?' <span class="badge stDo">手順を開いています</span>':''}<br>
+        <span class="compactSub">${esc(a.number)} ｜ 状態：${esc(a.status)}${ticketDateLabel(a)?' ｜ 番号札 '+esc(ticketDateLabel(a))+' '+esc(queueTicketNo(a))+'番':''} ｜ 受付 ${fmtDate(a.createdAt)} ｜ ${qty?qty+'枚':'明細未追加'}${a.payableAmount!=null?' ｜ お支払い額 '+yen(a.payableAmount):''}${a.memberNumber?' ｜ 会員 '+esc(a.memberNumber):''}</span>${assessPhotoNoteHtml(a)}</span>
+        <span class="compactChev">${esc(storeOpenLabel(a))}</span></div>`;
+    }).join(''):'<p class="mut">進行中の店頭申込はありません。</p>');
   const scanInput=document.getElementById('aQueueScanInput');
   if(scanInput&&prevScanValue)scanInput.value=prevScanValue;
   if(scanInput&&prevScanFocus)scanInput.focus();
 }
-/* 査定待ちパネルの番号札読み取り：KB番号ならその査定へ直行（番号一致を表示）。
+/* 店頭進行中パネルの番号札読み取り：KB番号ならその手順へ直行（番号一致を表示）。
    会員証・商品ラベルも共通欄と同じ振り分けで受ける */
 window.queueScanTicket=async()=>{
   const input=document.getElementById('aQueueScanInput');
@@ -3278,28 +3369,63 @@ window.queueScanTicket=async()=>{
   /* 成功したら飛んだ先（査定入力・手順ボタン）に留まる。失敗のときだけ読み取り欄へ戻す */
   if(next&&!ok){next.select();next.focus();}
 };
-/* キューの行タップ：その申込の査定入力を開く（入力中の他の査定は下書き保持） */
-window.openQueueAssessment=aid=>{
+window.openStorePayment=aid=>{
   captureAssessDrafts();
   currentAssessAppId=aid;
-  openAppIds.add(aid); openAssessIds.add(aid);
-  appTab='assess'; appSearch=''; appRecordFilter='all';
-  const se=$('#aAppSearch'); if(se)se.value='';
-  showAdminSec('aSecApps');
-  renderAdminApps();
-  scrollToAssessment(aid);
+  showAdminSec('aSecPayments');
+  renderAdminPayments();
+  const card=document.getElementById('payCard-'+aid);
+  if(card)card.scrollIntoView({behavior:'smooth',block:'start'});
+};
+/* 店頭進行中の行タップ：その申込のいまの手順を開く（入力中の他の査定は下書き保持）。
+   査定待ち・辞める選択は査定入力、結果票・確定サイン・返却確認は手順ウィザード、
+   振込待ちは振込待ち一覧。提示後も完了までここから戻れる（§112） */
+window.openQueueAssessment=aid=>{
+  captureAssessDrafts();
+  const a=adminData&&(adminData.applications||[]).find(x=>x.id===aid);
+  currentAssessAppId=aid;
+  if(!a||a.method!=='store'||appIsFinished(a)){
+    openAppIds.add(aid); openAssessIds.add(aid);
+    appTab='all'; appSearch=''; appRecordFilter='all';
+    const se=$('#aAppSearch'); if(se)se.value='';
+    showAdminSec('aSecApps'); renderAdminApps(); scrollToAssessment(aid);
+    return;
+  }
+  const label=storeStepLabel(a);
+  const returnPending=(a.assessmentItems||[]).some(x=>x.returnStatus==='返送待ち');
+  if(label==='振込待ち'){window.openStorePayment(aid);return;}
+  const step=wizardStepFor(a,wizardStage[aid],false);
+  if(step===2||step===4){
+    openAppIds.add(aid); openAssessIds.add(aid);
+    appTab=appInTab(a,'assess')?'assess':appInTab(a,'accept')?'accept':'all';
+    appSearch=''; appRecordFilter='all';
+    const se=$('#aAppSearch'); if(se)se.value='';
+    showAdminSec('aSecApps');
+    renderAdminApps();
+    renderStoreWizard();
+    scrollToAssessment(aid);
+    return;
+  }
+  /* 結果票（3）・確定サイン／身分証確認・返却（5）・返却確認＋振込待ちは手順へ */
+  showAdminSec('aSecMembers');
+  renderStoreWizard();
+  renderAssessQueue();
+  if(step===5&&(returnPending||appNothingToBuy(a)))scrollToFinalCheck(aid);
+  else scrollToWizardAction(false);
 };
 /* 査定画面から次のお客様の受付へ：会員読み取り欄へ移動する（入力中の査定は保持） */
 window.nextCustomerReception=()=>{
   captureAssessDrafts();
   showAdminSec('aSecMembers');
-  scanMsg('次のお客様の会員証を読み取ってください。読み取ると自動で受付して番号札が出て、査定中の画面に戻ります。入力中の査定は保持されています。',true);
+  scanMsg('次のお客様の会員証を読み取ってください。読み取ると自動で受付して番号札が出て、手続き中のお客様の手順に戻ります。入力中の査定は保持されています。',true);
   const input=$('#aScanInput');
   if(input)input.value='';
   scrollToScanInput();
 };
-/* 1件終わったら次へ（§91）：店頭のお客様が完了したら、査定待ちの次のお客様の査定へ
-   自動で飛ぶ。次がいなければ店頭受付画面（会員読み取り）へ戻る */
+/* 1件終わったら次へ（§91・§112）：店頭のお客様が完了したら、店頭進行中の
+   最も早い申込の手順へ自動で飛ぶ。振込待ち等でまだ完了していない申込は
+   店頭進行中に残し、次がいなければその手順を表示したままにする。
+   進行中が無くなったときだけ店頭受付画面（会員読み取り）へ戻る */
 async function goNextAfterStoreDone(finishedAid,doneMsg){
   captureAssessDrafts();
   await loadAdmin(); loadPublic();
@@ -3310,18 +3436,26 @@ async function goNextAfterStoreDone(finishedAid,doneMsg){
     scanMember=null; scanItems=[]; scanFreeItems=[];
     const detail=document.getElementById('aMemberDetail'); if(detail)detail.innerHTML='';
   }
-  const next=assessQueueList().find(a=>a.id!==finishedAid);
+  const next=storeInProgressList().find(a=>a.id!==finishedAid);
   if(next){
-    msg(`${doneMsg} 次は査定待ち1番・番号札${queueTicketNo(next)}（${next.customer?next.customer.name:''} 様）の査定へ進みます`,1);
+    msg(`${doneMsg} 次は店頭進行中・番号札${queueTicketNo(next)}（${next.customer?next.customer.name:''} 様・${storeStepLabel(next)}）へ進みます`,1);
     openQueueAssessment(next.id);
     return 'queue';
+  }
+  if(finishedApp&&finishedApp.method==='store'&&!appIsFinished(finishedApp)){
+    /* 振込待ち等：まだ完了ではないので消さず、その手順を出したままにする */
+    currentAssessAppId=finishedAid;
+    showAdminSec('aSecMembers');
+    renderStoreWizard(); renderAssessQueue();
+    msg(`${doneMsg} 完了になるまで店頭進行中に残ります（${storeStepLabel(finishedApp)}）`,1);
+    return 'inprogress';
   }
   delete wizardStage[finishedAid];
   currentAssessAppId=null;
   showAdminSec('aSecMembers');
   renderStoreWizard();
-  scanMsg('査定待ちのお客様はいません。次のお客様の会員証を読み取ると自動で受付して番号札が出ます。',true);
-  msg(`${doneMsg} 査定待ちはいないので店頭受付画面に戻りました`,1);
+  scanMsg('進行中の店頭申込はありません。次のお客様の会員証を読み取ると自動で受付して番号札が出ます。',true);
+  msg(`${doneMsg} 店頭進行中はいないので店頭受付画面に戻りました`,1);
   const input=$('#aScanInput');
   if(input)input.value='';
   scrollToScanInput();
@@ -3334,7 +3468,7 @@ function isStoreApp(aid){
 /* ---- 店頭手順ウィザード（§91）：1画面1アクション・大きな次ボタン・進捗 ----
    手順：1受付 2査定 3結果票 4辞める選択 5確定サイン 6完了。
    3〜5は印刷・選択の進み具合を画面側で覚える（wizardStage）。完了したら
-   goNextAfterStoreDone で査定待ちの次へ／次がなければ受付画面へ自動で飛ぶ */
+   goNextAfterStoreDone で店頭進行中の次へ／進行中が無ければ受付画面へ自動で飛ぶ（§112） */
 const wizardStage={}; /* appId -> 3|4|5 */
 const WIZARD_LABELS=['受付','査定','結果票','辞める選択','確定サイン／返却','完了'];
 function wizardStepFor(app,stage,hasMember){
@@ -3350,17 +3484,21 @@ function wizardStepFor(app,stage,hasMember){
   return 2;
 }
 function currentStoreApp(){
-  if(!adminData||!currentAssessAppId)return null;
-  const a=(adminData.applications||[]).find(x=>x.id===currentAssessAppId);
-  /* 終わった申込は手順の対象にしない（§104：「6 完了」のまま残さず受付／次の査定待ちへ） */
-  return a&&a.method==='store'&&!appIsFinished(a)?a:null;
+  if(!adminData)return null;
+  const a=currentAssessAppId?(adminData.applications||[]).find(x=>x.id===currentAssessAppId):null;
+  if(a&&a.method==='store'&&!appIsFinished(a))return a;
+  /* 未選択・再読み込み後・選択中が終わった／郵送のときは、店頭進行中の
+     最も早い申込を手順の対象にする（§112：提示後も完了まで消えない）。
+     終わった申込は対象にしない（§104） */
+  return storeInProgressList()[0]||null;
 }
 function renderStoreWizard(){
   const panel=document.getElementById('aStoreWizard'); if(!panel)return;
   const app=currentStoreApp();
   const hasMember=!!(typeof scanMember!=='undefined'&&scanMember&&!scanMember.withdrawn);
   const step=wizardStepFor(app,app?wizardStage[app.id]:null,hasMember);
-  const queue=assessQueueList();
+  const queue=storeInProgressList();
+  const waiting=assessQueueList().length;
   const progress=`<div class="row" style="gap:4px;flex-wrap:nowrap;overflow-x:auto;margin:8px 0">`+
     WIZARD_LABELS.map((label,i)=>{const n=i+1,done=n<step,now=n===step;
       return `<span style="flex:1;min-width:70px;text-align:center;padding:9px 2px;border-radius:8px;font-size:13px;font-weight:${now?'800':'400'};background:${now?'#c8102e':done?'#e6f4ea':'#f1f1f1'};color:${now?'#fff':done?'#137333':'#666'}">${done?'✓ ':''}${n} ${label}</span>`;}).join('<span style="align-self:center;color:#999">›</span>')+`</div>`;
@@ -3370,7 +3508,7 @@ function renderStoreWizard(){
     title=hasMember?`1 受付：${esc(scanMember.name)} さん`:'1 受付：お客様の会員証を読み取る';
     desc=hasMember?'ボタンを押すと番号札（お客様用・店用）が2枚出て、査定に進みます。':'会員証を読み取ると自動で受付して番号札が出ます（下の読み取り欄・何も押していない状態のどちらでも）。';
     action=hasMember?big('店頭受付する（番号札2枚）','startStoreAssessment()'):big('会員証を読み取る','wizardFocusScan()');
-    if(queue.length)extra=`<button type="button" class="btn" style="width:100%;font-size:18px;padding:14px;margin-top:8px" onclick="openQueueAssessment('${queue[0].id}')">査定待ちから始める（${queue.length}件・先頭 番号札${esc(queueTicketNo(queue[0]))}）</button>`;
+    if(queue.length)extra=`<button type="button" class="btn" style="width:100%;font-size:18px;padding:14px;margin-top:8px" onclick="openQueueAssessment('${queue[0].id}')">店頭進行中から始める（${queue.length}件・先頭 番号札${esc(queueTicketNo(queue[0]))}・${esc(storeStepLabel(queue[0]))}）</button>`;
   }else if(step===2){
     title=`2 査定：番号札${esc(queueTicketNo(app))}（${esc(app.customer?app.customer.name:'')} 様）`;
     desc='カードを追加して状態・査定額を入れ、「査定を保存して提示する」を押してください。買取する物が無い場合は、下で身分証を確認して返却完了にできます。';
@@ -3385,6 +3523,17 @@ function renderStoreWizard(){
     desc='辞めるカードがあれば査定画面で「辞める」を選んでください。なければそのまま次へ。';
     action=big('辞めるカードを選ぶ',`openQueueAssessment('${app.id}')`);
     extra=`<button type="button" id="wizardStageNextBtn" class="btn green" style="width:100%;font-size:20px;padding:16px;font-weight:800;margin-top:8px" onclick="wizardSetStage('${app.id}',5)">選び終わった・次へ（${appAllDeclined(app)?'身分証確認・返却':'確定サイン'}）</button>`;
+  }else if(step===5&&(['成立・振込待ち','振込手続き中','承諾済み'].includes(app.status)||app.acceptedAt||app.paperSignedAt)){
+    const returnPending=(app.assessmentItems||[]).some(x=>x.returnStatus==='返送待ち');
+    title=`5 ${returnPending?'返却確認・振込待ち':'振込待ち'}：番号札${esc(queueTicketNo(app))}（${esc(app.customer?app.customer.name:'')} 様）`;
+    desc=returnPending
+      ?'辞める分を返したら下でチェックして記録してください。振込が終わったら振込待ち一覧で振込写真を付けて完了にします。完了になるまで店頭進行中に残ります。'
+      :`お支払い額 ${yen(app.payableAmount)}。振込が終わったら振込待ち一覧で振込写真を付けて完了にしてください。完了になるまで店頭進行中に残ります。`;
+    action=returnPending
+      ?big('辞める分の返却を確認する',`scrollToFinalCheck('${app.id}')`,'green')
+      :big('振込待ち一覧へ',`openStorePayment('${app.id}')`,'green');
+    extra=adminFinalCheckHtml(app,'wiz');
+    if(returnPending)extra+=`<button type="button" class="btn" style="width:100%;font-size:18px;padding:14px;margin-top:8px" onclick="openStorePayment('${app.id}')">振込待ち一覧へ</button>`;
   }else if(step===5&&appNothingToBuy(app)&&!app.acceptedAt){
     title=`5 身分証確認・返却：番号札${esc(queueTicketNo(app))}（${esc(app.customer?app.customer.name:'')} 様）`;
     desc='買取する物が無いため、紙サイン・お支払いは不要です。身分証を見て本人であることを確認し、辞める分を全部返したら下のチェックを付けて返却完了にしてください。';
@@ -3403,8 +3552,8 @@ function renderStoreWizard(){
   if(hasMember&&step>1&&(!app||app.memberId!==scanMember.id)){
     extra+=`<button type="button" id="wizardNextCustomerBtn" class="btn" style="width:100%;font-size:18px;padding:14px;margin-top:8px" onclick="startStoreAssessment()">次のお客様を受け付ける：${esc(scanMember.name)} さん（番号札2枚）</button>`;
   }
-  const back=app&&step>=4&&step<=5?`<button type="button" class="btn" style="margin-top:8px" onclick="wizardSetStage('${app.id}',${step-1})">← 前の手順に戻る</button>`:'';
-  const queueNote=queue.length&&step!==1?`<p class="mut" style="margin:8px 0 0">査定待ち ${queue.length}件（終わったら自動で次へ進みます）</p>`:'';
+  const back=app&&step>=4&&step<=5&&!app.acceptedAt&&!app.paperSignedAt&&!['成立・振込待ち','振込手続き中','承諾済み'].includes(app.status)?`<button type="button" class="btn" style="margin-top:8px" onclick="wizardSetStage('${app.id}',${step-1})">← 前の手順に戻る</button>`:'';
+  const queueNote=queue.length&&step!==1?`<p class="mut" style="margin:8px 0 0">店頭進行中 ${queue.length}件（うち査定待ち ${waiting}件・完了になるまで消えません）</p>`:'';
   panel.innerHTML=`<b style="font-size:15px;color:var(--acc)">店頭の手順</b>${progress}
     <div style="font-size:21px;font-weight:800;margin:6px 0">${title}</div>
     <p class="mut" style="margin:0 0 12px;font-size:16px">${desc}</p>${action}${extra}${back}${queueNote}`;
@@ -3653,7 +3802,7 @@ $('#buyCsvBtn').onclick=async()=>{
 
 /* 終わった申込の画面側状態を片付ける（§104）：手順・開いた詳細・査定入力・下書きを
    残すと、申込一覧／キューから消えてもウィザードや詳細に終わった申込が出続ける。
-   現在の査定が終わっていたら、査定待ちの先頭へ移す（いなければ受付へ戻る） */
+   現在の査定が終わっていたら、店頭進行中の先頭へ移す（いなければ受付へ戻る） */
 function pruneFinishedAdminState(){
   if(!adminData)return;
   const finished=new Set((adminData.applications||[]).filter(a=>appIsFinished(a)).map(a=>a.id));
@@ -3663,7 +3812,7 @@ function pruneFinishedAdminState(){
     openAppIds.delete(id); openAssessIds.delete(id);
   });
   if(currentAssessAppId&&finished.has(currentAssessAppId)){
-    const next=assessQueueList()[0];
+    const next=storeInProgressList()[0];
     currentAssessAppId=next?next.id:null;
   }
 }
@@ -3703,10 +3852,9 @@ function adminAssessReadonlyHtml(a){
   /* 明細があれば必ず出す（§110：完了・履歴でも写真・備考の明細が見えるように） */
   if(!a.assessmentItems||!a.assessmentItems.length)return '';
   const priced=a.assessmentItems.some(x=>x.price!=null);
-  return `<div style="margin-top:8px"><b>${priced?'査定結果':'査定明細（査定待ち）'}</b></div>`+'<table><tr><th>カード</th><th>状態</th><th>査定額</th><th>備考</th><th>写真</th><th>返送</th></tr>'+
-    a.assessmentItems.map((x,i)=>`<tr><td>${esc(x.name)}${kindLabel(a.items?a.items[x.itemIndex]:null)}${assessQtyLabel(x)}</td><td>${esc(x.grade||'-')}</td><td>${assessPriceHtml(a,x,'未査定')}</td><td>${esc(x.note||'')}</td><td>${itemPhotosHtml(x,x.name)}</td><td>${x.returnStatus?`<span class="badge stop">${x.returnStatus}</span><br>${x.returnStatus==='返送待ち'
-      ? `<button class="btn" onclick="setReturnItem('${a.id}',${i},'返送済み')">返送済みにする</button>`
-      : `<button class="btn" onclick="setReturnItem('${a.id}',${i},'返送待ち')">返送待ちに戻す</button>`}`:''}</td></tr>`).join('')+'</table>'+
+  /* 管理の査定結果もコンパクトな行表示（§111）。返送状態の切替ボタンは行内に残す */
+  return `<div style="margin-top:8px"><b>${priced?'査定結果':'査定明細（査定待ち）'}</b></div>`+
+    assessListHtml(a,true)+
     appTotalsHtml(a);
 }
 /* 管理用申込カード（申込一覧と履歴で共通）。interactive=true のときだけステータス変更・査定入力を付け、
@@ -3848,7 +3996,7 @@ function renderAdminPayments(){
   $('#aPayments').innerHTML=list.length? list.map(a=>{
     const pay=a.payableAmount??a.totalAmount??0, retN=returnItemsOf(a).reduce((n,x)=>n+assessQty(x),0), up=rankUpliftOf(a), payBase=up.base+up.uplift;
     return `
-    <div class="card"><b>${a.number}</b> ｜ ${a.method==='store'?'店頭':'郵送'} ｜ ${a.customer.name}（${a.customer.phone}） ｜ 状態：${a.status}
+    <div class="card" id="payCard-${a.id}"><b>${a.number}</b> ｜ ${a.method==='store'?'店頭':'郵送'} ｜ ${a.customer.name}（${a.customer.phone}） ｜ 状態：${a.status}
     <br><span class="mut">振込先：${a.customer.bank||'-'} ｜ メール：${a.customer.email||'-'} ｜ 住所：${a.customer.address||'-'}</span>
     <br>${a.items.map(i=>`${i.name}${kindLabel(i)} × ${i.qty}`).join('、')}
     <br>振込金額（お支払い額${appHasTax(a)?'・税込':''}）：<b>${yen(pay)}</b>${up.uplift?`<br><span class="mut">${rankUpliftText(a)}</span>`:''}${a.taxMode==='excl'?`<br><span class="mut">小計 ${yen(payBase)}（税別）＋消費税（10%）${yen(a.taxAmount||0)}</span>`:a.taxMode==='mixed'?`<br><span class="mut">小計 ${yen(payBase)}（返送分を除く査定合計${up.uplift?'＋ランクアップ':''}）＋消費税（10%）${yen(a.taxAmount||0)}（課税対象＝税別カード分 ${yen(taxableBaseOf(a))}）</span>`:''}${retN?`<br><span class="mut">査定合計 ${yen(a.totalAmount)}${a.taxMode==='excl'?'（税別）':''} − 返送分 ${yen((a.totalAmount||0)-up.base)}（返送対象 ${retN} 枚：${returnGroupText(a)}）</span>`:''}
@@ -3871,6 +4019,7 @@ window.completePayment=async aid=>{
     if(!photos.length){payMsg(aid,'振込明細などの写真を添付してください（写真がないと完了できません）');return;}
     if(!confirm('振込写真を添付して、この申込を支払い完了にしますか？'))return;
     await api(`/api/admin/applications/${aid}/complete-payment`,{method:'POST',headers:aHead(),body:JSON.stringify({photos,amount:$('#payamt-'+aid).value})});
+    if(a&&a.method==='store'){await goNextAfterStoreDone(aid,'振込完了を記録しました。');return;}
     msg('振込完了を記録しました',1); await loadAdmin(); loadPublic(); if(scanMember)await refreshScanDetail();
   }catch(e){payMsg(aid,'振込完了に失敗しました：'+e.message);}
   finally{const b2=$('#paybtn-'+aid); if(b2)b2.disabled=false;}
@@ -3978,9 +4127,9 @@ async function routeScanInput(raw,opts){
   scanMsg('バーコード番号の形式が正しくありません（会員証はM始まり、商品ラベルはC始まり、受付票はKB始まりです）');
   return false;
 }
-/* 受付票バーコード／受付番号で申込の査定画面へ直接ジャンプする。
-   支払い完了は履歴、それ以外は申込一覧（タブ・検索を解除して必ず見える状態にする）で
-   詳細と査定入力を開いてスクロールする */
+/* 受付票バーコード／受付番号で申込のいまの手順へ直接ジャンプする。
+   終わった申込は履歴、店頭進行中は状態ごとの手順（査定・結果票・確定・振込）、
+   郵送進行中は申込一覧で詳細と査定入力を開く */
 async function lookupApplicationByNumber(raw){
   const number=normalizeAppNumber(raw);
   if(!number){scanMsg('受付番号の形式が正しくありません（例：KB-000001）');queueScanMsg('受付番号の形式が正しくありません（例：KB-000001）');return false;}
@@ -3989,28 +4138,32 @@ async function lookupApplicationByNumber(raw){
   if(!a){try{await loadAdmin();}catch(e){/* 下の未発見メッセージに進む */}
     a=adminData&&(adminData.applications||[]).find(x=>x.number===number);}
   if(!a){scanMsg(`受付番号 ${number} の申込が見つかりません`);queueScanMsg(`受付番号 ${number} の申込が見つかりません`);return false;}
-  /* 番号札（お客様用・店用どちらも同じバーコード）と開いている査定・査定待ちの照合 */
-  const wasCurrent=a.id===currentAssessAppId;
+  /* 番号札（お客様用・店用どちらも同じバーコード）と開いている手順・待ち順の照合 */
+  const wasCurrent=a.id===currentAssessAppId||a.id===(currentStoreApp()&&currentStoreApp().id);
   const queueIndex=assessQueueList().findIndex(x=>x.id===a.id);
+  const inProgressIndex=storeInProgressList().findIndex(x=>x.id===a.id);
   const name=a.customer?a.customer.name:'';
   if(appIsFinished(a)){
     openHistoryIds.add(a.id); showAdminSec('aSecHistory'); renderAdminHistory();
+    const row=document.getElementById('cr-history-'+a.id);
+    if(row)row.scrollIntoView({behavior:'smooth',block:'start'});
+  }else if(a.method==='store'){
+    openQueueAssessment(a.id);
   }else{
     currentAssessAppId=a.id;
     appTab=appInTab(a,'assess')?'assess':appInTab(a,'accept')?'accept':appInTab(a,'pay')?'pay':'todo'; appSearch=''; appRecordFilter='all';
     const se=$('#aAppSearch'); if(se)se.value='';
     openAppIds.add(a.id); openAssessIds.add(a.id);
     showAdminSec('aSecApps'); renderAdminApps();
+    scrollToAssessment(a.id);
   }
-  if(appIsFinished(a)){
-    const row=document.getElementById('cr-history-'+a.id);
-    if(row)row.scrollIntoView({behavior:'smooth',block:'start'});
-  }else scrollToAssessment(a.id);
-  const text=wasCurrent
-    ?`番号一致：${number}（${name} 様）は、いま開いている査定と合っています`
+  const text=wasCurrent&&!appIsFinished(a)
+    ?`番号一致：${number}（${name} 様）は、いま開いている手順と合っています（${a.method==='store'?storeStepLabel(a):a.status}）`
     :queueIndex>=0
       ?`番号一致：${number}（${name} 様）は査定待ち${queueIndex+1}番目です。このお客様の査定を始めます`
-      :appIsFinished(a)?`受付番号 ${number}（${name} 様・${a.status}）は終わっているので履歴を開きました`:`受付番号 ${number}（${name} 様・${a.status}）の査定画面を開きました`;
+      :inProgressIndex>=0
+        ?`番号一致：${number}（${name} 様）は店頭進行中${inProgressIndex+1}番目（${storeStepLabel(a)}）です。完了になるまで残っています。このお客様の手順を開きます`
+        :appIsFinished(a)?`受付番号 ${number}（${name} 様・${a.status}）は終わっているので履歴を開きました`:`受付番号 ${number}（${name} 様・${a.status}）の査定画面を開きました`;
   scanMsg(text,true); queueScanMsg(text,true); msg(text,1);
   renderAssessQueue();
   return true;
@@ -4144,7 +4297,7 @@ function renderScanMemberDetail(m,focusAppId){
 /* 会員詳細内の申込1件：要約＋査定入力／サイン承諾／レシート印刷への導線 */
 function scanAppHtml(a){
   const canAssess=!appIsFinished(a);
-  const isCurrentStore=a.method==='store'&&a.id===currentAssessAppId; /* 手順ウィザードが主ボタンを持つ申込 */
+  const isCurrentStore=a.method==='store'&&a.id===(currentStoreApp()&&currentStoreApp().id); /* 手順ウィザードが主ボタンを持つ申込（未選択時は進行中の先頭） */
   return `<div class="card"><b>${esc(a.number)}</b> ｜ ${a.method==='store'?'店頭':'郵送'}${a.channel==='admin-store'?'（店頭受付）':''} ｜ 状態：${esc(a.status)} ｜ ${fmtDate(a.createdAt)}
     <br>${(a.items||[]).map(i=>`${esc(i.name)}${kindLabel(i)} × ${i.qty}`).join('、')}${a.returnCount?` <span class="badge stop">返送対象 ${a.returnCount} 枚</span>`:''}${assessPhotoNoteHtml(a)}
     ${a.totalAmount!=null?`<br>査定合計：<b>${yen(a.totalAmount)}</b>${a.rankBonusPercent?` ｜ ランクアップ（${esc(a.rankTierName||'')} +${a.rankBonusPercent}%）適用`:''}${a.taxMode!=='incl'?` ｜ 消費税：${yen(a.taxAmount||0)}`:''} ｜ お支払い額：<b>${yen(a.payableAmount)}</b>`:''}
@@ -4270,13 +4423,14 @@ window.startStoreAssessment=async(opts)=>{
   try{
     captureAssessDrafts();
     const member=scanMember;
-    const priorWaiting=assessQueueList(); /* 先に査定待ちがいたら、受付後はそちらへ戻る */
+    const priorInProgress=storeInProgressList().filter(a=>a.memberId!==member.id);
     const inProgress=currentStoreApp();
-    /* 査定中（結果票・辞める選択の途中含む）のお客様がいたら、番号札を出し終わったら
-       その画面へすぐ戻る。いなければ査定待ちの先頭へ戻る */
-    const returnTarget=(inProgress&&inProgress.memberId!==member.id&&ACTIVE_RECEPTION_STATUSES.includes(inProgress.status))
+    /* 手続き中（査定待ち・提示後・確定・振込待ち含む）の別のお客様がいたら、
+       番号札を出し終わったらその手順へすぐ戻る。いなければ店頭進行中の先頭へ戻る。
+       同じ会員の振込待ち等は、新しい受付の査定を邪魔しないよう戻り先にしない */
+    const returnTarget=(inProgress&&inProgress.memberId!==member.id)
       ?inProgress
-      :(priorWaiting.find(a=>a.id===currentAssessAppId)||priorWaiting[0]||null);
+      :(priorInProgress.find(a=>a.id===currentAssessAppId)||priorInProgress[0]||null);
     const clearScanInputs=()=>{['aScanInput','aQueueScanInput'].forEach(id=>{const el=document.getElementById(id);if(el)el.value='';});};
     const goReturnTarget=async(text)=>{
       msg(text,1); scanMsg(text,true); queueScanMsg(text,true);
@@ -4285,7 +4439,6 @@ window.startStoreAssessment=async(opts)=>{
       clearScanInputs();
       currentAssessAppId=returnTarget.id;
       await lookupApplicationByNumber(returnTarget.number);
-      scrollToAssessment(returnTarget.id);
       msg(text,1); /* lookup側の番号一致表示で上書きされないよう最後にも出す */
       return true;
     };
@@ -4294,14 +4447,15 @@ window.startStoreAssessment=async(opts)=>{
     if(existing){
       const text=`${member.name} さんは番号札${queueTicketNo(existing)}（${existing.number}）で受付済みです。二重に番号札は出しません。`;
       if(returnTarget&&returnTarget.id!==existing.id)
-        return goReturnTarget(`${text}査定中だったお客様の画面に戻ります`);
+        return goReturnTarget(`${text}手続き中だったお客様の手順に戻ります`);
       msg(text,1); scanMsg(text,true); queueScanMsg(text,true);
       clearScanInputs();
       currentAssessAppId=existing.id;
       if(existing.totalAmount==null)wizardStage[existing.id]=2;
       if(!adminData||!(adminData.applications||[]).some(a=>a.id===existing.id)){await loadAdmin();loadPublic();}
       renderStoreWizard(); renderAssessQueue();
-      toggleScanAssess(existing.id,true);
+      if(existing.totalAmount!=null)openQueueAssessment(existing.id);
+      else toggleScanAssess(existing.id,true);
       return true;
     }
     const r=await api(`/api/admin/members/${member.id}/applications`,{method:'POST',headers:aHead(),
@@ -4312,20 +4466,21 @@ window.startStoreAssessment=async(opts)=>{
       /* サーバー側でも二重受付を止めた場合（画面のデータが古かった等）：印刷しない */
       const text=`${member.name} さんは番号札${queueTicketNo(r.application)}（${r.number}）で受付済みです。二重に番号札は出しません。`;
       if(returnTarget&&returnTarget.id!==r.application.id)
-        return goReturnTarget(`${text}査定中だったお客様の画面に戻ります`);
+        return goReturnTarget(`${text}手続き中だったお客様の手順に戻ります`);
       msg(text,1); scanMsg(text,true); queueScanMsg(text,true);
       clearScanInputs();
       currentAssessAppId=r.application.id;
       await lookupMemberByNumber(member.memberNumber,r.application.id,{switchSection:true});
-      scrollToAssessment(r.application.id);
+      if(r.application.totalAmount!=null)openQueueAssessment(r.application.id);
+      else scrollToAssessment(r.application.id);
       return true;
     }
     const ticketMsg=await autoPrintNumberTicket(r.application);
     clearScanInputs();
     if(returnTarget){
-      /* 査定の途中で受け付けた分は査定待ちに入れ、番号札を出し終わったら
-         すぐに査定中だったお客様の査定入力へ戻る（会員詳細は閉じる） */
-      return goReturnTarget(`店頭受付しました（番号札${queueTicketNo(r.application)}・受付番号：${r.number}）。${ticketMsg}このお客様は査定待ちに入れました。査定中だったお客様の画面に戻ります`);
+      /* 手続きの途中で受け付けた分は店頭進行中に入れ、番号札を出し終わったら
+         すぐに手続き中だったお客様の手順へ戻る（会員詳細は閉じる） */
+      return goReturnTarget(`店頭受付しました（番号札${queueTicketNo(r.application)}・受付番号：${r.number}）。${ticketMsg}このお客様は店頭進行中に入れました。手続き中だったお客様の手順に戻ります`);
     }
     const text=`店頭受付しました（番号札${queueTicketNo(r.application)}・受付番号：${r.number}）。${ticketMsg}カードは下の査定画面で何枚でも追加できます`;
     msg(text,1); scanMsg(text,true); queueScanMsg(text,true);
@@ -4849,8 +5004,8 @@ window.refreshAdminTop=async()=>{
     await loadAdmin(); loadPublic();
     if(scanMember)await refreshScanDetail();
     const cur=currentStoreApp();
-    const queue=assessQueueList().length;
-    msg(`最新に更新しました${cur?`（いまの査定：番号札${queueTicketNo(cur)}・${cur.status}）`:''}${queue?`／査定待ち ${queue}件`:''}`,1);
+    const queue=storeInProgressList().length;
+    msg(`最新に更新しました${cur?`（いまの手順：番号札${queueTicketNo(cur)}・${storeStepLabel(cur)}）`:''}${queue?`／店頭進行中 ${queue}件`:''}`,1);
     window.scrollTo(0,y);
   }catch(e){msg('更新できませんでした：'+e.message);}
   finally{
@@ -6352,7 +6507,7 @@ function assessForm(a,prefix){
       <label class="btn" style="padding:8px 12px;cursor:pointer">📷 写真を撮る／選ぶ<input type="file" accept="image/*" capture="environment" multiple id="ph-${p}${a.id}-${i}" class="hidden" onchange="uploadAssessPhoto('${a.id}','${p}',${i},this)"></label></div>
       <div id="phv-${p}${a.id}-${i}">${assessPhotosHtml(a,p,i)}</div></td>
     <td style="white-space:nowrap">${['A','B','C','D'].map(gr=>`<button type="button" class="btn" id="gr-${p}${a.id}-${i}-${gr}" style="padding:10px 11px;${g===gr?'background:#c8102e;color:#fff;border-color:#c8102e;':''}" onclick="setGrade('${a.id}',${i},'${gr}','${p}')">${gr}</button>`).join('')}<span id="grv-${p}${a.id}-${i}" class="hidden">${g||'未選択'}</span></td>
-    <td style="white-space:nowrap">${assessQty(x)>1?`<span class="mut">1枚分</span><br>`:''}<input type="number" min="0" placeholder="査定額（1枚分）" aria-label="査定額（1枚分）" id="pr-${p}${a.id}-${i}" value="${escAttr(priceOf(x,i))}" style="width:110px;margin:0;font-size:17px" oninput="updateAssessTotal('${a.id}','${p}')" onkeydown="assessKey(event,'${a.id}','${p}',${i})">${assessQty(x)>1?`<div id="lineTotal-${p}${a.id}-${i}" style="font-weight:700;margin-top:2px">× ${assessQty(x)}枚 ＝ ${yen((Number(priceOf(x,i))||0)*assessQty(x))}</div>`:''}
+    <td style="white-space:nowrap">${assessQty(x)>1?`<span class="mut">1枚分</span><br>`:''}<input type="number" min="0" placeholder="査定額（1枚分）" aria-label="査定額（1枚分）" id="pr-${p}${a.id}-${i}" value="${escAttr(priceOf(x,i))}" style="width:110px;margin:0;font-size:17px" oninput="updateAssessTotal('${a.id}','${p}')" onkeydown="assessKey(event,'${a.id}','${p}',${i})">${assessQty(x)>1?`<div id="lineTotal-${p}${a.id}-${i}" style="font-weight:700;margin-top:2px">合計 ${yen((Number(priceOf(x,i))||0)*assessQty(x))}（× ${assessQty(x)}枚）</div>`:''}
       <div class="row" style="margin-top:4px"><button type="button" class="btn" style="padding:6px 10px" onclick="fullPrice('${a.id}',${i},'${p}')">満額</button>
       ${i>0?`<button type="button" class="btn" style="padding:6px 10px" onclick="copyPrevAssess('${a.id}','${p}',${i})">前と同じ</button>`:''}</div></td>
     <td style="white-space:nowrap">${x.returnStatus?`<span class="badge stop">辞める（${x.returnStatus}）</span><br>`:'<span class="mut">買取対象</span><br>'}
@@ -6385,7 +6540,7 @@ window.updateAssessTotal=(aid,p)=>{
     const el=document.getElementById('pr-'+p+aid+'-'+i);
     const v=Number(el?el.value:0)||0;
     const lt=document.getElementById('lineTotal-'+p+aid+'-'+i);
-    if(lt)lt.textContent='× '+assessQty(x)+'枚 ＝ '+yen(v*assessQty(x));
+    if(lt)lt.textContent='合計 '+yen(v*assessQty(x))+'（× '+assessQty(x)+'枚）';
     if(x.returnStatus)return;
     total+=v*assessQty(x);
   });
@@ -7357,7 +7512,7 @@ function psPrintHtml(items){
     window.print();
   };
 })();
-let adminSec='aSecMembers'; /* 管理画面を開いたらまず店頭受付・査定待ち（§91） */
+let adminSec='aSecMembers'; /* 管理画面を開いたらまず店頭受付・店頭進行中（§91・§112） */
 function showAdminSec(id){
   if(!document.getElementById(id))id='aSecMembers';
   adminSec=id;
@@ -7369,7 +7524,7 @@ function showAdminSec(id){
   if(scanPanel)scanPanel.classList.toggle('hidden',!(id==='aSecCards'||id==='aSecMembers'));
   const wizardPanel=document.getElementById('aStoreWizard');
   if(wizardPanel){wizardPanel.classList.toggle('hidden',id!=='aSecMembers');if(id==='aSecMembers'&&adminData)renderStoreWizard();}
-  /* 査定待ちキューは申込一覧・お客様一覧（店頭査定）で表示する */
+  /* 店頭進行中パネルは申込一覧・お客様一覧（店頭査定）で表示する */
   const queuePanel=document.getElementById('aAssessQueue');
   if(queuePanel){queuePanel.classList.toggle('hidden',!(id==='aSecApps'||id==='aSecMembers'));if(adminData)renderAssessQueue();}
   document.querySelectorAll('#adminNav button[data-t]').forEach(b=>b.classList.toggle('on',b.dataset.t===id));
