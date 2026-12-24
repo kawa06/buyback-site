@@ -217,19 +217,27 @@ img.thumb-s{width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px
 .idprint th{width:160px;background:#f3f3f3;font-weight:700}
 .idprint img.idimg{width:100%;max-height:150mm;object-fit:contain;border:1px solid #999}
 .idprint .ip-note{font-size:12px;margin-top:12px}
-/* 保護者同意書（A4・未成年者の買取申込用） */
-.consentBox{color:#000;background:#fff;font-size:11pt;line-height:1.7}
-.consentBox h1{font-size:18pt;text-align:center;margin:0 0 4mm;letter-spacing:.1em}
-.consentBox .csShop{text-align:right;font-size:11pt;margin-bottom:4mm}
-.consentBox .csLead{margin:0 0 5mm}
-.consentBox h2{font-size:12pt;margin:5mm 0 2mm;border-bottom:.4mm solid #000;padding-bottom:1mm;color:#000}
-.consentBox table{width:100%;border-collapse:collapse}
-.consentBox th,.consentBox td{border:.3mm solid #666;padding:2.2mm 3mm;font-size:11pt;text-align:left;vertical-align:middle}
-.consentBox th{width:38mm;background:#f3f3f3;font-weight:700;white-space:nowrap}
-.consentBox .csBlank{display:inline-block;min-width:55mm;border-bottom:.3mm solid #999}
-.consentBox .csSign{margin-top:7mm;text-align:right;font-size:11.5pt;line-height:2.2}
-.consentBox .csSign .csBlank{min-width:70mm}
-.consentBox .csNote{font-size:9.5pt;margin-top:5mm;border:.3mm solid #999;padding:3mm}
+/* 保護者同意書（A4・未成年者の買取申込用）。
+   §139 独立印刷ページで使う。生年月日・氏名＋続柄・記入日は1行固定（flex・折り返し禁止）で、
+   空欄は残り幅に伸縮させる（固定mm幅の合計がセル幅を超えて折り返すのを防ぐ） */
+.consentBox{color:#000;background:#fff;font-size:10pt;line-height:1.5}
+.consentBox h1{font-size:17pt;text-align:center;margin:0 0 2.5mm;letter-spacing:.08em;white-space:nowrap}
+.consentBox .csShop{text-align:right;font-size:10.5pt;margin-bottom:2.5mm}
+.consentBox .csLead{margin:0 0 3.5mm}
+.consentBox h2{font-size:11.5pt;margin:3.5mm 0 1.5mm;border-bottom:.4mm solid #000;padding-bottom:.8mm;color:#000}
+.consentBox table{width:100%;border-collapse:collapse;table-layout:fixed}
+.consentBox th,.consentBox td{border:.3mm solid #666;padding:1.6mm 2.5mm;font-size:10.5pt;text-align:left;vertical-align:middle;overflow-wrap:anywhere}
+.consentBox th{width:24%;background:#f3f3f3;font-weight:700;white-space:nowrap}
+.consentBox .csLine{display:flex;align-items:flex-end;gap:1.5mm;white-space:nowrap}
+.consentBox .csLine>span{flex:none}
+.consentBox .csBlank{display:block;flex:1 1 10mm;min-width:8mm;border-bottom:.3mm solid #999}
+.consentBox .csBlankYear{flex:1.6 1 18mm}
+.consentBox .csBlankSmall{flex:.7 1 10mm}
+.consentBox .csBlankName{flex:2 1 30mm}
+.consentBox .csBlankRel{flex:1 1 18mm}
+.consentBox .csConsent{margin:0}
+.consentBox .csSign{margin-top:4mm;margin-left:auto;width:78%;font-size:11pt;line-height:1.9}
+.consentBox .csNote{font-size:9pt;line-height:1.45;margin-top:3.5mm;border:.3mm solid #999;padding:2.5mm}
 .consentBox .csNote ul{margin:1mm 0 0;padding-left:5mm}
 /* 取引記録の一括印刷（管理画面のみ・A4。1申込ごとに改ページし、複数ページ可）。
    thead のヘッダー行（店名・受付番号）はページが分かれても各ページ先頭に繰り返される */
@@ -793,7 +801,7 @@ tr.memberHit td{background:var(--acc-soft)}
       <option value="no">18歳以上です</option>
       <option value="yes">18歳未満です</option>
     </select>
-    <div id="minorConsentNotice" class="hidden" style="background:#fff7e6;border:1px solid #e5c07b;border-radius:8px;padding:10px;margin:8px 0"><b>18歳未満の方は保護者同意書が必要です。</b><br><span class="mut">保護者同意書を印刷して保護者の方に記入・署名してもらい、郵送買取の場合は梱包時にお品物へ同封、店頭買取の場合はご来店時に持参してください。あわせて未成年者本人と保護者の本人確認書類のコピー（郵送）／原本（店頭）も必要です。確認できない場合、買取をお断りすることがあります。</span><div class="row" style="margin-top:8px"><button type="button" class="btn" onclick="printConsentForm()">保護者同意書を印刷</button></div></div>
+    <div id="minorConsentNotice" class="hidden" style="background:#fff7e6;border:1px solid #e5c07b;border-radius:8px;padding:10px;margin:8px 0"><b>18歳未満の方は保護者同意書が必要です。</b><br><span class="mut">郵送買取の場合は、保護者が記入・署名した同意書と本人・保護者の本人確認書類のコピーを同封してください。店頭買取の場合は、保護者が一緒に来店すればその場で記入・署名できます。本人・保護者の本人確認書類の原本をお持ちください。確認できない場合、買取をお断りすることがあります。</span><div class="row" style="margin-top:8px"><button type="button" class="btn" onclick="printConsentForm()">保護者同意書を印刷</button></div></div>
     <button class="btn primary" id="submitApp" style="width:100%">この内容で申し込む</button>
     <div id="appResult"></div>
     </div>
@@ -954,7 +962,7 @@ tr.memberHit td{background:var(--acc-soft)}
       <p>1. 当店は、古物営業法その他の関係法令に基づき、買取のお申込の際に本人確認（運転免許証等の身分証明書の確認を含みます）を行わせていただく場合があります。本人確認にご協力いただけない場合、買取をお断りすることがあります。</p>
       <p>2. 当店の古物商許可番号は、本サイトの「店舗情報（特定商取引法に基づく表示）」に表示します。</p>
       <p>3. 盗品その他不正な手段により取得された物品の買取は行いません。お申込内容に虚偽が判明した場合、当店は買取契約を取り消し、関係機関へ通報することがあります。</p>
-      <p>4. 18歳未満のお客様が買取を申し込む場合は、保護者の同意が必要です。当店所定の保護者同意書に保護者が記入・署名のうえ、郵送買取の場合はお品物に同封し、店頭買取の場合はご来店時に持参してください。あわせて、未成年者本人および保護者の本人確認書類のコピー（郵送買取の場合）または原本（店頭買取の場合）のご提示をお願いします。同意書等の確認ができない場合、買取をお断りすることがあります。</p>
+      <p>4. 18歳未満のお客様が買取を申し込む場合は、保護者の同意が必要です。郵送買取の場合は、保護者が記入・署名した当店所定の保護者同意書と、未成年者本人・保護者の本人確認書類のコピーをお品物に同封してください。店頭買取の場合は、保護者が一緒に来店すればその場で記入・署名できます。未成年者本人・保護者の本人確認書類の原本をご提示ください。同意書等の確認ができない場合、買取をお断りすることがあります。</p>
       <p><button type="button" class="btn" onclick="printConsentForm()">保護者同意書を印刷</button></p>
       <h3>第9条（禁止事項）</h3>
       <p>お客様は、本サービスの利用にあたり、次の行為をしてはなりません。</p>
@@ -2330,7 +2338,7 @@ $('#submitApp').onclick=async()=>{
     const opts={method:'POST',headers:mHead(),body:JSON.stringify(body)};
     const r=await api('/api/applications',opts);
     if(r.application)customerSlipApps[r.application.number]=r.application;
-    $('#appResult').innerHTML=`<div class="ok">申込を受け付けました。受付番号：<b>${r.number}</b>（電話番号と合わせて状況確認ができます）${method==='mail'?`<br><b>受付票を印刷して、段ボールの外側に貼ってください。</b>受付票が貼られていない場合、確認に時間がかかり査定が遅れる場合があります。<br><span class="mut">印刷できない場合は受付番号を大きく書いて貼ってください。</span><div class="row" style="margin-top:8px"><button type="button" class="btn primary" onclick="printCustomerSlip('${r.number}')">受付票を印刷</button></div>`:`<br>店頭へお越しの際は、この受付番号をお伝えください。`}${minor?`<br><br><b>【18歳未満の方】印刷した保護者同意書を${method==='mail'?'梱包時にお品物へ同封':'ご来店時に持参'}してください。</b><br><span class="mut">保護者の方に記入・署名してもらい、未成年者本人と保護者の本人確認書類の${method==='mail'?'コピーも同封':'原本も持参'}してください。確認できない場合、買取をお断りすることがあります。</span><div class="row" style="margin-top:8px"><button type="button" class="btn primary" onclick="printConsentForm('${r.number}')">保護者同意書を印刷</button></div>`:''}</div>`;
+    $('#appResult').innerHTML=`<div class="ok">申込を受け付けました。受付番号：<b>${r.number}</b>（電話番号と合わせて状況確認ができます）${method==='mail'?`<br><b>受付票を印刷して、段ボールの外側に貼ってください。</b>受付票が貼られていない場合、確認に時間がかかり査定が遅れる場合があります。<br><span class="mut">印刷できない場合は受付番号を大きく書いて貼ってください。</span><div class="row" style="margin-top:8px"><button type="button" class="btn primary" onclick="printCustomerSlip('${r.number}')">受付票を印刷</button></div>`:`<br>店頭へお越しの際は、この受付番号をお伝えください。`}${minor?`<br><br><b>【18歳未満の方】${method==='mail'?'保護者が記入・署名した同意書を、お品物に同封してください。':'保護者が一緒に来店すれば、その場で同意書に記入・署名できます。'}</b><br><span class="mut">本人・保護者の本人確認書類の${method==='mail'?'コピーも同封':'原本も持参'}してください。確認できない場合、買取をお断りすることがあります。</span><div class="row" style="margin-top:8px"><button type="button" class="btn primary" onclick="printConsentForm('${r.number}')">保護者同意書を印刷</button></div>`:''}</div>`;
     myMember=null; /* 住所・振込先がプロフィールに自動保存された場合に備え、次回は最新情報を読み直す */
     cart={}; freeItems=[]; updateCartCount(); renderCart(); loadPublic(); loadCustomerNotices(); /* 査定待ちバナーをすぐ出す（§105） */
   }catch(e){$('#appResult').innerHTML=`<div class="err">${e.message}</div>`;}
@@ -2367,7 +2375,7 @@ function appHtml(a,respond){
   ${['受付済み','査定中'].includes(a.status)?(()=>{const w=noticeWaitingFrom([a])[0];return `<div style="background:#eef4ff;border:2px solid #2563eb;border-radius:8px;padding:10px;margin:6px 0"><b>${noticeWaitingTitle(w)}</b>${noticeTicketLabel(w)?`<div class="noticeTicket">${esc(noticeTicketLabel(w))}</div>`:''}<span class="mut">${noticeWaitingSub(w)}</span></div>`;})():''}
   ${a.method==='mail'&&['受付済み','査定中'].includes(a.status)?`<div style="background:#fff7e6;border:1px solid #e5c07b;border-radius:8px;padding:10px;margin:6px 0"><b>受付票を印刷して、段ボールの外側に貼ってください。</b><br><span class="mut">受付票が貼られていない場合、確認に時間がかかり査定が遅れる場合があります。<br>印刷できない場合は受付番号を大きく書いて貼ってください。</span><div class="row" style="margin-top:8px"><button type="button" class="btn primary" onclick="printCustomerSlip('${escAttr(a.number)}')">受付票を印刷</button></div></div>`:''}
   <div data-barcode-zoom="${escAttr(a.number)}" data-barcode-label="受付番号" role="button" tabindex="0" aria-label="受付番号バーコードを大きく表示" style="max-width:240px;margin:6px 0;cursor:pointer">${code128Svg(a.number)}<div class="mut" style="text-align:center;font-size:12px">${esc(a.number)}（タップで拡大）</div></div>
-  ${a.minor?`<div style="background:#fff7e6;border:1px solid #e5c07b;border-radius:8px;padding:10px;margin:6px 0"><b>【18歳未満の方】印刷した保護者同意書を${a.method==='mail'?'梱包時にお品物へ同封':'ご来店時に持参'}してください。</b><br><span class="mut">保護者の方に記入・署名してもらい、未成年者本人と保護者の本人確認書類の${a.method==='mail'?'コピーも同封':'原本も持参'}してください。確認できない場合、買取をお断りすることがあります。</span><div class="row" style="margin-top:8px"><button type="button" class="btn primary" onclick="printConsentForm('${escAttr(a.number)}')">保護者同意書を印刷</button></div></div>`:''}
+  ${a.minor?`<div style="background:#fff7e6;border:1px solid #e5c07b;border-radius:8px;padding:10px;margin:6px 0"><b>【18歳未満の方】${a.method==='mail'?'保護者が記入・署名した同意書を、お品物に同封してください。':'保護者が一緒に来店すれば、その場で同意書に記入・署名できます。'}</b><br><span class="mut">本人・保護者の本人確認書類の${a.method==='mail'?'コピーも同封':'原本も持参'}してください。確認できない場合、買取をお断りすることがあります。</span><div class="row" style="margin-top:8px"><button type="button" class="btn primary" onclick="printConsentForm('${escAttr(a.number)}')">保護者同意書を印刷</button></div></div>`:''}
   ${(['受付済み','査定中'].includes(a.status)&&a.totalAmount==null)?'':a.items.map(i=>`${i.image?itemPhotoImgHtml(i.image,i.name,'width:40px;height:40px;object-fit:cover;border-radius:6px;vertical-align:middle')+' ':''}${i.name}${kindLabel(i)} × ${i.qty}${itemTaxExcl(a,i)?'<span class="mut" style="font-size:11px">（税別）</span>':''}`).join('、')}${assessmentHtml(a)}
   ${a.signature?`<div class="row" style="margin-top:8px"><span class="mut">承諾サイン：</span>${itemPhotoImgHtml(a.signature,'承諾サイン')}<span class="mut">承諾日時：${fmtDate(a.acceptedAt)}</span></div>`:''}
   ${a.status==='支払い完了'&&a.paidAt?`<div class="ok" style="margin-top:8px">お支払いが完了しました（振込完了日時：${fmtDate(a.paidAt)}${a.paidAmount!=null?` ｜ お支払い金額：${yen(a.paidAmount)}`:''}）</div>`:''}
@@ -5748,33 +5756,109 @@ function consentFormHtml(shopName,app){
     `<p class="csLead">私は、下記の未成年者が貴店へ物品（トレーディングカード等）を売却すること、および買取代金を受領することに同意します。あわせて、売却する物品が未成年者本人の所有物であることを確認します。</p>`+
     `<h2>未成年者（申込者）</h2><table>`+
     `<tr><th>氏名</th><td>${blank(c.name)}</td></tr>`+
-    `<tr><th>生年月日</th><td><span class="csBlank">&nbsp;</span> 年 <span class="csBlank" style="min-width:18mm">&nbsp;</span> 月 <span class="csBlank" style="min-width:18mm">&nbsp;</span> 日（満 <span class="csBlank" style="min-width:14mm">&nbsp;</span> 歳）</td></tr>`+
+    `<tr><th>生年月日</th><td><div class="csLine"><span class="csBlank csBlankYear">&nbsp;</span><span>年</span><span class="csBlank csBlankSmall">&nbsp;</span><span>月</span><span class="csBlank csBlankSmall">&nbsp;</span><span>日（満</span><span class="csBlank csBlankSmall">&nbsp;</span><span>歳）</span></div></td></tr>`+
     `<tr><th>住所</th><td>${blank(c.address)}</td></tr>`+
     `<tr><th>電話番号</th><td>${blank(c.phone)}</td></tr></table>`+
     `<h2>保護者</h2><table>`+
-    `<tr><th>氏名</th><td><span class="csBlank">&nbsp;</span>（続柄：<span class="csBlank" style="min-width:30mm">&nbsp;</span>）</td></tr>`+
-    `<tr><th>住所</th><td><span class="csBlank">&nbsp;</span></td></tr>`+
-    `<tr><th>電話番号</th><td><span class="csBlank">&nbsp;</span></td></tr></table>`+
+    `<tr><th>氏名</th><td><div class="csLine"><span class="csBlank csBlankName">&nbsp;</span><span>（続柄：</span><span class="csBlank csBlankRel">&nbsp;</span><span>）</span></div></td></tr>`+
+    `<tr><th>住所</th><td><div class="csLine"><span class="csBlank">&nbsp;</span></div></td></tr>`+
+    `<tr><th>電話番号</th><td><div class="csLine"><span class="csBlank">&nbsp;</span></div></td></tr></table>`+
     `<h2>同意内容</h2>`+
-    `<p>1. 未成年者が貴店に物品を売却し、査定額に承諾することに同意します。<br>`+
+    `<p class="csConsent">1. 未成年者が貴店に物品を売却し、査定額に承諾することに同意します。<br>`+
     `2. 買取代金は、未成年者本人名義の口座への振込（店頭買取の場合は本人への現金手渡しを含む）により受領することに同意します。<br>`+
     `3. 本同意書の内容に虚偽があった場合、買取契約が取り消されることがあることを了承します。</p>`+
-    `<div class="csSign">記入日：<span class="csBlank" style="min-width:22mm">&nbsp;</span> 年 <span class="csBlank" style="min-width:14mm">&nbsp;</span> 月 <span class="csBlank" style="min-width:14mm">&nbsp;</span> 日<br>`+
-    `保護者署名：<span class="csBlank">&nbsp;</span> 印</div>`+
+    `<div class="csSign"><div class="csLine"><span>記入日：</span><span class="csBlank csBlankYear">&nbsp;</span><span>年</span><span class="csBlank csBlankSmall">&nbsp;</span><span>月</span><span class="csBlank csBlankSmall">&nbsp;</span><span>日</span></div>`+
+    `<div class="csLine"><span>保護者署名：</span><span class="csBlank">&nbsp;</span><span>印</span></div></div>`+
     `<div class="csNote"><b>ご提出方法</b><ul>`+
-    `<li>郵送買取の場合：本同意書（原本）と、未成年者本人・保護者それぞれの本人確認書類（運転免許証・健康保険証・学生証等）のコピーを、お品物に同封してください。</li>`+
-    `<li>店頭買取の場合：本同意書と、未成年者本人・保護者それぞれの本人確認書類の原本をご来店時に持参してください。</li>`+
-    `<li>同意書等の確認ができない場合、買取をお断りすることがあります。</li></ul></div></div>`;
+    `<li>郵送買取：保護者が記入・署名した本同意書（原本）と、本人・保護者の本人確認書類のコピーを同封してください。</li>`+
+    `<li>店頭買取：保護者が一緒に来店すれば、その場で記入・署名できます。本人・保護者の本人確認書類の原本をお持ちください。</li>`+
+    `<li>確認できない場合、買取をお断りすることがあります。</li></ul></div></div>`;
 }
+/* §139 保護者同意書も独立した印刷専用ドキュメントで印刷する（取引記録§127と同じ方式）。
+   同一ページ内 #printArea＋@page margin:15mm では、ブラウザのURL・日付フッターが出て
+   内容が2ページに割れ、生年月日・続柄の空欄（固定mm幅）がセル幅を超えて折り返した。
+   @page margin:0＋シート側paddingでフッターを出さず、A4 1枚に収める。
+   キャンセルしてもページは残り「印刷する」で何度でも出し直せる。回転では再描画しない */
+const CONSENT_DOC_CSS=`
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;background:#e8e8e8;color:#000;font-family:-apple-system,BlinkMacSystemFont,"Hiragino Kaku Gothic ProN","Yu Gothic",sans-serif}
+.toolbar{position:sticky;top:0;z-index:10;background:#222;color:#fff;padding:12px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.toolbar .tTitle{font-size:18px;font-weight:800;margin-right:auto}
+.toolbar button{font-size:20px;font-weight:800;padding:16px 22px;border:0;border-radius:8px;cursor:pointer}
+#csPrint{background:#c8102e;color:#fff;flex:1;min-width:180px}
+#csClose{background:#fff;color:#222}
+#csMsg{width:100%;font-size:15px}
+.sheets{padding:12px 8px 40px;overflow-x:hidden}
+.consentSheet{background:#fff;width:100%;max-width:210mm;margin:0 auto;padding:9mm 10mm;box-shadow:0 2px 10px rgba(0,0,0,.25)}
+@media screen and (max-width:600px){.consentSheet{padding:5mm 4mm}.sheets{padding:8px 4px 40px}}
+.consentBox{color:#000;background:#fff;font-size:10pt;line-height:1.5}
+.consentBox h1{font-size:17pt;text-align:center;margin:0 0 2.5mm;letter-spacing:.08em;white-space:nowrap}
+.consentBox .csShop{text-align:right;font-size:10.5pt;margin-bottom:2.5mm}
+.consentBox .csLead{margin:0 0 3.5mm}
+.consentBox h2{font-size:11.5pt;margin:3.5mm 0 1.5mm;border-bottom:.4mm solid #000;padding-bottom:.8mm}
+.consentBox table{width:100%;border-collapse:collapse;table-layout:fixed}
+.consentBox th,.consentBox td{border:.3mm solid #666;padding:1.6mm 2.5mm;font-size:10.5pt;text-align:left;vertical-align:middle;overflow-wrap:anywhere}
+.consentBox th{width:24%;background:#f3f3f3;font-weight:700;white-space:nowrap}
+.consentBox .csLine{display:flex;align-items:flex-end;gap:1.5mm;white-space:nowrap}
+.consentBox .csLine>span{flex:none}
+.consentBox .csBlank{display:block;flex:1 1 10mm;min-width:8mm;border-bottom:.3mm solid #999}
+.consentBox .csBlankYear{flex:1.6 1 18mm}
+.consentBox .csBlankSmall{flex:.7 1 10mm}
+.consentBox .csBlankName{flex:2 1 30mm}
+.consentBox .csBlankRel{flex:1 1 18mm}
+.consentBox .csConsent{margin:0}
+.consentBox .csSign{margin-top:4mm;margin-left:auto;width:78%;font-size:11pt;line-height:1.9}
+.consentBox .csNote{font-size:9pt;line-height:1.45;margin-top:3.5mm;border:.3mm solid #999;padding:2.5mm}
+.consentBox .csNote ul{margin:1mm 0 0;padding-left:5mm}
+@page{size:A4 portrait;margin:0}
+@media print{
+  html,body{background:#fff}
+  .toolbar{display:none!important}
+  .sheets{padding:0}
+  .consentSheet{width:auto;max-width:none;margin:0;padding:9mm 10mm;box-shadow:none}
+}`;
+function buildConsentDocument(shopName,app){
+  const originJson=JSON.stringify(location.origin);
+  const script='<script>\n'+
+  'var ORIGIN='+originJson+';\n'+
+  'function csMsg(t){document.getElementById("csMsg").textContent=t||"";}\n'+
+  'function csPrint(){try{window.print();}catch(e){csMsg("印刷画面を開けませんでした。もう一度「印刷する」を押してください。");}}\n'+
+  'document.getElementById("csPrint").onclick=csPrint;\n'+
+  'document.getElementById("csClose").onclick=function(){\n'+
+  '  if(window.opener){window.close();setTimeout(function(){csMsg("閉じられない場合は、このタブを閉じて戻ってください。");},400);}\n'+
+  '  else if(history.length>1){history.back();}\n'+
+  '  else{location.href=ORIGIN+"/";}};\n'+
+  'window.addEventListener("load",function(){setTimeout(csPrint,250);});\n'+
+  '<\/script>';
+  return '<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8">'+
+    '<meta name="viewport" content="width=device-width,initial-scale=1">'+
+    '<title>保護者同意書</title><style>'+CONSENT_DOC_CSS+'</style></head><body>'+
+    '<div class="toolbar"><span class="tTitle">保護者同意書</span>'+
+    '<button type="button" id="csPrint">印刷する</button>'+
+    '<button type="button" id="csClose">閉じる（戻る）</button>'+
+    '<div id="csMsg">印刷画面が出ます。キャンセルしてもこのページは消えません。「印刷する」で何度でも出し直せます。</div></div>'+
+    '<div class="sheets"><div class="consentSheet">'+consentFormHtml(shopName,app)+'</div></div>'+
+    script+'</body></html>';
+}
+const consentPrintBlobUrls=[];
 /* お客様側：引数なし＝空欄の同意書（申込画面・利用規約）、受付番号あり＝本人の申込を差し込み */
 window.printConsentForm=number=>{
   const a=number?customerSlipApps[number]:null;
   if(number&&!a){msg('申込が見つかりません');return;}
-  const area=$('#printArea');
-  area.className='consent';
-  area.innerHTML=consentFormHtml(pub&&pub.shop&&pub.shop.name,a);
-  msg('印刷ダイアログでは用紙A4・倍率100%（実際のサイズ）にしてください。保護者の方に記入・署名してもらってください',1);
-  window.print();
+  /* タップの中で同期に空ウィンドウを開く（後から開くとiPhoneでブロックされる）。
+     開けない場合は同一タブで開き、印刷ページの「閉じる（戻る）」で戻る */
+  let win=null;
+  try{win=window.open('','_blank');}catch(e){win=null;}
+  try{
+    const url=URL.createObjectURL(new Blob([buildConsentDocument(pub&&pub.shop&&pub.shop.name,a)],{type:'text/html;charset=utf-8'}));
+    consentPrintBlobUrls.push(url); /* 開いている間は消さない（回転・再印刷で消えない） */
+    if(win&&!win.closed){try{win.location.href=url;}catch(e){location.href=url;}}
+    else location.href=url;
+    msg('保護者同意書の印刷ページを開きました。キャンセルしても印刷ページの「印刷する」で出し直せます。',1);
+  }catch(e){
+    if(win&&!win.closed){try{win.close();}catch(_){}}
+    msg('保護者同意書を作れませんでした。もう一度押してください');
+  }
 };
 /* 取引記録の一括印刷（管理画面のみ・保存用A4）。
    1申込分を recordSheetHtml で組み立て、複数申込は1申込ごとに改ページして1ジョブで印刷する。
