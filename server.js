@@ -807,6 +807,60 @@ function getSession(req, kind) {
   return s;
 }
 
+/* ---- スタッフ管理ログイン（§140） ----
+   オーナーは従来の管理パスワード（settings.adminPassHash）のまま。
+   スタッフは名前＋パスワード（ハッシュのみ保存）で、設定変更・キー・データ削除は不可。
+   セッション ownerId は 'owner'（旧 'admin' も互換）かスタッフID。無効化したスタッフの
+   セッションは即座に無効になる。操作ログは管理APIの変更系（POST/PUT/DELETE）と
+   ログイン・拒否を、本文（パスワード・キー等）を残さずに記録する（直近500件） */
+function ensureStaffAccounts(){
+  if(!Array.isArray(db.staffAccounts)) db.staffAccounts=[];
+  if(!Array.isArray(db.adminOperationLog)) db.adminOperationLog=[];
+  return db.staffAccounts;
+}
+function staffView(s){return {id:s.id,name:s.name,enabled:s.enabled!==false,createdAt:s.createdAt||'',lastLoginAt:s.lastLoginAt||null};}
+function adminActorOf(req){
+  const s=getSession(req,'admin'); if(!s) return null;
+  if(!s.ownerId||s.ownerId==='admin'||s.ownerId==='owner') return {role:'owner',id:'owner',name:'オーナー'};
+  const st=ensureStaffAccounts().find(x=>x.id===s.ownerId);
+  if(!st||st.enabled===false) return null;
+  return {role:'staff',id:st.id,name:st.name};
+}
+function logAdminOperation(actor,method,path,status,note){
+  try{
+    ensureStaffAccounts();
+    db.adminOperationLog.unshift({id:uid(),at:new Date().toISOString(),
+      actorRole:actor?actor.role:'unknown',actorId:actor?actor.id:'',actorName:actor?actor.name:'',
+      method:String(method||''),path:String(path||'').slice(0,200),status:Number(status)||0,note:String(note||'').slice(0,100)});
+    if(db.adminOperationLog.length>500) db.adminOperationLog.length=500;
+    saveDB();
+  }catch{}
+}
+/* スタッフに禁止する操作：設定変更・キー・データ削除・スタッフ管理・リセット類 */
+function staffForbidden(method,path){
+  if(method==='DELETE') return true; /* 削除系はすべてオーナーのみ */
+  if(/^\/api\/admin\/(staff|change-password|transfer-reset|duplicate-reset|clone-reset|selective-delete)(\/|$)/.test(path)) return true;
+  if(/^\/(api\/admin)\/(settings|rank-tiers|shop-icon)(\/|$)/.test(path)&&method!=='GET') return true;
+  if(/^\/api\/admin\/(email|link|stripe|cloudprnt|cash-register)(\/|$)/.test(path)){
+    /* 日常業務（印刷・レジ開く・金種記録・連携在庫の公開切替）は可、設定・キーは不可 */
+    if(method==='GET') return /^\/api\/admin\/(email|link|stripe)(\/|$)/.test(path);
+    if(/^\/api\/admin\/cloudprnt\/(open-drawer|print-[a-z-]+)$/.test(path)) return false;
+    if(/^\/api\/admin\/cash-register\/(entries|payout|sale)$/.test(path)) return false;
+    if(/^\/api\/admin\/link\/products\/[^/]+\/(publish|unpublish)$/.test(path)) return false;
+    return true;
+  }
+  if(/^\/api\/admin\/(delivery-methods)(\/|$)/.test(path)&&method!=='GET') return true;
+  if(/bulk-delete$/.test(path)) return true;
+  if(/^\/api\/admin\/labels\/reset$/.test(path)) return true;
+  return false;
+}
+function needOwner(req,res){
+  const a=adminActorOf(req);
+  if(!a){send(res,401,{ok:false,error:'管理ログインが必要です'});return null;}
+  if(a.role!=='owner'){send(res,403,{ok:false,error:'この操作はオーナーのみできます'});return null;}
+  req.adminActor=a; return a;
+}
+
 /* 査定明細の数量（§107）：明細は枚数分に増やさず1行で持ち、qty が枚数、
    price は1枚分の査定額。行の金額は price × qty。
    qty が無い旧明細（1枚ごとに展開済み）は1枚として扱い、過去の金額は変えない */
@@ -3530,20 +3584,75 @@ route('POST', '/api/member/inquiries/:id/reply', async (req, res, p) => {
 
 /* ---- 店舗管理 API ---- */
 route('GET', '/api/admin/state', async (req, res) => {
-  send(res, 200, { ok: true, passwordSet: !!db.settings.adminPassHash });
+  send(res, 200, { ok: true, passwordSet: !!db.settings.adminPassHash,
+    staff: ensureStaffAccounts().filter((x) => x.enabled !== false).map((x) => ({ id: x.id, name: x.name })) });
 });
 route('POST', '/api/admin/setup', async (req, res) => {
   if (db.settings.adminPassHash) return send(res, 400, { ok: false, error: 'パスワードは設定済みです' });
   const b = await readBody(req);
   if (!b.password || String(b.password).length < 4) return send(res, 400, { ok: false, error: '4文字以上のパスワードを設定してください' });
   db.settings.adminPassHash = hashPassword(b.password); saveDB();
-  send(res, 200, { ok: true, token: createSession('admin', 'admin') });
+  send(res, 200, { ok: true, token: createSession('admin', 'owner') });
 });
 route('POST', '/api/admin/login', async (req, res) => {
   const b = await readBody(req);
-  if (!verifyPassword(b.password || '', db.settings.adminPassHash)) return send(res, 401, { ok: false, error: 'パスワードが違います' });
-  // 2段階認証は廃止済み。ログインはパスワードのみで完了する
-  send(res, 200, { ok: true, token: createSession('admin', 'admin') });
+  if (b.staffId) {
+    const st = ensureStaffAccounts().find((x) => x.id === b.staffId);
+    if (!st || st.enabled === false || !verifyPassword(b.password || '', st.passHash)) {
+      logAdminOperation(st ? { role: 'staff', id: st.id, name: st.name } : null, 'POST', '/api/admin/login', 401, 'スタッフログイン失敗');
+      return send(res, 401, { ok: false, error: '名前かパスワードが違います' });
+    }
+    st.lastLoginAt = new Date().toISOString(); saveDB();
+    const actor = { role: 'staff', id: st.id, name: st.name };
+    logAdminOperation(actor, 'POST', '/api/admin/login', 200, 'ログイン');
+    return send(res, 200, { ok: true, token: createSession('admin', st.id), actor });
+  }
+  if (!verifyPassword(b.password || '', db.settings.adminPassHash)) {
+    logAdminOperation({ role: 'owner', id: 'owner', name: 'オーナー' }, 'POST', '/api/admin/login', 401, 'ログイン失敗');
+    return send(res, 401, { ok: false, error: 'パスワードが違います' });
+  }
+  const actor = { role: 'owner', id: 'owner', name: 'オーナー' };
+  logAdminOperation(actor, 'POST', '/api/admin/login', 200, 'ログイン');
+  send(res, 200, { ok: true, token: createSession('admin', 'owner'), actor });
+});
+/* スタッフ管理（オーナーのみ）：追加・有効/無効・パスワード再設定・操作ログ */
+route('GET', '/api/admin/staff', async (req, res) => {
+  if (!needOwner(req, res)) return;
+  send(res, 200, { ok: true, staff: ensureStaffAccounts().map(staffView), log: (db.adminOperationLog || []).slice(0, 100) });
+});
+route('POST', '/api/admin/staff', async (req, res) => {
+  if (!needOwner(req, res)) return;
+  const b = await readBody(req);
+  const name = String(b.name || '').trim().slice(0, 30);
+  if (!name) return send(res, 400, { ok: false, error: 'スタッフ名を入力してください' });
+  if (!b.password || String(b.password).length < 4) return send(res, 400, { ok: false, error: 'パスワードは4文字以上で設定してください' });
+  if (ensureStaffAccounts().some((x) => x.name === name)) return send(res, 400, { ok: false, error: '同じ名前のスタッフがいます' });
+  const st = { id: uid(), name, passHash: hashPassword(b.password), enabled: true, createdAt: new Date().toISOString(), lastLoginAt: null };
+  db.staffAccounts.push(st); saveDB();
+  send(res, 200, { ok: true, staff: staffView(st) });
+});
+route('POST', '/api/admin/staff/:id', async (req, res, p) => {
+  if (!needOwner(req, res)) return;
+  const st = ensureStaffAccounts().find((x) => x.id === p.id);
+  if (!st) return send(res, 404, { ok: false, error: 'スタッフが見つかりません' });
+  const b = await readBody(req);
+  if (b.enabled !== undefined) {
+    st.enabled = b.enabled === true;
+    if (!st.enabled) db.sessions = db.sessions.filter((x) => !(x.kind === 'admin' && x.ownerId === st.id));
+  }
+  if (b.password !== undefined) {
+    if (!b.password || String(b.password).length < 4) return send(res, 400, { ok: false, error: 'パスワードは4文字以上で設定してください' });
+    st.passHash = hashPassword(b.password);
+    db.sessions = db.sessions.filter((x) => !(x.kind === 'admin' && x.ownerId === st.id));
+  }
+  if (b.name !== undefined) {
+    const name = String(b.name || '').trim().slice(0, 30);
+    if (!name) return send(res, 400, { ok: false, error: 'スタッフ名を入力してください' });
+    if (ensureStaffAccounts().some((x) => x.id !== st.id && x.name === name)) return send(res, 400, { ok: false, error: '同じ名前のスタッフがいます' });
+    st.name = name;
+  }
+  saveDB();
+  send(res, 200, { ok: true, staff: staffView(st) });
 });
 /* 2段階認証（メールコード方式）は廃止済み。旧エンドポイントは 410 で拒否する */
 route('POST', '/api/admin/login/verify', mailAuthGone);
@@ -3578,7 +3687,7 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   const b = await readBody(req);
   if (!verifyPassword(b.currentPassword || '', db.settings.adminPassHash)) return send(res, 401, { ok: false, error: '現在のパスワードが違います' });
   const wipe = b.wipeData === true;
-  db.settings.adminPassHash = null;
+  db.settings.adminPassHash = null; db.staffAccounts = []; db.adminOperationLog = [];
   // 2段階認証設定と管理用メールアドレスも初期化する（買い手が一から設定できるように）
   db.settings.mailAuthEnabled = false;
   db.settings.adminEmail = '';
@@ -3693,7 +3802,7 @@ route('POST', '/api/admin/duplicate-reset', async (req, res) => {
     buybackPointEarnPoints: linkBefore.buybackPointEarnPoints,
   };
   // ---- 店舗固有情報・秘密情報の消去 ----
-  db.settings.adminPassHash = null; // 次に管理画面を開いた方が新規設定する（譲渡用リセットと同じ）
+  db.settings.adminPassHash = null; db.staffAccounts = []; db.adminOperationLog = []; // 次に管理画面を開いた方が新規設定する（譲渡用リセットと同じ）
   db.settings.mailAuthEnabled = false;
   db.settings.adminEmail = '';
   db.mailCodes = [];
@@ -3924,7 +4033,9 @@ route('POST', '/api/admin/selective-delete', async (req, res) => {
   send(res, 200, { ok: true, results, categories: selectiveDeleteCounts() });
 });
 function needAdmin(req, res) {
-  if (!getSession(req, 'admin')) { send(res, 401, { ok: false, error: '管理ログインが必要です' }); return false; }
+  const a = adminActorOf(req);
+  if (!a) { send(res, 401, { ok: false, error: '管理ログインが必要です' }); return false; }
+  req.adminActor = a;
   return true;
 }
 /* お問い合わせ管理：管理画面に届き、回答もサイト内で完結する（メールは使わない） */
@@ -4015,8 +4126,9 @@ route('POST', '/api/admin/applications/:id/messages', async (req, res, p) => {
 });
 route('GET', '/api/admin/overview', async (req, res) => {
   if (!needAdmin(req, res)) return;
+  const adminActor = req.adminActor;
   send(res, 200, {
-    ok: true,
+    ok: true, actor: adminActor,
     cards: db.cards.map(adminCard),
     labelUndo: labelUndoView(),
     applications: [...db.applications].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
@@ -6076,7 +6188,16 @@ const server = http.createServer(async (req, res) => {
     for (const r of routes) {
       if (r.method !== req.method) continue;
       const m = r.re.exec(pathname);
-      if (m) { const params = {}; r.keys.forEach((k, i) => { params[k] = m[i + 1]; }); await r.handler(req, res, params); return; }
+      if (m) { const params = {}; r.keys.forEach((k, i) => { params[k] = m[i + 1]; });
+        if (pathname.startsWith('/api/admin/') && pathname !== '/api/admin/login' && pathname !== '/api/admin/setup' && pathname !== '/api/admin/state') {
+          const actor = adminActorOf(req);
+          if (actor && actor.role === 'staff' && staffForbidden(req.method, pathname)) {
+            logAdminOperation(actor, req.method, pathname, 403, 'スタッフ権限外のため拒否');
+            return send(res, 403, { ok: false, error: 'スタッフは設定変更・キー・データ削除ができません（オーナーのみ）' });
+          }
+          if (actor && req.method !== 'GET') res.on('finish', () => logAdminOperation(actor, req.method, pathname, res.statusCode, ''));
+        }
+        await r.handler(req, res, params); return; }
     }
     if (pathname.startsWith('/uploads/')) {
       /* アップロード画像のキャッシュ方針を分ける：
