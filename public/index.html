@@ -1216,6 +1216,7 @@ tr.memberHit td{background:var(--acc-soft)}
       <div id="aSecApps">
       <h3>申込一覧</h3>
       <p class="mut">1申込1行で表示します。行をタップすると詳細（査定入力・ステータス変更・メッセージ・印刷）が開きます。「要対応」は査定待ち・支払い待ち・返送待ちの申込です（査定額提示済みはお客様の承諾待ちのため含みません）。終わった申込（支払い完了・返送済み・辞退・キャンセル）はここに出ず「履歴」へ移ります。</p>
+      <div class="compactTabs" id="aAppMethodTabs"></div>
       <div class="compactTabs" id="aAppTabs"></div>
       <input class="compactSearch" id="aAppSearch" placeholder="申込番号・名前・電話番号・メールで検索" autocomplete="off">
       <div class="row" style="margin:6px 0;align-items:center">
@@ -1414,7 +1415,9 @@ tr.memberHit td{background:var(--acc-soft)}
         </div>
       </div>
       <div id="aSecSecurity">
-      <h3>パスワード変更</h3>
+<h3>スタッフ管理ログイン</h3>
+      <div class="card" id="staffAdminBox"><p class="mut">読み込み中…</p></div>
+            <h3>パスワード変更</h3>
       <div class="card">
         <label>現在のパスワード</label><input id="pwCur" type="password">
         <label>新しいパスワード（4文字以上）</label><input id="pwNew" type="password">
@@ -3212,15 +3215,40 @@ function bindIdvSubmit(){
   };
 }
 /* 店舗管理：#shop-admin のときだけ */
+
+/* スタッフ管理ログイン（§140）：オーナーだけ追加・無効化・パスワード再設定・操作ログ */
+async function renderStaffAdmin(){
+  const box=document.getElementById('staffAdminBox'); if(!box||!adminData)return;
+  const actor=adminData.actor||{role:'owner',name:'オーナー'};
+  if(actor.role!=='owner'){
+    box.innerHTML=`<p>ログイン中：<b>${esc(actor.name)}</b>（スタッフ）</p><p class="mut">設定変更・キー・データ削除はオーナーのみできます。日常業務（査定・注文・レジ・印刷・メッセージ等）は今までどおりできます。</p>`;
+    return;
+  }
+  try{
+    const r=await api('/api/admin/staff',{headers:aHead()});
+    box.innerHTML=`<p class="mut">スタッフは名前とパスワードで管理ログインできます。設定変更・キー（Stripe/Resend/連携/プリンター等）・データ削除はできません。</p>
+    ${(r.staff||[]).map(s=>`<div class="row" style="align-items:center;flex-wrap:wrap"><b>${esc(s.name)}</b><span class="badge">${s.enabled?'有効':'無効'}</span><span class="mut">${s.lastLoginAt?'最終ログイン '+fmtDate(s.lastLoginAt):'未ログイン'}</span>
+      <button type="button" class="btn" onclick="toggleStaff('${s.id}',${s.enabled?'false':'true'})">${s.enabled?'無効にする':'有効にする'}</button>
+      <button type="button" class="btn" onclick="resetStaffPw('${s.id}','${esc(s.name)}')">パスワード再設定</button></div>`).join('')||'<p class="mut">スタッフはまだいません。</p>'}
+    <label>スタッフ名</label><input id="staffNewName" placeholder="例：田中">
+    <label>パスワード（4文字以上）</label><input id="staffNewPw" type="password">
+    <button type="button" class="btn primary" onclick="addStaff()">スタッフを追加</button>
+    <h4>操作ログ（誰が・いつ・何を）</h4>
+    ${(r.log||[]).slice(0,30).map(l=>`<p class="mut" style="margin:2px 0">${fmtDate(l.at)} ｜ ${esc(l.actorName||'')}（${l.actorRole==='owner'?'オーナー':'スタッフ'}）｜ ${esc(l.method)} ${esc(l.path)} ｜ ${l.status}${l.note?' ｜ '+esc(l.note):''}</p>`).join('')||'<p class="mut">ログはまだありません。</p>'}`;
+  }catch(e){box.innerHTML=`<p class="err">${esc(e.message)}</p>`;}
+}
+window.addStaff=async()=>{try{await api('/api/admin/staff',{method:'POST',headers:aHead(),body:JSON.stringify({name:$('#staffNewName').value,password:$('#staffNewPw').value})});msg('スタッフを追加しました',1);renderStaffAdmin();}catch(e){msg(e.message);}};
+window.toggleStaff=async(id,enabled)=>{try{await api('/api/admin/staff/'+id,{method:'POST',headers:aHead(),body:JSON.stringify({enabled})});msg(enabled?'有効にしました':'無効にしました（ログイン中も即切断）',1);renderStaffAdmin();}catch(e){msg(e.message);}};
+window.resetStaffPw=async(id,name)=>{const pw=prompt(name+' の新しいパスワード（4文字以上）');if(!pw)return;try{await api('/api/admin/staff/'+id,{method:'POST',headers:aHead(),body:JSON.stringify({password:pw})});msg('パスワードを再設定しました',1);renderStaffAdmin();}catch(e){msg(e.message);}};
 async function initAdmin(){
   const st=await api('/api/admin/state');
   if(adminToken){try{await loadAdmin();return;}catch(e){if(e&&e.status===401){adminToken='';localStorage.removeItem('adminToken');}else{$('#adminAuth').innerHTML='<p class="err">通信エラーが発生しました。ページを再読み込みしてください。</p>';return;}}}
   $('#adminBody').classList.add('hidden');
   $('#adminMenuBtn').classList.add('hidden'); const rb0=$('#adminRefreshBtn'); if(rb0)rb0.classList.add('hidden'); const db0=$('#adminDrawerBtn'); if(db0)db0.classList.add('hidden'); closeAdminDrawer(); /* ログイン前は管理メニュー・更新ボタンを出さない */
   $('#adminAuth').innerHTML= st.passwordSet
-    ? `<label>店舗パスワード</label><input id="apPass" type="password"><button class="btn primary" id="apLogin">管理ログイン</button>`
-    : `<p>初回設定：店舗管理パスワードを設定してください（4文字以上）。</p><label>パスワード</label><input id="apPass" type="password"><button class="btn primary" id="apSetup">設定してログイン</button>`;
-  const go=async(path)=>{try{const r=await api(path,{method:'POST',body:JSON.stringify({password:$('#apPass').value})});
+    ? `<label>ログインする人</label><select id="apWho"><option value="">オーナー</option>${(st.staff||[]).map(x=>`<option value="${esc(x.id)}">${esc(x.name)}（スタッフ）</option>`).join('')}</select><label>パスワード</label><input id="apPass" type="password"><button class="btn primary" id="apLogin">管理ログイン</button>`
+    : `<p>初回設定：オーナーの管理パスワードを設定してください（4文字以上）。</p><label>パスワード</label><input id="apPass" type="password"><button class="btn primary" id="apSetup">設定してログイン</button>`;
+  const go=async(path)=>{try{const who=document.getElementById('apWho');const r=await api(path,{method:'POST',body:JSON.stringify({password:$('#apPass').value,staffId:who&&who.value?who.value:undefined})});
     adminToken=r.token;localStorage.setItem('adminToken',adminToken);loadAdmin();}catch(e){msg(e.message);}};
   if($('#apLogin'))$('#apLogin').onclick=()=>go('/api/admin/login');
   if($('#apSetup'))$('#apSetup').onclick=()=>go('/api/admin/setup');
@@ -3229,7 +3257,7 @@ let adminData=null;
 /* ---- 管理一覧コンパクト化（申込・履歴・問い合わせ・カード）の状態 ----
    開閉はIDの集合で保持し、再描画（loadAdmin等）後も開いたままにする。
    開閉トグル自体は再描画せずDOMの表示切替だけ行う（入力中の査定・メッセージを消さないため） */
-let appTab='todo', appSearch='', historySearch='', cardSearch='', inqTab='all', inqSearch='';
+let appTab='todo', appMethodTab='all', appSearch='', historySearch='', cardSearch='', inqTab='all', inqSearch='';
 let adminInquiries=null;
 const openAppIds=new Set(), openHistoryIds=new Set(), openCardIds=new Set(), openAssessIds=new Set();
 /* 履歴の取引記録一括印刷：選択した申込IDと、現在表示中（検索適用後）の申込ID */
@@ -4117,7 +4145,7 @@ function pruneFinishedAdminState(){
 }
 async function loadAdmin(){
   captureAssessDrafts(); /* 再描画で入力中の査定を消さない */
-  adminData=await api('/api/admin/overview',{headers:aHead()});
+  adminData=await api('/api/admin/overview',{headers:aHead()}); renderStaffAdmin();
   pruneFinishedAdminState();
   if(typeof fillAone72295Adj==='function')fillAone72295Adj();
   $('#adminAuth').innerHTML=''; $('#adminBody').classList.remove('hidden');
@@ -4237,7 +4265,15 @@ function renderAppTabs(base){
 function renderAdminApps(){
   if(!adminData)return;
   renderAssessQueue();
-  const base=adminData.applications.filter(a=>!appIsFinished(a));
+  const allBase=adminData.applications.filter(a=>!appIsFinished(a));
+  const mBox=$('#aAppMethodTabs');
+  if(mBox){
+    const storeN=allBase.filter(a=>a.method==='store').length, mailN=allBase.filter(a=>a.method!=='store').length;
+    mBox.innerHTML=[['all',`すべて（${allBase.length}）`],['store',`店頭（${storeN}）`],['mail',`郵送（${mailN}）`]]
+      .map(([k,t])=>`<button type="button" class="chip${appMethodTab===k?' on':''}" data-app-method="${k}">${t}</button>`).join('');
+    mBox.querySelectorAll('[data-app-method]').forEach(b=>b.onclick=()=>{appMethodTab=b.dataset.appMethod;renderAdminApps();});
+  }
+  const base=appMethodTab==='all'?allBase:allBase.filter(a=>appMethodTab==='store'?a.method==='store':a.method!=='store');
   renderAppTabs(base);
   updateRecordFilterCounts('aAppRecordFilter',base,appRecordFilter);
   const list=base.filter(a=>appInTab(a,appTab)&&appMatchesSearch(a,appSearch)&&recordFilterMatch(a,appRecordFilter));
