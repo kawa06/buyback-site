@@ -805,6 +805,16 @@ tr.memberHit td{background:var(--acc-soft)}
       <option value="yes">18歳未満です</option>
     </select>
     <div id="minorConsentNotice" class="hidden" style="background:#fff7e6;border:1px solid #e5c07b;border-radius:8px;padding:10px;margin:8px 0"><b>18歳未満の方は保護者同意書が必要です。</b><br><span class="mut">郵送買取の場合は、保護者が記入・署名した同意書と本人・保護者の本人確認書類のコピーを同封してください。店頭買取の場合は、保護者が一緒に来店すればその場で記入・署名できます。本人・保護者の本人確認書類の原本をお持ちください。確認できない場合、買取をお断りすることがあります。<br>保護者の方がご自身の物として売る場合は、保護者ご本人のお名前と本人確認書類でお申し込みください。その場合、同意書は不要です。</span><div class="row" style="margin-top:8px"><button type="button" class="btn" onclick="printConsentForm()">保護者同意書を印刷</button></div></div>
+    <label>適格請求書発行事業者ですか？ *</label>
+    <select id="cInvoiceIssuer" onchange="updateInvoiceIssuerField()">
+      <option value="">選択してください</option>
+      <option value="no">私は適格請求書発行事業者ではありません</option>
+      <option value="yes">私は適格請求書発行事業者です</option>
+    </select>
+    <div id="cInvoiceRegWrap" class="hidden">
+      <label>登録番号 *（T＋13桁）</label><input id="cInvoiceRegNumber" inputmode="text" autocomplete="off" placeholder="例：T1234567890123">
+    </div>
+    <p class="mut">消費税の仕入税額控除の確認のためにお聞きしています。適格請求書発行事業者の方は、登録番号をご入力ください（買取成立時に適格請求書の交付をお願いする場合があります）。</p>
     <button class="btn primary" id="submitApp" style="width:100%">この内容で申し込む</button>
     <div id="appResult"></div>
     </div>
@@ -961,6 +971,7 @@ tr.memberHit td{background:var(--acc-soft)}
       <h3>第7条（代金のお支払い）</h3>
       <p>1. 買取代金は、買取契約の成立後、お客様がご登録された金融機関口座への振込によりお支払いします。振込が完了した際は、本サイトのマイページ上でお知らせします。</p>
       <p>2. 振込先口座の情報に誤りがあり振込ができなかった場合、再振込に要する手数料はお客様のご負担となる場合があります。</p>
+      <p>3. お客様は、買取のお申込の際に、適格請求書発行事業者であるかどうかを申告するものとします。適格請求書発行事業者である場合は登録番号を申告し、当店が求めたときは適格請求書を交付するものとします。申告内容に虚偽があった場合、当店は買取をお断りし、または買取契約を取り消すことがあります。</p>
       <h3>第8条（本人確認・古物営業法に関する事項）</h3>
       <p>1. 当店は、古物営業法その他の関係法令に基づき、買取のお申込の際に本人確認（運転免許証等の身分証明書の確認を含みます）を行わせていただく場合があります。本人確認にご協力いただけない場合、買取をお断りすることがあります。</p>
       <p>2. 当店の古物商許可番号は、本サイトの「店舗情報（特定商取引法に基づく表示）」に表示します。</p>
@@ -1635,6 +1646,35 @@ function taxableBaseOf(a){
   if(typeof a.taxableBase==='number'&&a.taxableBase>0)return a.taxableBase;
   return rankUpliftOf(a).taxable;
 }
+/* 適格請求書発行事業者の申告表示（§144）：true=です（登録番号）／false=ではありません／null=未確認 */
+function invoiceIssuerText(a){
+  if(!a)return '適格請求書発行事業者：未確認';
+  if(a.invoiceIssuer===true)return '適格請求書発行事業者です（登録番号：'+(a.invoiceRegNumber||'')+'）';
+  if(a.invoiceIssuer===false)return '適格請求書発行事業者ではありません';
+  return '適格請求書発行事業者：未確認';
+}
+function invoiceIssuerBadgeHtml(a){
+  if(a.invoiceIssuer===true)return ' <span class="badge">適格事業者</span>';
+  if(a.invoiceIssuer==null)return ' <span class="badge stWait">適格事業者 未確認</span>';
+  return '';
+}
+/* 税率区分ごとの内訳（§144）：買取品は標準税率10%対象。税別分は加算済みの消費税、
+   税込分は内税（10/110・切り捨て）で分解し、税込合計・うち消費税額・税抜合計を出す。
+   お支払い額そのものは変えない（表示・記録用） */
+function taxBreakdown10(a){
+  const u=rankUpliftOf(a);
+  const exclBase=Math.max(0,taxableBaseOf(a));
+  const inclBase=Math.max(0,u.base+u.uplift-exclBase);
+  const payable=a.payableAmount!=null?a.payableAmount:(u.base+u.uplift+(a.taxAmount||0));
+  const tax=Math.floor(exclBase/10)+Math.floor(inclBase*10/110);
+  return {rate:10,taxIncluded:payable,taxAmount:tax,taxExcluded:payable-tax};
+}
+function taxBreakdownHtml(a){
+  if(a.totalAmount==null)return '';
+  const tb=taxBreakdown10(a);
+  if(!(tb.taxIncluded>0))return '';
+  return `<br><span class="mut">税率区分：10%対象（税込）${yen(tb.taxIncluded)} ｜ うち消費税（10%）${yen(tb.taxAmount)} ｜ 税抜 ${yen(tb.taxExcluded)}</span>`;
+}
 /* 査定合計・ランクアップ・消費税・お支払い額の表示（お客様向け申込詳細と管理の履歴で共通）。
    全て税別（excl）は従来どおり、混在（mixed）は税別カード分（課税対象）の内訳を出す */
 function appTotalsHtml(a){
@@ -1642,11 +1682,11 @@ function appTotalsHtml(a){
   const hasRet=(a.assessmentItems||[]).some(x=>assessDeclineQty(x)>0);
   const u=rankUpliftOf(a), upTxt=rankUpliftText(a);
   if(!appHasTax(a)){
-    if(!hasRet&&!u.uplift)return `<p><b>査定合計：${yen(a.totalAmount)}</b></p>`;
-    return `<p><b>査定合計：${yen(a.totalAmount)}</b>${hasRet?` ｜ 返送分を除く小計：${yen(u.base)}`:''}${upTxt?` ｜ ${upTxt}`:''}${a.payableAmount!=null?` ｜ <b>お支払い額：${yen(a.payableAmount)}</b>`:''}</p>`;
+    if(!hasRet&&!u.uplift)return `<p><b>査定合計：${yen(a.totalAmount)}</b>${taxBreakdownHtml(a)}</p>`;
+    return `<p><b>査定合計：${yen(a.totalAmount)}</b>${hasRet?` ｜ 返送分を除く小計：${yen(u.base)}`:''}${upTxt?` ｜ ${upTxt}`:''}${a.payableAmount!=null?` ｜ <b>お支払い額：${yen(a.payableAmount)}</b>`:''}${taxBreakdownHtml(a)}</p>`;
   }
-  if(a.taxMode==='excl')return `<p><b>査定合計：${yen(a.totalAmount)}（税別）</b>${hasRet?` ｜ 返送分を除く小計：${yen(u.base)}（税別）`:''}${upTxt?`<br>${upTxt}（税別）`:''}<br>消費税（10%）：${yen(a.taxAmount||0)} ｜ <b>お支払い額（税込）：${yen(a.payableAmount)}</b></p>`;
-  return `<p><b>査定合計：${yen(a.totalAmount)}</b>${hasRet?` ｜ 返送分を除く小計：${yen(u.base)}`:''}${upTxt?` ｜ ${upTxt}`:''}<br>うち税別カード分（課税対象）：${yen(taxableBaseOf(a))}（税別）<br>消費税（10%）：${yen(a.taxAmount||0)} ｜ <b>お支払い額（税込）：${yen(a.payableAmount)}</b></p>`;
+  if(a.taxMode==='excl')return `<p><b>査定合計：${yen(a.totalAmount)}（税別）</b>${hasRet?` ｜ 返送分を除く小計：${yen(u.base)}（税別）`:''}${upTxt?`<br>${upTxt}（税別）`:''}<br>消費税（10%）：${yen(a.taxAmount||0)} ｜ <b>お支払い額（税込）：${yen(a.payableAmount)}</b>${taxBreakdownHtml(a)}</p>`;
+  return `<p><b>査定合計：${yen(a.totalAmount)}</b>${hasRet?` ｜ 返送分を除く小計：${yen(u.base)}`:''}${upTxt?` ｜ ${upTxt}`:''}<br>うち税別カード分（課税対象）：${yen(taxableBaseOf(a))}（税別）<br>消費税（10%）：${yen(a.taxAmount||0)} ｜ <b>お支払い額（税込）：${yen(a.payableAmount)}</b>${taxBreakdownHtml(a)}</p>`;
 }
 function msg(t,ok){$('#msg').innerHTML=t?`<div class="${ok?'ok':'err'}">${t}</div>`:'';}
 async function api(path,opts={}){const r=await fetch(path,{headers:{'Content-Type':'application/json',...(opts.headers||{})},...opts});const j=await r.json().catch(()=>({}));if(!r.ok){const e=new Error(j.error||('HTTP '+r.status));e.status=r.status;Object.assign(e,j);throw e;}return j;}
@@ -2329,6 +2369,10 @@ window.chQty=(key,v)=>{cart[key]=Math.max(1,parseInt(v)||1);updateCartCount();re
 window.delItem=key=>{delete cart[key];updateCartCount();renderCart();};
 window.delFree=i=>{freeItems.splice(i,1);saveCart();renderCart();};
 $('#freeAdd').onclick=()=>{const n=$('#freeName').value.trim(); if(!n)return; freeItems.push({name:n,qty:Math.max(1,parseInt($('#freeQty').value)||1)}); saveCart(); $('#freeName').value=''; renderCart();};
+window.updateInvoiceIssuerField=()=>{
+  const el=$('#cInvoiceRegWrap'); if(!el)return;
+  el.classList.toggle('hidden',!($('#cInvoiceIssuer')&&$('#cInvoiceIssuer').value==='yes'));
+};
 window.updateMinorConsentNotice=()=>{
   const el=$('#minorConsentNotice'); if(!el)return;
   el.classList.toggle('hidden',!($('#cMinor')&&$('#cMinor').value==='yes'));
@@ -2337,10 +2381,14 @@ $('#submitApp').onclick=async()=>{
   try{
     if(!$('#cMinor')||!$('#cMinor').value){$('#appResult').innerHTML='<div class="err">「18歳未満ですか？」を選択してください</div>';return;}
     const minor=$('#cMinor').value==='yes';
+    if(!$('#cInvoiceIssuer')||!$('#cInvoiceIssuer').value){$('#appResult').innerHTML='<div class="err">適格請求書発行事業者かどうかを選択してください</div>';return;}
+    const invoiceIssuer=$('#cInvoiceIssuer').value==='yes';
+    const invoiceRegNumber=invoiceIssuer?($('#cInvoiceRegNumber').value||'').trim():'';
+    if(invoiceIssuer&&!/^T?\d{13}$/.test(invoiceRegNumber.replace(/[\s\-ー]/g,'').toUpperCase())){$('#appResult').innerHTML='<div class="err">適格請求書発行事業者の登録番号は T＋13桁の数字で入力してください</div>';return;}
     const addr=readAddressFields('c');
     const missing=buybackMissingClient($('#cName').value,addr);
     if(missing.length){updateMailIdvNotice();$('#appResult').innerHTML=`<div class="err">買取申込には、${missing.join('・')}が必要です。住所は上の欄に入力し、本人確認書類はマイページからご提出ください。</div>`;const n=$('#mailIdvNotice');if(n)n.scrollIntoView({behavior:'smooth',block:'center'});return;}
-    const body={method,minor,items:cartEntries().map(e=>({cardId:e.card.id,kind:e.kind,qty:e.qty})),freeItems,customer:{name:$('#cName').value,phone:$('#cPhone').value,email:$('#cEmail').value,...addr,bank:$('#cBank').value,note:$('#cNote').value}};
+    const body={method,minor,invoiceIssuer,invoiceRegNumber,items:cartEntries().map(e=>({cardId:e.card.id,kind:e.kind,qty:e.qty})),freeItems,customer:{name:$('#cName').value,phone:$('#cPhone').value,email:$('#cEmail').value,...addr,bank:$('#cBank').value,note:$('#cNote').value}};
     const opts={method:'POST',headers:mHead(),body:JSON.stringify(body)};
     const r=await api('/api/applications',opts);
     if(r.application)customerSlipApps[r.application.number]=r.application;
@@ -2381,6 +2429,7 @@ function appHtml(a,respond){
   ${['受付済み','査定中'].includes(a.status)?(()=>{const w=noticeWaitingFrom([a])[0];return `<div style="background:#eef4ff;border:2px solid #2563eb;border-radius:8px;padding:10px;margin:6px 0"><b>${noticeWaitingTitle(w)}</b>${noticeTicketLabel(w)?`<div class="noticeTicket">${esc(noticeTicketLabel(w))}</div>`:''}<span class="mut">${noticeWaitingSub(w)}</span></div>`;})():''}
   ${a.method==='mail'&&['受付済み','査定中'].includes(a.status)?`<div style="background:#fff7e6;border:1px solid #e5c07b;border-radius:8px;padding:10px;margin:6px 0"><b>受付票を印刷して、段ボールの外側に貼ってください。</b><br><span class="mut">受付票が貼られていない場合、確認に時間がかかり査定が遅れる場合があります。<br>印刷できない場合は受付番号を大きく書いて貼ってください。</span><div class="row" style="margin-top:8px"><button type="button" class="btn primary" onclick="printCustomerSlip('${escAttr(a.number)}')">受付票を印刷</button></div></div>`:''}
   <div data-barcode-zoom="${escAttr(a.number)}" data-barcode-label="受付番号" role="button" tabindex="0" aria-label="受付番号バーコードを大きく表示" style="max-width:240px;margin:6px 0;cursor:pointer">${code128Svg(a.number)}<div class="mut" style="text-align:center;font-size:12px">${esc(a.number)}（タップで拡大）</div></div>
+  <p class="mut">${esc(invoiceIssuerText(a))}</p>
   ${a.minor?`<div style="background:#fff7e6;border:1px solid #e5c07b;border-radius:8px;padding:10px;margin:6px 0"><b>【18歳未満の方】${a.method==='mail'?'保護者が記入・署名した同意書を、お品物に同封してください。':'保護者が一緒に来店すれば、その場で同意書に記入・署名できます。'}</b><br><span class="mut">本人・保護者の本人確認書類の${a.method==='mail'?'コピーも同封':'原本も持参'}してください。確認できない場合、買取をお断りすることがあります。</span><div class="row" style="margin-top:8px"><button type="button" class="btn primary" onclick="printConsentForm('${escAttr(a.number)}')">保護者同意書を印刷</button></div></div>`:''}
   ${(['受付済み','査定中'].includes(a.status)&&a.totalAmount==null)?'':a.items.map(i=>`${i.image?itemPhotoImgHtml(i.image,i.name,'width:40px;height:40px;object-fit:cover;border-radius:6px;vertical-align:middle')+' ':''}${i.name}${kindLabel(i)} × ${i.qty}${itemTaxExcl(a,i)?'<span class="mut" style="font-size:11px">（税別）</span>':''}`).join('、')}${assessmentHtml(a)}
   ${a.signature?`<div class="row" style="margin-top:8px"><span class="mut">承諾サイン：</span>${itemPhotoImgHtml(a.signature,'承諾サイン')}<span class="mut">承諾日時：${fmtDate(a.acceptedAt)}</span></div>`:''}
@@ -4191,8 +4240,9 @@ function adminAssessReadonlyHtml(a){
    履歴（支払い完了）では読み取り専用で査定結果を表示する */
 function adminAppCardHtml(a,interactive){
   return `
-    <div class="card"><b>${a.number}</b> ｜ ${a.method==='store'?'店頭':'郵送'}${a.channel==='admin-store'?'（店頭受付）':''} ｜ ${a.customer.name}（${a.customer.phone}）${a.memberNumber?` ｜ 会員番号：${esc(a.memberNumber)}`:''}${a.memberRank?` ｜ 会員ランク：${rankIconHtml(a.memberRankIcon||'')}${esc(a.memberRank)}（買取 +${a.memberRankBonusPercent||0}%）`:''}${a.memberIdVerifyStatus?` ｜ 本人確認：${a.memberIdVerifyStatus==='verified'?'済み':a.memberIdVerifyStatus==='pending'?'確認中':'未確認'}`:''}${a.minor?' ｜ <span class="badge stop">未成年（保護者同意書要確認）</span>':''}${a.recordPrintedAt?` ｜ <span class="mut">取引記録印刷済み（${fmtDate(a.recordPrintedAt)}）</span>`:' ｜ <span class="badge stWait">取引記録未印刷</span>'} ｜ 状態：${a.status}
+    <div class="card"><b>${a.number}</b> ｜ ${a.method==='store'?'店頭':'郵送'}${a.channel==='admin-store'?'（店頭受付）':''} ｜ ${a.customer.name}（${a.customer.phone}）${a.memberNumber?` ｜ 会員番号：${esc(a.memberNumber)}`:''}${a.memberRank?` ｜ 会員ランク：${rankIconHtml(a.memberRankIcon||'')}${esc(a.memberRank)}（買取 +${a.memberRankBonusPercent||0}%）`:''}${a.memberIdVerifyStatus?` ｜ 本人確認：${a.memberIdVerifyStatus==='verified'?'済み':a.memberIdVerifyStatus==='pending'?'確認中':'未確認'}`:''}${a.minor?' ｜ <span class="badge stop">未成年（保護者同意書要確認）</span>':''}${invoiceIssuerBadgeHtml(a)}${a.recordPrintedAt?` ｜ <span class="mut">取引記録印刷済み（${fmtDate(a.recordPrintedAt)}）</span>`:' ｜ <span class="badge stWait">取引記録未印刷</span>'} ｜ 状態：${a.status}
     <br><span class="mut">メール：${a.customer.email||'-'} ｜ 住所：${a.customer.address||'-'} ｜ 振込先：${a.customer.bank||'-'} ｜ 備考：${a.customer.note||'-'} ｜ 申込日時：${fmtDate(a.createdAt)}</span>
+    <div class="row" style="margin-top:6px;align-items:center"><span class="mut">${esc(invoiceIssuerText(a))}</span><select id="invSel-${a.id}" style="width:auto" onchange="document.getElementById('invReg-${a.id}').classList.toggle('hidden',this.value!=='yes')"><option value="" ${a.invoiceIssuer==null?'selected':''}>未確認</option><option value="no" ${a.invoiceIssuer===false?'selected':''}>適格事業者ではありません</option><option value="yes" ${a.invoiceIssuer===true?'selected':''}>適格事業者です</option></select><input id="invReg-${a.id}" class="${a.invoiceIssuer===true?'':'hidden'}" style="width:190px" placeholder="登録番号 T＋13桁" value="${escAttr(a.invoiceRegNumber||'')}"><button type="button" class="btn" onclick="saveInvoiceIssuer('${a.id}')">適格事業者を記録</button><span id="invResult-${a.id}"></span></div>
     <br>${a.items.map(i=>`${i.name}${kindLabel(i)} × ${i.qty}（掲載 ${yen(i.unitListPrice)}${itemTaxExcl(a,i)?'・税別':''}）`).join('、')}${returnBadgeHtml(a)}
     ${a.signature?`<div class="row" style="margin-top:6px"><span class="mut">承諾サイン：</span>${itemPhotoImgHtml(a.signature,'承諾サイン')}<span class="mut">承諾日時：${fmtDate(a.acceptedAt)}</span></div>`:''}${a.paperSignedAt?`<div class="row" style="margin-top:6px"><span class="mut">紙サイン済み：${fmtDate(a.paperSignedAt)}</span></div>`:''}${a.idCheckedAt?`<div class="row" style="margin-top:6px"><span class="mut">身分証確認済み：${fmtDate(a.idCheckedAt)}${a.returnedCompletedAt?`／返却完了：${fmtDate(a.returnedCompletedAt)}`:''}</span></div>`:''}
     ${a.status==='支払い完了'?`<div style="margin-top:6px"><span class="mut">振込完了日時：${fmtDate(a.paidAt)}${a.paidAmount!=null?` ｜ お支払い額：${yen(a.paidAmount)}`:''}${a.paymentAmountMemo!=null?` ｜ 振込金額メモ：${yen(a.paymentAmountMemo)}`:''}</span><br>${(a.paymentPhotos||[]).map(p=>itemPhotoImgHtml(p,'振込証跡写真')).join('')}</div>`:''}
@@ -4225,6 +4275,18 @@ function adminAppMessageHtml(a){
     <div id="appMsgResult-${a.id}"></div>
   </div></div>`;
 }
+window.saveInvoiceIssuer=async aid=>{
+  const box=$('#invResult-'+aid);
+  const sel=($('#invSel-'+aid)||{}).value||'';
+  const invoiceIssuer=sel==='yes'?true:sel==='no'?false:null;
+  const invoiceRegNumber=invoiceIssuer===true?(($('#invReg-'+aid)||{}).value||'').trim():'';
+  if(invoiceIssuer===true&&!/^T?\d{13}$/.test(invoiceRegNumber.replace(/[\s\-ー]/g,'').toUpperCase())){if(box)box.innerHTML='<span class="err">登録番号は T＋13桁で入力してください</span>';return;}
+  try{
+    await api(`/api/admin/applications/${aid}/invoice-issuer`,{method:'POST',headers:aHead(),body:JSON.stringify({invoiceIssuer,invoiceRegNumber})});
+    msg('適格請求書発行事業者の申告を記録しました',1);
+    await loadAdmin();
+  }catch(e){if(box)box.innerHTML=`<span class="err">${esc(e.message)}</span>`;}
+};
 window.insertAppMsgTemplate=(aid,kind)=>{
   const a=adminData&&(adminData.applications||[]).find(x=>x.id===aid);
   insertAdminMessageTemplate($('#appMsgSubject-'+aid),$('#appMsgBody-'+aid),kind,{
@@ -4252,7 +4314,7 @@ function adminAppRowHtml(a,kind){
   return `<div class="compactRow" id="cr-${kind}-${a.id}" role="button" tabindex="0" aria-expanded="${open}" onclick="toggleCompactDetail('${kind}','${a.id}')" onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();toggleCompactDetail('${kind}','${a.id}')}">
     ${kind==='history'?`<label style="margin:0" title="取引記録の印刷対象に選択" onclick="event.stopPropagation()"><input type="checkbox" style="width:auto" ${historyRecordSelectedIds.has(a.id)?'checked':''} onchange="toggleHistoryRecordSelection('${a.id}',this.checked)"></label>`:''}
     <span class="compactMain"><span class="compactTitle">${esc(a.number)} ${esc(a.customer?a.customer.name:'')}</span>
-    <span class="badge ${appStatusBadgeClass(a.status)}">${esc(a.status)}</span>${a.minor?' <span class="badge stop">未成年（保護者同意書要確認）</span>':''}${!a.recordPrintedAt?' <span class="badge stWait">取引記録未印刷</span>':''}${retWait?` <span class="badge stDo">返送待ち ${retWait}枚</span>`:''}${unread?' <span class="badge stDo">新着返信あり</span>':''}<br>
+    <span class="badge ${appStatusBadgeClass(a.status)}">${esc(a.status)}</span>${a.minor?' <span class="badge stop">未成年（保護者同意書要確認）</span>':''}${invoiceIssuerBadgeHtml(a)}${!a.recordPrintedAt?' <span class="badge stWait">取引記録未印刷</span>':''}${retWait?` <span class="badge stDo">返送待ち ${retWait}枚</span>`:''}${unread?' <span class="badge stDo">新着返信あり</span>':''}<br>
     <span class="compactSub">${fmtDate(a.createdAt)} ｜ ${a.method==='store'?'店頭':'郵送'}${a.channel==='admin-store'?'（店頭受付）':''} ｜ ${qty}枚${a.memberNumber?` ｜ 会員 ${esc(a.memberNumber)}`:''}</span>${assessPhotoNoteHtml(a)}</span>
     <span class="compactAmt">${yen(appRowAmount(a))}</span>
     <span class="compactChev">${open?'▲ 閉じる':'▼ 詳細'}</span></div>
@@ -5089,6 +5151,8 @@ function receiptHtml(app,member,shopName,nowText){
     `${up.uplift?`<div style="text-align:right">${rankUpliftText(app)}${app.taxMode==='excl'?'（税別）':''}</div>`:''}`+
     `${appHasTax(app)?`<div style="text-align:right">${app.taxMode==='mixed'?`うち税別カード分（課税対象）：${yen(taxableBaseOf(app))}（税別）<br>`:''}消費税（10%）：${yen(app.taxAmount||0)}</div>`:''}`+
     `<div class="rcTotal">お支払い額：${yen(payable)}${appHasTax(app)?'（税込）':''}</div>`+
+    `${app.totalAmount!=null&&payable>0?`<div style="text-align:right">税率区分：10%対象（税込）${yen(taxBreakdown10(app).taxIncluded)}<br>うち消費税（10%）：${yen(taxBreakdown10(app).taxAmount)}（税抜 ${yen(taxBreakdown10(app).taxExcluded)}）</div>`:''}`+
+    `<div class="rcNote">${esc(invoiceIssuerText(app))}</div>`+
     `${app.acceptedAt?`<div class="rcNote">承諾日時：${esc(fmtDate(app.acceptedAt))}（サイン承諾済み）</div>`:''}`+
     `${app.status==='支払い完了'&&app.paidAt?`<div class="rcNote">振込完了日時：${esc(fmtDate(app.paidAt))}</div>`:''}`+
     `<p class="rcNote">査定内容はマイページの申込履歴でもご確認いただけます。ありがとうございました。</p></div>`;
@@ -5140,6 +5204,7 @@ function assessmentSheetHtml(app,shopName,nowText,opts){
     (up.uplift?`<div>${rankUpliftText(app)}${app.taxMode==='excl'?'（税別）':''}</div>`:'')+
     (appHasTax(app)?`<div>${app.taxMode==='mixed'?`うち税別カード分（課税対象）：${yen(taxableBaseOf(app))}（税別）<br>`:''}消費税（10%）：${yen(app.taxAmount||0)}</div>`:'')+
     `<div class="asPay">${o.final||paid?'お支払い額':'お支払い予定額'}：${yen(payable)}${appHasTax(app)?'（税込）':''}</div>`+
+    (payable>0?`<div>税率区分：10%対象（税込）${yen(taxBreakdown10(app).taxIncluded)} ｜ うち消費税（10%）${yen(taxBreakdown10(app).taxAmount)} ｜ 税抜 ${yen(taxBreakdown10(app).taxExcluded)}</div>`:'')+
     (!o.final&&paid&&app.paidAt?`<div>支払い完了日時：${esc(fmtDate(app.paidAt))}</div>`:'');
   const note=o.final
     ? 'こちらが確定内容です。返却・辞退分はお支払い額に含まれません。査定内容はマイページの申込履歴でもご確認いただけます。'
@@ -5159,6 +5224,7 @@ function assessmentSheetHtml(app,shopName,nowText,opts){
     `<tr><th>受付番号</th><td><b>${esc(app.number)}</b></td><th>区分</th><td>${app.method==='store'?'店頭買取':'郵送買取'}${app.channel==='admin-store'?'（店頭受付）':''}</td></tr>`+
     `<tr><th>お名前</th><td>${esc(c.name||'')} 様${app.memberNumber?`<span class="asMemberNo">（会員番号：${esc(app.memberNumber)}）</span>`:''}</td><th>状態</th><td>${o.final?'確定':esc(app.status||'―')}</td></tr>`+
     `<tr><th>申込日時</th><td>${esc(fmtDate(app.createdAt))}</td><th>印刷日時</th><td>${esc(nowText||'')}</td></tr>`+
+    `<tr><th>適格事業者</th><td colspan="3">${esc(invoiceIssuerText(app))}</td></tr>`+
     `</table>`+
     `<h2>査定明細</h2><table class="asItems"><colgroup><col style="width:4%"><col style="width:32%"><col style="width:7%"><col style="width:22%"><col style="width:20%"><col style="width:15%"></colgroup><thead><tr><th>No.</th><th>カード名（種類）</th><th>状態</th><th class="amt">査定額</th><th>備考</th><th>写真</th></tr></thead><tbody>${rows}</tbody></table>`+
     retSection+
@@ -5588,6 +5654,8 @@ function assessmentSheetReceiptHtml(app,shopName,nowText){
     (up.uplift?`<div style="text-align:right">${rankUpliftText(app)}${app.taxMode==='excl'?'（税別）':''}</div>`:'')+
     (appHasTax(app)?`<div style="text-align:right">${app.taxMode==='mixed'?`うち税別カード分（課税対象）：${yen(taxableBaseOf(app))}（税別）<br>`:''}消費税（10%）：${yen(app.taxAmount||0)}</div>`:'')+
     `<div class="rcTotal">${paid?'お支払い額':'お支払い予定額'}：${yen(payable)}${appHasTax(app)?'（税込）':''}</div>`+
+    (payable>0?`<div style="text-align:right">税率区分：10%対象（税込）${yen(taxBreakdown10(app).taxIncluded)}<br>うち消費税（10%）：${yen(taxBreakdown10(app).taxAmount)}（税抜 ${yen(taxBreakdown10(app).taxExcluded)}）</div>`:'')+
+    `<div class="rcNote">${esc(invoiceIssuerText(app))}</div>`+
     (paid&&app.paidAt?`<div style="text-align:right">支払い完了日時：${esc(fmtDate(app.paidAt))}</div>`:'')+
     `<p class="rcNote">査定額はカードの状態により変わります。返却・辞退分はお支払い額に含まれません。査定内容はマイページの申込履歴でもご確認いただけます。</p>`+
     `<div class="rcSign">`+
@@ -5951,6 +6019,7 @@ function recordSheetHtml(a,opts){
       ['区分',(a.method==='store'?'店頭買取':'郵送買取')+(a.channel==='admin-store'?'（店頭受付）':'')],
       ['現在のステータス',esc(a.status||'―')],
       ['未成年（18歳未満）',a.minor?'はい（保護者同意書要確認）':'いいえ'],
+      ['適格請求書発行事業者',esc(invoiceIssuerText(a))],
       ['会員番号',`<span style="white-space:nowrap">${txt(a.memberNumber||(member&&member.memberNumber))}</span>`],
       ['会員ランク',a.memberRank?esc(a.memberRank)+(a.memberRankBonusPercent?`（買取 +${a.memberRankBonusPercent}%）`:''):'―'],
     ])+
@@ -5978,6 +6047,7 @@ function recordSheetHtml(a,opts){
     `<h2>申込明細・査定結果</h2>`+itemsHtml+
     `<div class="rcTotals">${totals}`+
     (a.paidAmount!=null?`<p><b>お支払い額（支払い完了）：${yen(a.paidAmount)}</b>${a.paymentAmountMemo!=null?` ｜ 振込金額メモ：${yen(a.paymentAmountMemo)}`:''}</p>`:'')+
+    (a.totalAmount!=null&&taxBreakdown10(a).taxIncluded>0?`<p>税率区分：10%対象（税込）${yen(taxBreakdown10(a).taxIncluded)} ｜ うち消費税（10%）${yen(taxBreakdown10(a).taxAmount)} ｜ 税抜 ${yen(taxBreakdown10(a).taxExcluded)}</p>`:'')+
     `</div>`+
     `<h2>承諾サイン</h2>`+
     (a.signature?`<p>承諾日時：${esc(fmtDate(a.acceptedAt))}</p><p><img class="rcSign" src="${escAttr(a.signature)}" alt="承諾サイン"></p>`
