@@ -341,17 +341,20 @@ img.thumb-s{width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px
 @page pricesheet{size:A4 portrait;margin:10mm}
 @page ticket{size:A4 portrait;margin:10mm}
 /* 買取表（店頭掲示用A4印刷） */
-.psSheet{color:#000;background:#fff}
-.psSheetHead{background:#c8102e;color:#fff;padding:4mm 5mm;display:flex;justify-content:space-between;align-items:center;gap:5mm;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-.psSheetHead .psTitle{font-size:24pt;font-weight:800;line-height:1.2;overflow-wrap:anywhere}
-.psSheetHead .psMeta{text-align:right;font-size:11pt;font-weight:700;white-space:nowrap;line-height:1.5}
+.psSheet{color:#17233b;background:#f4f7fb;border:.7mm solid #f5b301;outline:.25mm solid #f5b301;outline-offset:-1.6mm;padding:3mm;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.psSheetHead{background:#0a2342;color:#fff;padding:4mm 5mm;display:flex;justify-content:space-between;align-items:center;gap:5mm;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.psSheetHead .psTitle{font-size:26pt;font-weight:800;line-height:1.2;overflow-wrap:anywhere}
+.psSheetHead .psMeta{background:#fff;color:#0a2342;border-radius:2mm;padding:1.5mm 3mm;text-align:center;font-size:10.5pt;font-weight:800;white-space:nowrap;line-height:1.5}
+.psRibbon{background:#f5b301;color:#0a2342;text-align:center;font-weight:800;font-size:12pt;padding:1.2mm;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .psGrid{display:grid;gap:3mm;margin-top:4mm}
-.psCell{border:.3mm solid #ccc;border-radius:2mm;padding:2mm;text-align:center;break-inside:avoid;overflow:hidden}
+.psCell{background:#fff;border:.3mm solid #e3e9f2;border-top:.8mm solid #f5b301;border-radius:2mm;padding:2mm;text-align:center;break-inside:avoid;overflow:hidden}
+.psChip{background:#e6edf7;color:#0a2342;border-radius:1mm;padding:.3mm 1.6mm;font-weight:800}
+.psBadge{display:inline-block;background:#d90429;color:#fff;border-radius:3mm;padding:.4mm 2.5mm;font-weight:800;font-size:8.5pt;margin-top:1mm;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .psCell img{width:100%;object-fit:contain;display:block}
 .psCell .psNoImg{background:#f5f5f5;color:#999;display:flex;align-items:center;justify-content:center;font-size:16pt;font-weight:700}
 .psCell .psCellName{font-weight:700;font-size:10.5pt;line-height:1.3;margin-top:1.5mm;overflow-wrap:anywhere}
 .psCell .psCellKind{color:#666;font-size:9pt}
-.psCell .psCellPrice{color:#c8102e;font-weight:800;font-size:16pt;line-height:1.25;font-variant-numeric:tabular-nums}
+.psCell .psCellPrice{color:#d90429;border-top:.25mm solid #e8edf4;margin-top:1mm;padding-top:1mm;font-weight:800;font-size:16pt;line-height:1.25;font-variant-numeric:tabular-nums}
 .psSheetNote{margin-top:4mm;font-size:10pt;border-top:.3mm solid #999;padding-top:2mm}
 @media print{
   /* 管理画面などのUIは印刷せず、ラベル／レシート（または本人確認書類）だけを印刷する。
@@ -427,8 +430,8 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--ink);box
 .adminRefreshBtn[disabled]{opacity:.55}
 .adminDrawerBtn{flex:none;font-size:15px;font-weight:800;padding:12px 12px;min-height:48px;white-space:nowrap}
 .adminDrawerBtn.off{opacity:.45}
-/* 上部固定の検索バー＋カテゴリチップ */
-.stickyBar{position:sticky;top:0;z-index:40;background:#fff;margin:0 -16px;padding:8px 16px 6px}
+/* 上部の店名・サイト切替・検索・カテゴリ（§142：下スクロールでついてこない） */
+.stickyBar{background:#fff;margin:0 -16px;padding:8px 16px 6px}
 .searchWrap{position:relative}
 .searchWrap svg{position:absolute;left:12px;top:50%;transform:translateY(-50%);width:20px;height:20px;color:var(--mut);pointer-events:none}
 .searchWrap input{margin:0;height:44px;padding:10px 12px 10px 40px;background:var(--bg-sub);border:1px solid transparent;border-radius:4px}
@@ -801,7 +804,7 @@ tr.memberHit td{background:var(--acc-soft)}
       <option value="no">18歳以上です</option>
       <option value="yes">18歳未満です</option>
     </select>
-    <div id="minorConsentNotice" class="hidden" style="background:#fff7e6;border:1px solid #e5c07b;border-radius:8px;padding:10px;margin:8px 0"><b>18歳未満の方は保護者同意書が必要です。</b><br><span class="mut">郵送買取の場合は、保護者が記入・署名した同意書と本人・保護者の本人確認書類のコピーを同封してください。店頭買取の場合は、保護者が一緒に来店すればその場で記入・署名できます。本人・保護者の本人確認書類の原本をお持ちください。確認できない場合、買取をお断りすることがあります。</span><div class="row" style="margin-top:8px"><button type="button" class="btn" onclick="printConsentForm()">保護者同意書を印刷</button></div></div>
+    <div id="minorConsentNotice" class="hidden" style="background:#fff7e6;border:1px solid #e5c07b;border-radius:8px;padding:10px;margin:8px 0"><b>18歳未満の方は保護者同意書が必要です。</b><br><span class="mut">郵送買取の場合は、保護者が記入・署名した同意書と本人・保護者の本人確認書類のコピーを同封してください。店頭買取の場合は、保護者が一緒に来店すればその場で記入・署名できます。本人・保護者の本人確認書類の原本をお持ちください。確認できない場合、買取をお断りすることがあります。<br>保護者の方がご自身の物として売る場合は、保護者ご本人のお名前と本人確認書類でお申し込みください。その場合、同意書は不要です。</span><div class="row" style="margin-top:8px"><button type="button" class="btn" onclick="printConsentForm()">保護者同意書を印刷</button></div></div>
     <button class="btn primary" id="submitApp" style="width:100%">この内容で申し込む</button>
     <div id="appResult"></div>
     </div>
@@ -962,7 +965,7 @@ tr.memberHit td{background:var(--acc-soft)}
       <p>1. 当店は、古物営業法その他の関係法令に基づき、買取のお申込の際に本人確認（運転免許証等の身分証明書の確認を含みます）を行わせていただく場合があります。本人確認にご協力いただけない場合、買取をお断りすることがあります。</p>
       <p>2. 当店の古物商許可番号は、本サイトの「店舗情報（特定商取引法に基づく表示）」に表示します。</p>
       <p>3. 盗品その他不正な手段により取得された物品の買取は行いません。お申込内容に虚偽が判明した場合、当店は買取契約を取り消し、関係機関へ通報することがあります。</p>
-      <p>4. 18歳未満のお客様が買取を申し込む場合は、保護者の同意が必要です。郵送買取の場合は、保護者が記入・署名した当店所定の保護者同意書と、未成年者本人・保護者の本人確認書類のコピーをお品物に同封してください。店頭買取の場合は、保護者が一緒に来店すればその場で記入・署名できます。未成年者本人・保護者の本人確認書類の原本をご提示ください。同意書等の確認ができない場合、買取をお断りすることがあります。</p>
+      <p>4. 18歳未満のお客様が買取を申し込む場合は、保護者の同意が必要です。郵送買取の場合は、保護者が記入・署名した当店所定の保護者同意書と、未成年者本人・保護者の本人確認書類のコピーをお品物に同封してください。店頭買取の場合は、保護者が一緒に来店すればその場で記入・署名できます。未成年者本人・保護者の本人確認書類の原本をご提示ください。同意書等の確認ができない場合、買取をお断りすることがあります。保護者の方がご自身の物として売る場合は、保護者ご本人のお名前と本人確認書類でお申し込みください。その場合、同意書は不要です。</p>
       <p><button type="button" class="btn" onclick="printConsentForm()">保護者同意書を印刷</button></p>
       <h3>第9条（禁止事項）</h3>
       <p>お客様は、本サービスの利用にあたり、次の行為をしてはなりません。</p>
@@ -6968,13 +6971,13 @@ window.printIdDoc=async mid=>{
 const addItemDrafts={};
 function addDraft(aid,p){
   const key=p+aid;
-  if(!addItemDrafts[key])addItemDrafts[key]={free:[{name:'',qty:1,grade:'',price:''},{name:'',qty:1,grade:'',price:''},{name:'',qty:1,grade:'',price:''}],cardId:'',kind:'raw',qty:1,grade:'',price:'',search:''};
+  if(!addItemDrafts[key])addItemDrafts[key]={free:[{name:'',qty:1,grade:'',price:'',photos:[]},{name:'',qty:1,grade:'',price:'',photos:[]},{name:'',qty:1,grade:'',price:'',photos:[]}],cardId:'',kind:'raw',qty:1,grade:'',price:'',search:''};
   return addItemDrafts[key];
 }
 function syncFreeDraft(aid,p){
   const d=addDraft(aid,p),rows=[];
   document.querySelectorAll(`[data-free-row="${p}${aid}"]`).forEach(row=>{
-    rows.push({name:row.querySelector('.addFreeName').value,qty:Math.min(999,Math.max(1,parseInt(row.querySelector('.addFreeQty').value,10)||1)),grade:row.querySelector('.addFreeGrade').value,price:row.querySelector('.addFreePrice').value});
+    const idx=rows.length;rows.push({name:row.querySelector('.addFreeName').value,qty:Math.min(999,Math.max(1,parseInt(row.querySelector('.addFreeQty').value,10)||1)),grade:row.querySelector('.addFreeGrade').value,price:row.querySelector('.addFreePrice').value,photos:((d.free[idx]||{}).photos||[]).slice()});
   });
   if(rows.length)d.free=rows;
   const cnt=document.getElementById('addFreeCount-'+p+aid);
@@ -6983,7 +6986,7 @@ function syncFreeDraft(aid,p){
 }
 function freeRowsHtml(aid,p){
   const d=addDraft(aid,p);
-  return d.free.map((f,i)=>`<div class="row" data-free-row="${p}${aid}" style="margin-top:6px;flex-wrap:nowrap">`+
+  return d.free.map((f,i)=>`<div style="margin-top:6px"><div class="row" data-free-row="${p}${aid}" style="flex-wrap:nowrap">`+
     `<input class="addFreeName" id="addFreeName-${p}${aid}-${i}" placeholder="リスト外カード名 ${i+1}" value="${escAttr(f.name)}" style="flex:2;min-width:140px;margin:0" oninput="syncFreeDraft('${aid}','${p}')" onkeydown="addFreeKey(event,'${aid}','${p}',${i},'name')" onpaste="addFreePaste(event,'${aid}','${p}',${i})">`+
     `<button type="button" class="btn" style="padding:8px 10px" onclick="stepFreeQty('${aid}','${p}',${i},-1)" aria-label="枚数を減らす">−</button>`+
     `<input class="addFreeQty" id="addFreeQty-${p}${aid}-${i}" type="number" min="1" max="999" inputmode="numeric" value="${f.qty||1}" style="width:64px;margin:0;text-align:center" aria-label="枚数（デフォルト1枚）" oninput="syncFreeDraft('${aid}','${p}')" onkeydown="addFreeKey(event,'${aid}','${p}',${i},'qty')">`+
@@ -6991,7 +6994,9 @@ function freeRowsHtml(aid,p){
     `<select class="addFreeGrade" id="addFreeGrade-${p}${aid}-${i}" style="width:auto;margin:0" aria-label="状態" onchange="syncFreeDraft('${aid}','${p}')" onkeydown="addFreeKey(event,'${aid}','${p}',${i},'grade')">${['','A','B','C','D'].map(g=>`<option value="${g}"${f.grade===g?' selected':''}>${g||'状態'}</option>`).join('')}</select>`+
     `<input class="addFreePrice" id="addFreePrice-${p}${aid}-${i}" type="number" min="0" placeholder="査定額" value="${escAttr(f.price??'')}" style="width:92px;margin:0" aria-label="査定額（1枚）" oninput="syncFreeDraft('${aid}','${p}')" onkeydown="addFreeKey(event,'${aid}','${p}',${i},'price')">`+
     (d.free.length>1?`<button type="button" class="btn" style="padding:8px 10px" onclick="removeFreeRow('${aid}','${p}',${i})" aria-label="この行を消す">✕</button>`:'')+
-    `</div>`).join('');
+    `</div><div class="row" style="align-items:center;margin-top:4px"><label class="btn" style="padding:8px 12px;cursor:pointer">📷 画像を入れる<input type="file" accept="image/*" capture="environment" multiple class="hidden" onchange="uploadFreePhoto('${aid}','${p}',${i},this)"></label>`+
+    ((f.photos||[]).map((ph,n)=>`<span style="position:relative;display:inline-block;margin:2px">${itemPhotoImgHtml(ph,f.name||'品物写真','width:56px;height:56px;object-fit:cover;border-radius:6px')}<button type="button" class="btn" style="position:absolute;top:0;right:0;padding:2px 7px" onclick="removeFreePhoto('${aid}','${p}',${i},${n})" aria-label="写真を消す">✕</button></span>`).join(''))+
+    ((f.photos||[]).length?`<span class="mut">写真${f.photos.length}枚（タップで拡大）</span>`:'')+`</div></div>`).join('');
 }
 function renderFreeRows(aid,p,focusIdx,focusField){
   const box=document.getElementById('addFreeRows-'+p+aid); if(!box)return;
@@ -7004,19 +7009,41 @@ function renderFreeRows(aid,p,focusIdx,focusField){
 }
 window.addFreeRow=(aid,p,focus)=>{
   const d=syncFreeDraft(aid,p);
-  d.free.push({name:'',qty:1,grade:'',price:''});
+  d.free.push({name:'',qty:1,grade:'',price:'',photos:[]});
   renderFreeRows(aid,p,focus===false?null:d.free.length-1,'name');
 };
 window.removeFreeRow=(aid,p,i)=>{
   const d=syncFreeDraft(aid,p);
   d.free.splice(i,1);
-  if(!d.free.length)d.free=[{name:'',qty:1,grade:'',price:''}];
+  if(!d.free.length)d.free=[{name:'',qty:1,grade:'',price:'',photos:[]}];
   renderFreeRows(aid,p,Math.min(i,d.free.length-1),'name');
 };
 window.stepFreeQty=(aid,p,i,delta)=>{
   const d=syncFreeDraft(aid,p);
   d.free[i].qty=Math.min(999,Math.max(1,(d.free[i].qty||1)+delta));
   renderFreeRows(aid,p,i,'qty');
+};
+/* リスト外（手動追加）の行にも画像を入れられる（§141）：撮った時点で既存の写真アップロードへ送り、
+   下書き行に保持して「まとめて追加」で明細の写真として紐付ける。最大6枚・タップで拡大・✕で外す */
+window.uploadFreePhoto=async(aid,p,i,input)=>{
+  const d=syncFreeDraft(aid,p); if(!d.free[i])return;
+  if(!d.free[i].photos)d.free[i].photos=[];
+  try{
+    for(const f of input.files){
+      if(d.free[i].photos.length>=6){msg('写真は1明細6枚までです');break;}
+      const data=await fileToDataURLCompressed(f);
+      const up=await api(`/api/admin/applications/${aid}/photo`,{method:'POST',headers:aHead(),body:JSON.stringify({data})});
+      d.free[i].photos.push(up.url);
+    }
+    renderFreeRows(aid,p,i,'name');
+    msg('画像を入れました',1);
+  }catch(e){msg(e.message);}
+  input.value='';
+};
+window.removeFreePhoto=(aid,p,i,n)=>{
+  const d=syncFreeDraft(aid,p);
+  if(d.free[i]&&d.free[i].photos)d.free[i].photos.splice(n,1);
+  renderFreeRows(aid,p,i,'name');
 };
 /* Enterで次へ進む（名前→枚数→次の行の名前。最後の行なら行を増やす）。
    日本語入力の変換確定Enter（isComposing）では進まない */
@@ -7038,7 +7065,7 @@ window.addFreePaste=(ev,aid,p,i)=>{
   const d=syncFreeDraft(aid,p);
   lines.forEach((name,n)=>{
     if(d.free[i+n])d.free[i+n].name=name;
-    else d.free.push({name,qty:1,grade:'',price:''});
+    else d.free.push({name,qty:1,grade:'',price:'',photos:[]});
   });
   renderFreeRows(aid,p,i,'price');
 };
@@ -7129,7 +7156,7 @@ function addAppItemsHtml(a,p){
     `<select id="addGradeSel-${p}${a.id}" style="width:auto;margin:0" aria-label="状態" onchange="syncListedDraft('${a.id}','${p}')">${['','A','B','C','D'].map(g=>`<option value="${g}"${d.grade===g?' selected':''}>${g||'状態'}</option>`).join('')}</select>`+
     `<input id="addPrice-${p}${a.id}" type="number" min="0" placeholder="査定額（空欄=買取表価格）" value="${escAttr(d.price??'')}" style="width:170px;margin:0" aria-label="査定額（1枚・空欄なら買取表価格）" oninput="syncListedDraft('${a.id}','${p}')"></div>`+
     `<div id="addCardCandidates-${p}${a.id}">${cardCandidatesHtml(a,p)}</div>`:'')+
-    `<label style="font-size:16px;font-weight:700;display:block;margin-top:14px">リスト外（名前・枚数・状態・査定額）</label>`+
+    `<label style="font-size:16px;font-weight:700;display:block;margin-top:14px">リスト外（名前・枚数・状態・査定額・画像）</label>`+
     `<p class="mut" style="margin:2px 0 0">同じカードは枚数を入れてください（デフォルト1枚・1行に「×枚数」で入ります・査定額は1枚分の金額）。</p>`+
     `<div id="addFreeRows-${p}${a.id}">${freeRowsHtml(a.id,p)}</div>`+
     `<div class="row" style="margin-top:8px"><button type="button" class="btn" style="font-size:15px;padding:10px 14px" onclick="addFreeRow('${a.id}','${p}')">＋ 行を追加</button>`+
@@ -7156,9 +7183,9 @@ window.addAppListedItem=(aid,p)=>{
 window.addAppFreeItems=(aid,p)=>{
   syncListedDraft(aid,p);
   const d=syncFreeDraft(aid,p);
-  const freeItems=d.free.filter(f=>f.name.trim()).map(f=>({name:f.name.trim(),qty:f.qty,grade:f.grade||'',price:f.price===''?null:Number(f.price)}));
+  const freeItems=d.free.filter(f=>f.name.trim()).map(f=>({name:f.name.trim(),qty:f.qty,grade:f.grade||'',price:f.price===''?null:Number(f.price),photos:(f.photos||[]).slice(0,6)}));
   if(!freeItems.length){msg('リスト外カード名を入力してください');renderFreeRows(aid,p,0,'name');return;}
-  d.free=[{name:'',qty:1,grade:'',price:''},{name:'',qty:1,grade:'',price:''},{name:'',qty:1,grade:'',price:''}];
+  d.free=[{name:'',qty:1,grade:'',price:'',photos:[]},{name:'',qty:1,grade:'',price:'',photos:[]},{name:'',qty:1,grade:'',price:'',photos:[]}];
   postAppItems(aid,p,{freeItems},'addFreeName-'+p+aid+'-0');
 };
 window.addAppFreeItem=window.addAppFreeItems;
@@ -8232,7 +8259,7 @@ function psItems(){
   const items=[];
   for(const [id,sel] of psSelected){
     const c=cards.find(x=>x.id===id); if(!c)continue;
-    items.push({name:c.name,category:c.category||'',image:c.image||'',kind:sel.kind,price:psPriceOf(c,sel.kind,psMethod,sel.override),taxExcl:cardTaxExcl(c)});
+    items.push({name:c.name,category:c.category||'',badge:c.badge||'',image:c.image||'',kind:sel.kind,price:psPriceOf(c,sel.kind,psMethod,sel.override),taxExcl:cardTaxExcl(c)});
   }
   for(const m of psManual)items.push({name:m.name,category:'',image:'',kind:m.kind,price:m.price==null?null:Number(m.price),taxExcl:false});
   return items;
@@ -8332,80 +8359,124 @@ async function drawPriceSheet(){
   const shown=items.slice(0,lay.count);
   const token=++psDrawToken;
   const imgs=await Promise.all(shown.map(it=>psLoadImage(it.image)));
-  if(token!==psDrawToken)return; /* 後から始まった描画を優先 */
+  if(token!==psDrawToken)return;
   const cnt=$('#psCount');
   if(cnt)cnt.textContent='選択中 '+items.length+'件'+(lay.over?'（このレイアウトは最大'+lay.cap+'件まで表示。残りは載りません）':'');
   cv.width=lay.w; cv.height=lay.h;
   const ctx=cv.getContext('2d');
-  const W=lay.w,H=lay.h;
-  ctx.fillStyle='#ffffff'; ctx.fillRect(0,0,W,H);
-  /* ヘッダー帯：タイトル／店名・日付・価格区分 */
-  const headH=Math.round(H*(psLayout==='a4'?0.085:0.13));
-  ctx.fillStyle='#c8102e'; ctx.fillRect(0,0,W,headH);
-  ctx.fillStyle='#ffffff'; ctx.textBaseline='middle';
+  const W=lay.w,H=lay.h, NAVY='#0a2342', GOLD='#f5b301', GOLD2='#ffd23f', RED='#d90429';
+  const rr=(x,y,w,h,r)=>{ctx.beginPath();if(ctx.roundRect)ctx.roundRect(x,y,w,h,r);else ctx.rect(x,y,w,h);};
+  const spark=(x,y,r,c)=>{ctx.fillStyle=c;ctx.beginPath();ctx.moveTo(x,y-r);ctx.quadraticCurveTo(x,y,x+r,y);ctx.quadraticCurveTo(x,y,x,y+r);ctx.quadraticCurveTo(x,y,x-r,y);ctx.quadraticCurveTo(x,y,x,y-r);ctx.fill();};
+  /* 背景：白〜薄青の斜めストライプ柄 */
+  ctx.fillStyle='#f4f7fb';ctx.fillRect(0,0,W,H);
+  ctx.save();ctx.strokeStyle='rgba(10,35,66,.055)';ctx.lineWidth=Math.max(6,W*0.008);
+  for(let x=-H;x<W+H;x+=W*0.045){ctx.beginPath();ctx.moveTo(x,H);ctx.lineTo(x+H*0.55,0);ctx.stroke();}
+  ctx.restore();
+  /* ヘッダー：紺地＋金キラキラ＋店名左・タイトル中央・日付ピル右 */
+  const headH=Math.round(H*(psLayout==='a4'?0.075:0.125));
+  ctx.fillStyle=NAVY;ctx.fillRect(0,0,W,headH);
+  const sparks=[[0.03,0.28,1],[0.20,0.30,.8],[0.24,0.62,.6],[0.30,0.25,.9],[0.34,0.70,.55],[0.38,0.38,.7],[0.62,0.32,.7],[0.66,0.68,.9],[0.70,0.28,.6],[0.74,0.55,.8],[0.78,0.30,.55],[0.16,0.72,.5],[0.84,0.72,.6]];
+  sparks.forEach((sp,i)=>spark(W*sp[0],headH*sp[1],headH*0.10*sp[2],i%3?GOLD2:'#ffffff'));
+  ctx.strokeStyle=GOLD;ctx.lineWidth=Math.max(2,headH*0.035);
+  [[0.27,0.38],[0.63,0.74]].forEach(seg=>{ctx.beginPath();ctx.moveTo(W*seg[0],headH*0.52);ctx.lineTo(W*seg[1],headH*0.52);ctx.stroke();});
+  ctx.textBaseline='middle';
   const title=($('#psTitle')&&$('#psTitle').value.trim())||'買取表';
-  ctx.textAlign='left';
-  psFitFont(ctx,title,'800',headH*0.52,W*0.58);
-  ctx.fillText(title,W*0.035,headH/2);
-  ctx.textAlign='right';
-  const meta=[psShopName(),psDateText()+'　'+psMethodLabel()];
-  psFitFont(ctx,meta[0],'700',headH*0.30,W*0.38);
-  ctx.fillText(meta[0],W*0.965,headH*0.30);
-  psFitFont(ctx,meta[1],'700',headH*0.26,W*0.38);
-  ctx.fillText(meta[1],W*0.965,headH*0.72);
-  /* フッター注意書き */
-  const footH=Math.round(H*0.045);
+  ctx.fillStyle='#fff';ctx.textAlign='center';
+  psFitFont(ctx,title,'800',headH*0.58,W*0.30);
+  ctx.fillText(title,W*0.50,headH*0.52);
+  ctx.textAlign='left';ctx.fillStyle=GOLD2;
+  psFitFont(ctx,psShopName(),'800',headH*0.34,W*0.20);
+  ctx.fillText(psShopName(),W*0.035,headH*0.36);
+  ctx.fillStyle='#bcd0e8';ctx.font='700 '+Math.round(headH*0.16)+'px sans-serif';
+  ctx.fillText('TRADING CARD BUYBACK',W*0.035,headH*0.68);
+  /* 日付ピル */
+  const pillW=W*0.185,pillH=headH*0.72,pillX=W*0.965-pillW,pillY=headH*0.14;
+  ctx.fillStyle='#fff';rr(pillX,pillY,pillW,pillH,pillH*0.22);ctx.fill();
+  ctx.fillStyle=NAVY;ctx.textAlign='center';
+  const d=new Date(), dateShort=(d.getMonth()+1)+'/'+d.getDate()+'（'+'日月火水木金土'[d.getDay()]+'）更新';
+  psFitFont(ctx,dateShort,'800',headH*0.30,pillW*0.88);
+  ctx.fillText(dateShort,pillX+pillW/2,pillY+pillH*0.32);
+  ctx.fillStyle='#445';psFitFont(ctx,psMethodLabel(),'700',headH*0.22,pillW*0.88);
+  ctx.fillText(psMethodLabel(),pillX+pillW/2,pillY+pillH*0.70);
+  /* 金リボン帯 */
+  const ribH=Math.round(H*(psLayout==='a4'?0.022:0.034));
+  ctx.fillStyle=GOLD;ctx.fillRect(0,headH,W,ribH);
+  ctx.fillStyle=NAVY;ctx.textAlign='center';
+  ctx.font='800 '+Math.round(ribH*0.62)+'px sans-serif';
+  ctx.fillText('高額買取・強化中',W/2,headH+ribH/2+1);
+  /* フッター */
+  const footH=Math.round(H*0.038);
   const note=($('#psNote')&&$('#psNote').value.trim())||'';
-  if(note){
-    ctx.fillStyle='#555555'; ctx.textAlign='left';
-    psFitFont(ctx,note,'400',footH*0.52,W*0.93);
-    ctx.fillText(note,W*0.035,H-footH/2);
-  }
-  const areaX=W*0.03, areaY=headH+H*0.02, areaW=W*0.94, areaH=H-areaY-footH-H*0.01;
+  if(note){ctx.fillStyle='#556';ctx.textAlign='left';psFitFont(ctx,note,'400',footH*0.5,W*0.80);ctx.fillText(note,W*0.035,H-footH/2);}
+  ctx.fillStyle='#889';ctx.textAlign='right';ctx.font='800 '+Math.round(footH*0.5)+'px sans-serif';
+  ctx.fillText(psShopName(),W*0.965,H-footH/2);
+  const areaX=W*0.03,areaY=headH+ribH+H*0.018,areaW=W*0.94,areaH=H-areaY-footH-H*0.008;
   if(!shown.length){
-    ctx.fillStyle='#999999'; ctx.textAlign='center';
-    ctx.font='700 '+Math.round(W*0.032)+'px sans-serif';
+    ctx.fillStyle='#99a';ctx.textAlign='center';ctx.font='700 '+Math.round(W*0.032)+'px sans-serif';
     ctx.fillText('カードを選ぶとここに買取表が表示されます',W/2,areaY+areaH/2);
-    return;
+  }else{
+    const gap=W*0.012;
+    const cellW=(areaW-gap*(lay.cols-1))/lay.cols;
+    const cellH=(areaH-gap*(lay.rows-1))/lay.rows;
+    shown.forEach((it,i)=>{
+      const x=areaX+(i%lay.cols)*(cellW+gap),y=areaY+Math.floor(i/lay.cols)*(cellH+gap);
+      ctx.save();ctx.shadowColor='rgba(10,35,66,.14)';ctx.shadowBlur=cellW*0.03;ctx.shadowOffsetY=cellH*0.015;
+      ctx.fillStyle='#fff';rr(x,y,cellW,cellH,Math.min(18,cellW*0.045));ctx.fill();ctx.restore();
+      ctx.strokeStyle='#e3e9f2';ctx.lineWidth=Math.max(1.5,W*0.0012);rr(x,y,cellW,cellH,Math.min(18,cellW*0.045));ctx.stroke();
+      /* 上辺の金ライン */
+      ctx.fillStyle=GOLD;ctx.fillRect(x+cellW*0.04,y,cellW*0.55,Math.max(3,cellH*0.018));
+      const pad=cellW*0.045;
+      const imgW=cellW*0.34,imgH=cellH-pad*2;
+      const img=imgs[i];
+      if(img&&img.naturalWidth){
+        const sc=Math.min(imgW/img.naturalWidth,imgH/img.naturalHeight);
+        const dw=img.naturalWidth*sc,dh=img.naturalHeight*sc;
+        ctx.drawImage(img,x+pad+(imgW-dw)/2,y+(cellH-dh)/2,dw,dh);
+      }else{
+        ctx.fillStyle='#eef2f8';rr(x+pad,y+pad,imgW,imgH,8);ctx.fill();
+        spark(x+pad+imgW/2,y+cellH/2,Math.min(imgW,imgH)*0.20,GOLD);
+      }
+      const tx=x+pad+imgW+cellW*0.04,tw=cellW-(tx-x)-pad;
+      ctx.textAlign='left';
+      const nameSize=Math.max(13,Math.min(cellW*0.085,cellH*0.17));
+      ctx.fillStyle='#17233b';ctx.font='800 '+nameSize+'px sans-serif';
+      const lines=psWrapLines(ctx,it.name,tw,2);
+      lines.forEach((ln,li)=>ctx.fillText(ln,tx,y+pad+nameSize*(0.62+li*1.12)));
+      let ty=y+pad+nameSize*(0.62+lines.length*1.12)+cellH*0.015;
+      /* 種類チップ＋カテゴリ */
+      const chipSize=Math.max(10,Math.min(cellW*0.052,cellH*0.105));
+      const kindLabel=kindDefOf(it.kind).label;
+      ctx.font='800 '+chipSize+'px sans-serif';
+      const chipW=ctx.measureText(kindLabel).width+chipSize*1.1,chipH=chipSize*1.55;
+      ctx.fillStyle='#e6edf7';rr(tx,ty,chipW,chipH,chipH*0.28);ctx.fill();
+      ctx.fillStyle=NAVY;ctx.textAlign='center';ctx.fillText(kindLabel,tx+chipW/2,ty+chipH/2+1);
+      if(it.category){ctx.fillStyle='#778';ctx.textAlign='left';ctx.font='400 '+chipSize+'px sans-serif';
+        const cat=psWrapLines(ctx,it.category,tw-chipW-chipSize*0.6,1)[0];
+        ctx.fillText(cat,tx+chipW+chipSize*0.5,ty+chipH/2+1);}
+      ty+=chipH+cellH*0.03;
+      if(it.badge){
+        ctx.font='800 '+chipSize+'px sans-serif';
+        const bw=ctx.measureText(it.badge).width+chipSize*1.3;
+        ctx.fillStyle=RED;rr(tx,ty,Math.min(bw,tw),chipH,chipH/2);ctx.fill();
+        ctx.fillStyle='#fff';ctx.textAlign='center';ctx.fillText(it.badge,tx+Math.min(bw,tw)/2,ty+chipH/2+1);
+      }
+      /* 価格（下部・区切り線つき） */
+      const priceY=y+cellH-pad;
+      ctx.strokeStyle='#e8edf4';ctx.lineWidth=Math.max(1,W*0.001);
+      ctx.beginPath();ctx.moveTo(tx,priceY-cellH*0.20);ctx.lineTo(x+cellW-pad,priceY-cellH*0.20);ctx.stroke();
+      ctx.fillStyle='#889';ctx.textAlign='left';ctx.font='400 '+Math.max(9,cellH*0.07)+'px sans-serif';
+      ctx.fillText('買取価格',tx,priceY-cellH*0.115);
+      const priceText=psPriceText(it);
+      ctx.fillStyle=RED;ctx.textAlign='left';
+      psFitFont(ctx,priceText,'800',Math.max(15,Math.min(cellW*0.13,cellH*0.20)),tw);
+      ctx.fillText(priceText,tx,priceY-cellH*0.015);
+      spark(x+cellW-pad*0.7,y+cellH*0.16,cellH*0.035,GOLD2);
+    });
   }
-  const gap=W*0.012;
-  const cellW=(areaW-gap*(lay.cols-1))/lay.cols;
-  const cellH=(areaH-gap*(lay.rows-1))/lay.rows;
-  shown.forEach((it,i)=>{
-    const x=areaX+(i%lay.cols)*(cellW+gap), y=areaY+Math.floor(i/lay.cols)*(cellH+gap);
-    ctx.fillStyle='#ffffff'; ctx.strokeStyle='#dddddd'; ctx.lineWidth=Math.max(2,W*0.0015);
-    ctx.beginPath();
-    if(ctx.roundRect)ctx.roundRect(x,y,cellW,cellH,Math.min(14,cellW*0.05)); else ctx.rect(x,y,cellW,cellH);
-    ctx.fill(); ctx.stroke();
-    const pad=cellW*0.05;
-    const imgH=cellH*0.56;
-    ctx.fillStyle='#f5f5f5'; ctx.fillRect(x+pad,y+pad,cellW-pad*2,imgH);
-    const img=imgs[i];
-    if(img&&img.naturalWidth){
-      const scale=Math.min((cellW-pad*2)/img.naturalWidth,imgH/img.naturalHeight);
-      const dw=img.naturalWidth*scale, dh=img.naturalHeight*scale;
-      ctx.drawImage(img,x+(cellW-dw)/2,y+pad+(imgH-dh)/2,dw,dh);
-    }else{
-      ctx.fillStyle='#bbbbbb'; ctx.textAlign='center';
-      ctx.font='800 '+Math.round(imgH*0.4)+'px sans-serif';
-      ctx.fillText((it.name||'').slice(0,1),x+cellW/2,y+pad+imgH/2);
-    }
-    let ty=y+pad+imgH;
-    const nameSize=Math.max(13,cellW*0.082);
-    ctx.fillStyle='#222222'; ctx.textAlign='center';
-    ctx.font='700 '+nameSize+'px sans-serif';
-    const lines=psWrapLines(ctx,it.name,cellW-pad*2,2);
-    lines.forEach((ln,li)=>ctx.fillText(ln,x+cellW/2,ty+nameSize*(0.75+li*1.15)));
-    ty+=nameSize*(0.75+lines.length*1.15);
-    const kindSize=Math.max(11,cellW*0.062);
-    ctx.fillStyle='#777777';
-    ctx.font='400 '+kindSize+'px sans-serif';
-    ctx.fillText(kindDefOf(it.kind).label+(it.category?' ｜ '+it.category:''),x+cellW/2,ty+kindSize*0.4);
-    const priceText=psPriceText(it);
-    ctx.fillStyle='#c8102e'; ctx.textAlign='center';
-    psFitFont(ctx,priceText,'800',Math.max(16,cellW*0.145),cellW-pad*2);
-    ctx.fillText(priceText,x+cellW/2,y+cellH-cellH*0.085);
-  });
+  /* 外枠：金二重枠＋四隅飾り */
+  ctx.strokeStyle=GOLD;ctx.lineWidth=Math.max(3,W*0.003);ctx.strokeRect(W*0.006,H*0.008,W*0.988,H*0.984);
+  ctx.lineWidth=Math.max(1.5,W*0.0012);ctx.strokeRect(W*0.012,H*0.016,W*0.976,H*0.968);
+  [[0.02,0.03],[0.98,0.03],[0.02,0.97],[0.98,0.97]].forEach(c=>spark(W*c[0],H*c[1],W*0.011,GOLD));
 }
 function psPrintHtml(items){
   const cols=psColsFor(Math.min(items.length,40),'a4');
@@ -8414,12 +8485,12 @@ function psPrintHtml(items){
   const note=($('#psNote')&&$('#psNote').value.trim())||'';
   return `<div class="psSheet">
     <div class="psSheetHead"><div class="psTitle">${esc(title)}</div>
-    <div class="psMeta">${esc(psShopName())}<br>${esc(psDateText())}　${esc(psMethodLabel())}</div></div>
+    <div class="psMeta">${esc(psDateText())} 更新<br>${esc(psMethodLabel())}</div></div><div class="psRibbon">高額買取・強化中</div>
     <div class="psGrid" style="grid-template-columns:repeat(${cols},1fr)">
     ${items.map(it=>`<div class="psCell">
       ${it.image?`<img src="${escAttr(it.image)}" alt="" style="height:${imgH}">`:`<div class="psNoImg" style="height:${imgH}">${esc((it.name||'').slice(0,1))}</div>`}
       <div class="psCellName">${esc(it.name)}</div>
-      <div class="psCellKind">${esc(kindDefOf(it.kind).label)}${it.category?' ｜ '+esc(it.category):''}</div>
+      <div class="psCellKind"><span class="psChip">${esc(kindDefOf(it.kind).label)}</span>${it.category?' '+esc(it.category):''}</div>${it.badge?`<div class="psBadge">${esc(it.badge)}</div>`:''}
       <div class="psCellPrice">${esc(psPriceText(it))}</div>
     </div>`).join('')}
     </div>
