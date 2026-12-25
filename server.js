@@ -696,6 +696,11 @@ function loadDB() {
       if (!['cash', 'bank'].includes(a.paymentMethod)) { a.paymentMethod = null; migrated = true; }
       // 未成年フラグ（申込時に「18歳未満ですか？」で申告。保護者同意書の要確認表示用）。旧申込は false
       if (typeof a.minor !== 'boolean') { a.minor = false; migrated = true; }
+      // 適格請求書発行事業者の申告（§144）。旧申込は未確認（null）で、
+      // 「ではありません」（false）とは区別する。登録番号は「です」のときだけ持つ
+      if (![true, false, null].includes(a.invoiceIssuer)) { a.invoiceIssuer = null; migrated = true; }
+      if (typeof a.invoiceRegNumber !== 'string') { a.invoiceRegNumber = ''; migrated = true; }
+      if (a.invoiceIssuer !== true && a.invoiceRegNumber) { a.invoiceRegNumber = ''; migrated = true; }
       // 取引記録の印刷済み日時（管理画面の一括印刷で記録）。旧申込は未印刷
       if (a.recordPrintedAt === undefined) { a.recordPrintedAt = null; migrated = true; }
       if (!Array.isArray(a.paymentPhotos)) a.paymentPhotos = [];
@@ -1411,6 +1416,38 @@ function validateApplicationItems(method, items) {
   return null;
 }
 
+/* 適格請求書発行事業者の申告（§144）：お客様が申込時に
+   「私は適格請求書発行事業者ではありません／です」を申告し、「です」の場合は
+   登録番号（T＋13桁）を必須にする。全角・ハイフン・空白は整えて保存する。
+   未申告（店頭受付でまだ聞いていない等）は null で、「ではありません」と区別する */
+function parseInvoiceIssuer(body) {
+  const v = body ? body.invoiceIssuer : undefined;
+  if (v === undefined || v === null || v === '') return { value: null, regNumber: '' };
+  if (v === false || v === 'no') return { value: false, regNumber: '' };
+  if (v !== true && v !== 'yes') return { error: '適格請求書発行事業者かどうかを選択してください' };
+  const raw = String((body && body.invoiceRegNumber) || '')
+    .replace(/[０-９]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
+    .replace(/[Ｔｔ]/g, 'T').replace(/[\s\-ー]/g, '').toUpperCase();
+  if (!/^T?\d{13}$/.test(raw)) return { error: '適格請求書発行事業者の登録番号は T＋13桁の数字で入力してください' };
+  return { value: true, regNumber: 'T' + raw.replace(/^T/, '') };
+}
+/* 税率区分ごとの内訳（§144）：買取品は標準税率10%対象として、
+   税込合計・うち消費税額・税抜合計を求める。税別分は従来どおり課税対象額の
+   10%（切り捨て）を加算済み、税込分は内税として 10/110（切り捨て）で分解する。
+   お支払い額そのものは変えない（表示・記録用） */
+function taxBreakdown10(app) {
+  const payable = payableAmount(app);
+  const bd = payableBreakdown(app);
+  const exclBase = Math.max(0, taxableBaseAmount(app));
+  const inclBase = Math.max(0, bd.base + bd.uplift - exclBase);
+  const tax = Math.floor(exclBase / 10) + Math.floor(inclBase * 10 / 110);
+  return { rate: 10, taxIncluded: payable, taxAmount: tax, taxExcluded: payable - tax };
+}
+function invoiceIssuerText(app) {
+  if (app.invoiceIssuer === true) return '適格請求書発行事業者です（登録番号：' + (app.invoiceRegNumber || '') + '）';
+  if (app.invoiceIssuer === false) return '適格請求書発行事業者ではありません';
+  return '適格請求書発行事業者：未確認';
+}
 /* 申込レコードの作成（オンライン申込と、店舗が店頭で作成する店頭査定で共通）。
    channel: 'online'（お客様のオンライン申込）／'admin-store'（店舗管理から店頭で作成）。
    どちらも同じ申込として扱い、査定・サイン承諾・振込・返送・上限・消費税の仕組みをそのまま使う */
@@ -1430,6 +1467,14 @@ function buildApplication(body, memberId, channel) {
   // オンライン申込は従来どおりカード必須
   const cust = body.customer || {};
   if (!cust.name || !cust.phone) return { error: 'お名前と電話番号は必須です' };
+  // 適格請求書発行事業者の申告（§144）：オンライン申込は必須。
+  // 店頭受付（admin-store）は会員証スキャンで即受付するため未確認でも受け付け、
+  // 後から管理画面で聞いて記録できる（申告が来ていれば検証して保存する）
+  const invoice = parseInvoiceIssuer(body);
+  if (invoice.error) return { error: invoice.error };
+  if (channel !== 'admin-store' && invoice.value === null) {
+    return { error: '適格請求書発行事業者かどうかを選択してください' };
+  }
   const items = listedItems.map((it) => {
     const card = db.cards.find((c) => c.id === it.cardId);
     // 区分（種類）ごとに価格を取り分ける：種類×方法の専用価格フィールドから取得する
@@ -1470,6 +1515,8 @@ function buildApplication(body, memberId, channel) {
     items, assessmentItems, status: '受付済み', totalAmount: null, createdAt: now.toISOString(),
     // 未成年（18歳未満）申告：保護者同意書の同封・持参が必要な申込として管理画面で要確認表示する
     minor: body.minor === true,
+    // 適格請求書発行事業者の申告（§144）：true=です（登録番号あり）／false=ではありません／null=未確認
+    invoiceIssuer: invoice.value, invoiceRegNumber: invoice.regNumber,
     // 取引記録（保存用A4）の印刷済み日時。印刷完了を確認してから管理APIで記録する
     recordPrintedAt: null,
     // 申込時点の税区分をスナップショットとして保存する（明細ごとの taxMode が正）。
@@ -3082,6 +3129,7 @@ function anonymizeWithdrawnMember(m, originalEmail) {
     if (a.memberId !== m.id) continue;
     a.customer = { name: WITHDRAWN_NAME, phone: '', email: '', address: '', postal: '', prefecture: '', city: '', addressLine: '', building: '', bank: '', note: '' };
     if (a.signature) { deleteUploadFile(a.signature); a.signature = null; }
+    a.invoiceIssuer = null; a.invoiceRegNumber = ''; // 適格事業者の登録番号も個人情報として消す（§144）
   }
   for (const t of db.inquiries) {
     if (t.memberId !== m.id) continue;
@@ -4256,12 +4304,28 @@ route('POST', '/api/admin/members/:memberId/applications', async (req, res, p) =
   const note = String(b.note != null ? b.note : ((b.customer && b.customer.note) || '')).trim();
   const { app, error } = buildApplication({
     method: 'store',
+    invoiceIssuer: b.invoiceIssuer, invoiceRegNumber: b.invoiceRegNumber,
     items: Array.isArray(b.items) ? b.items : [],
     freeItems: Array.isArray(b.freeItems) ? b.freeItems : [],
     customer: { name: m.name, phone: m.phone, email: m.email, address: m.address || '', ...addressDetailOf(m), bank: m.bank || '', note },
   }, m.id, 'admin-store');
   if (error) return send(res, 400, { ok: false, error });
   send(res, 200, { ok: true, number: app.number, application: { ...app, payableAmount: payableAmount(app), memberNumber: m.memberNumber || '' } });
+});
+/* 適格請求書発行事業者の申告を管理画面で記録・修正する（§144）。
+   店頭受付はスキャン即受付で未確認のまま作られるため、店頭で聞いてここで入れる。
+   オンライン申込の申告ミスの修正にも使う。未確認（null）へ戻すこともできる */
+route('POST', '/api/admin/applications/:id/invoice-issuer', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const app = db.applications.find((a) => a.id === p.id);
+  if (!app) return send(res, 404, { ok: false, error: '申込が見つかりません' });
+  const b = await readBody(req);
+  const invoice = parseInvoiceIssuer(b);
+  if (invoice.error) return send(res, 400, { ok: false, error: invoice.error });
+  app.invoiceIssuer = invoice.value;
+  app.invoiceRegNumber = invoice.regNumber;
+  saveDB();
+  send(res, 200, { ok: true, invoiceIssuer: app.invoiceIssuer, invoiceRegNumber: app.invoiceRegNumber });
 });
 /* 店頭でのサイン承諾（店舗管理のみ）：査定額を提示した後、お客様ご本人に店舗の端末へ
    サインしていただいて承諾を記録する。お客様が自分のマイページでサインする従来の方法もそのまま使える */
@@ -5300,6 +5364,7 @@ function buildAssessmentSlip(app) {
     ...(memberName ? [{ text: `お名前：${memberName} 様` }] : []),
     ...(memberNumber ? [{ text: `会員番号：${memberNumber}` }] : []),
     { text: `状態：${app.status}` },
+    { text: invoiceIssuerText(app) },
     { text: '-'.repeat(48) },
   ];
   for (const x of app.assessmentItems || []) {
@@ -5320,6 +5385,8 @@ function buildAssessmentSlip(app) {
   if (bd.uplift > 0) parts.push({ lines: cpLineLR(`ランクアップ（${app.rankTierName || ''} +${rankBonusPercentOf(app)}%）`, cpYen(bd.uplift), 48) });
   if (app.taxMode === 'mixed') parts.push({ lines: cpLineLR('うち税別カード分（課税対象）', cpYen(taxableBaseAmount(app)) + '（税別）', 48) });
   if (hasTax) parts.push({ lines: cpLineLR('消費税（10%）', cpYen(tax), 48) });
+  // 税率区分の内訳（§144）：10%対象の税込合計とうち消費税額（税込価格でも内税で出す）
+  if (payable > 0) { const tb = taxBreakdown10(app); parts.push({ lines: cpLineLR('10%対象（税込）', cpYen(tb.taxIncluded), 48) }); parts.push({ lines: cpLineLR('うち消費税（10%）', cpYen(tb.taxAmount), 48) }); }
   parts.push({ bold: true });
   parts.push({ lines: cpLineLR('お支払い額', cpYen(payable) + (hasTax ? '（税込）' : ''), 48) });
   parts.push({ bold: false });
@@ -5372,6 +5439,7 @@ function buildAssessmentSheetSlip(app) {
     { text: `状態：${app.status}` },
     { text: `申込日時：${app.createdAt ? cpJstDateTime(new Date(app.createdAt)) : ''}` },
     { text: `印刷日時：${cpJstDateTime(new Date())}` },
+    { text: invoiceIssuerText(app) },
     { text: '-'.repeat(48) },
   ];
   (app.assessmentItems || []).forEach((x, i) => {
@@ -5405,6 +5473,8 @@ function buildAssessmentSheetSlip(app) {
   if (bd.uplift > 0) parts.push({ lines: cpLineLR(`ランクアップ（${app.rankTierName || ''} +${rankBonusPercentOf(app)}%）`, cpYen(bd.uplift), 48) });
   if (app.taxMode === 'mixed') parts.push({ lines: cpLineLR('うち税別カード分（課税対象）', cpYen(taxableBaseAmount(app)) + '（税別）', 48) });
   if (hasTax) parts.push({ lines: cpLineLR('消費税（10%）', cpYen(tax), 48) });
+  // 税率区分の内訳（§144）：10%対象の税込合計とうち消費税額（税込価格でも内税で出す）
+  if (payable > 0) { const tb = taxBreakdown10(app); parts.push({ lines: cpLineLR('10%対象（税込）', cpYen(tb.taxIncluded), 48) }); parts.push({ lines: cpLineLR('うち消費税（10%）', cpYen(tb.taxAmount), 48) }); }
   parts.push({ bold: true });
   parts.push({ lines: cpLineLR(paid ? 'お支払い額' : 'お支払い予定額', cpYen(payable) + (hasTax ? '（税込）' : ''), 48) });
   parts.push({ bold: false });
