@@ -1967,6 +1967,8 @@ const mHead=()=>({Authorization:'Bearer '+memberToken});
 const aHead=()=>({Authorization:'Bearer '+adminToken});
 
 function show(view){
+  /* §170 バグ点検：存在しない画面名でも全画面を隠して真っ白にしない */
+  if(!document.getElementById('view-'+view))view='list';
   document.documentElement.classList.remove('shop-admin-boot');
   document.querySelectorAll('main>section').forEach(s=>s.classList.add('hidden'));
   $('#view-'+view).classList.remove('hidden'); msg('');
@@ -4820,7 +4822,8 @@ window.saveMemberLedger=async()=>{
     const r=await api(`/api/admin/members/${scanMember.id}/ledger`,{method:'POST',headers:aHead(),body:JSON.stringify({occupation,birthDate})});
     msg('職業・生年月日を記録しました。店頭受付に進めます',1);
     await loadAdmin();
-    if(r.member)renderMemberDetail(r.member);
+    /* §170 バグ点検：renderMemberDetail は存在せず保存後にエラーになっていた */
+    if(r.member)renderScanMemberDetail(r.member);
   }catch(e){if(box)box.innerHTML=`<span class="err">${esc(e.message)}</span>`;}
 };
 window.insertAppMsgTemplate=(aid,kind)=>{
@@ -10246,64 +10249,160 @@ function couponById(id){return adminCoupons&&adminCoupons.coupons.find(c=>c.id==
 /* A4に名刺サイズ10枚（2列×5行・切り取り線付き）。独立印刷ドキュメントで管理URLを出さない。
    印刷しただけでは使用済みにならない */
 window.printCouponSheet=id=>{
-  const c=couponById(id); if(!c)return;
+  const c=couponById(id);
+  if(!c){msg('クーポンが見つかりません。一覧を更新してからもう一度押してください');return;}
   if(c.distribution==='app'){msg('アプリ配信クーポンは印刷できません（マイページ配信のみです）');return;}
   const cards=Array.from({length:10},()=>couponCardHtml(c,true)).join('');
-  openStandalonePrint({title:'クーポンシート',padding:'0',previewWidth:'210mm',
+  const openedSheet=openStandalonePrint({title:'クーポンシート',padding:'0',previewWidth:'210mm',
     extraCss:'.cpnSheet{width:210mm;height:297mm;padding:11mm 14mm;box-sizing:border-box;display:grid;grid-template-columns:91mm 91mm;grid-template-rows:repeat(5,55mm);background:#fff}@media print{.cpnSheet{page-break-after:avoid}}',
     html:`<div class="cpnSheet">${cards}</div>`});
-  msg('A4クーポンシート（名刺サイズ10枚・切り取り線付き）の印刷ページを開きました。印刷しただけでは使用済みになりません',1);
+  if(openedSheet)msg('A4クーポンシート（名刺サイズ10枚・切り取り線付き）の印刷ページを開きました。印刷しただけでは使用済みになりません',1);
 };
 window.printCouponOne=id=>{
-  const c=couponById(id); if(!c)return;
+  const c=couponById(id);
+  if(!c){msg('クーポンが見つかりません。一覧を更新してからもう一度押してください');return;}
   if(c.distribution==='app'){msg('アプリ配信クーポンは印刷できません（マイページ配信のみです）');return;}
-  openStandalonePrint({title:'クーポン',padding:'10mm',html:couponCardHtml(c,false)});
+  if(!openStandalonePrint({title:'クーポン',padding:'10mm',html:couponCardHtml(c,false)}))msg('クーポンの印刷ページを開けませんでした。もう一度押してください');
 };
-/* クーポン画像（PNG）を作る：SVGにカードを描いてcanvasへ。コピー／保存用。
+/* クーポン画像（PNG）を作る（§166）：SVG画像を読み込まずcanvasへ直接描く。
+   旧方式（SVG→Image→canvas＋await後にClipboardItemへBlobを渡す）はiPhone Safariで
+   画像読み込み失敗・ユーザー操作の有効期限切れ（NotAllowedError）で作れないことがあった。
    画像をコピー・保存しただけでは使用済みにならない */
+function couponFitFont(ctx,text,weight,size,maxWidth){
+  let s=size;
+  const set=()=>{ctx.font=weight+' '+s+'px -apple-system,BlinkMacSystemFont,"Hiragino Kaku Gothic ProN","Yu Gothic",sans-serif';};
+  set();
+  while(s>18&&ctx.measureText(text).width>maxWidth){s-=2;set();}
+  return s;
+}
 async function couponPngBlob(c){
   const W=1075,H=650; /* 91×55mm ≒ 300dpi */
   const expiry=c.expiresAt?c.expiresAt.replace(/-/g,'/')+'まで':'期限なし';
-  const escX=s=>esc(s);
-  const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
-  <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#10243e"/><stop offset=".6" stop-color="#1d3557"/><stop offset="1" stop-color="#274b73"/></linearGradient></defs>
-  <rect width="${W}" height="${H}" rx="36" fill="url(#g)"/>
-  <text x="48" y="72" font-family="sans-serif" font-size="44" font-weight="900" fill="#f5c542">${escX(couponShopName())}</text>
-  <text x="${W-48}" y="72" text-anchor="end" font-family="sans-serif" font-size="30" letter-spacing="6" fill="#fff">COUPON</text>
-  <text x="48" y="140" font-family="sans-serif" font-size="42" font-weight="800" fill="#fff">${escX(c.name)}</text>
-  <text x="48" y="238" font-family="sans-serif" font-size="92" font-weight="900" fill="#fff">${escX(c.discountLabel||'')}</text>
-  <text x="48" y="292" font-family="sans-serif" font-size="30" fill="#dbe7f5">${escX(c.audienceLabel||'')} ｜ ${escX(c.targetLabel||'')}${c.minSubtotal>0?' ｜ 対象査定額'+yen(c.minSubtotal)+'以上':''}</text>
-  <text x="48" y="336" font-family="sans-serif" font-size="30" fill="#dbe7f5">有効期限：${escX(expiry)} ｜ ${c.usageLimitPerMember>0?'お一人様'+c.usageLimitPerMember+'回まで':'回数制限なし'}</text>
-  <rect x="48" y="372" width="${W-96}" height="230" rx="16" fill="#fff"/>
-  <g transform="translate(88,392) scale(${(W-176)/220},2.2)">${code128Svg(c.barcode).replace(/^<svg[^>]*>/,'').replace(/<\/svg>$/,'')}</g>
-  <text x="${W/2}" y="588" text-anchor="middle" font-family="sans-serif" font-size="40" font-weight="800" letter-spacing="6" fill="#111">${escX(c.barcode)}</text>
-  </svg>`;
-  const img=new Image();
-  const url=URL.createObjectURL(new Blob([svg],{type:'image/svg+xml;charset=utf-8'}));
-  try{
-    await new Promise((res,rej)=>{img.onload=res;img.onerror=rej;img.src=url;});
-    const canvas=document.createElement('canvas'); canvas.width=W; canvas.height=H;
-    canvas.getContext('2d').drawImage(img,0,0,W,H);
-    return await new Promise(res=>canvas.toBlob(res,'image/png'));
-  }finally{URL.revokeObjectURL(url);}
-}
-window.copyCouponImage=async id=>{
-  const c=couponById(id); if(!c)return;
-  if(c.distribution==='app'){msg('アプリ配信クーポンは画像コピーできません（マイページ配信のみです）');return;}
-  try{
-    const blob=await couponPngBlob(c);
-    if(!blob)throw new Error('画像を作れませんでした');
-    if(navigator.clipboard&&window.ClipboardItem){
-      await navigator.clipboard.write([new ClipboardItem({'image/png':blob})]);
-      msg('クーポン画像をコピーしました。コピーしただけでは使用済みになりません',1);
-    }else{
-      downloadCouponBlob(blob,c);
-      msg('この端末では画像コピーに対応していないため、PNG画像を保存しました。保存しただけでは使用済みになりません',1);
+  const canvas=document.createElement('canvas'); canvas.width=W; canvas.height=H;
+  const ctx=canvas.getContext('2d');
+  if(!ctx)throw new Error('この端末では画像を作れません（canvas非対応）');
+  const rr=(x,y,w,h,r)=>{ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath();};
+  const grad=ctx.createLinearGradient(0,0,W,H);
+  grad.addColorStop(0,'#10243e'); grad.addColorStop(.6,'#1d3557'); grad.addColorStop(1,'#274b73');
+  rr(0,0,W,H,36); ctx.fillStyle=grad; ctx.fill();
+  ctx.textBaseline='alphabetic';
+  ctx.fillStyle='#f5c542'; ctx.textAlign='left';
+  couponFitFont(ctx,couponShopName(),'900',44,W-360);
+  ctx.fillText(couponShopName(),48,78);
+  ctx.fillStyle='#fff'; ctx.textAlign='right';
+  ctx.font='700 30px -apple-system,sans-serif';
+  try{ctx.letterSpacing='6px';}catch(e){}
+  ctx.fillText('COUPON',W-48,78);
+  try{ctx.letterSpacing='0px';}catch(e){}
+  ctx.textAlign='left'; ctx.fillStyle='#fff';
+  couponFitFont(ctx,c.name||'','800',42,W-96);
+  ctx.fillText(c.name||'',48,146);
+  couponFitFont(ctx,c.discountLabel||'','900',92,W-96);
+  ctx.fillText(c.discountLabel||'',48,246);
+  ctx.fillStyle='#dbe7f5';
+  const line1=(c.audienceLabel||'')+' ｜ '+(c.targetLabel||'')+(c.minSubtotal>0?' ｜ 対象査定額'+yen(c.minSubtotal)+'以上':'');
+  couponFitFont(ctx,line1,'400',30,W-96); ctx.fillText(line1,48,298);
+  const line2='有効期限：'+expiry+' ｜ '+(c.usageLimitPerMember>0?'お一人様'+c.usageLimitPerMember+'回まで':'回数制限なし');
+  couponFitFont(ctx,line2,'400',30,W-96); ctx.fillText(line2,48,342);
+  rr(48,372,W-96,230,16); ctx.fillStyle='#fff'; ctx.fill();
+  /* バーコードを直接描く（code128Svgと同じ値・パターン） */
+  const values=code128Values(c.barcode);
+  if(!values)throw new Error('バーコード「'+c.barcode+'」を描けませんでした');
+  let modules=20; /* 左右クワイエットゾーン各10 */
+  for(const v of values)for(const ch of CODE128_PATTERNS[v])modules+=Number(ch);
+  const bx=88,bw=W-176,by=392,bh=124,unit=bw/modules;
+  ctx.fillStyle='#000';
+  let x=bx+10*unit;
+  for(const v of values){
+    const pat=CODE128_PATTERNS[v];
+    for(let i=0;i<pat.length;i++){
+      const w=Number(pat[i])*unit;
+      if(i%2===0)ctx.fillRect(x,by,Math.max(w,1),bh);
+      x+=w;
     }
-  }catch(e){
-    try{const blob=await couponPngBlob(c); if(blob){downloadCouponBlob(blob,c); msg('画像コピーができなかったため、PNG画像を保存しました',1); return;}}catch(_){}
-    msg('クーポン画像を作れませんでした：'+e.message);
   }
+  ctx.fillStyle='#111'; ctx.textAlign='center';
+  ctx.font='800 40px -apple-system,sans-serif';
+  try{ctx.letterSpacing='6px';}catch(e){}
+  ctx.fillText(c.barcode,W/2,572);
+  try{ctx.letterSpacing='0px';}catch(e){}
+  const blob=await new Promise(res=>canvas.toBlob(res,'image/png'));
+  if(!blob)throw new Error('PNG画像への変換に失敗しました');
+  return blob;
+}
+/* 画像プレビュー（§166）：コピーできない端末でも必ず画像が見える。
+   長押しで写真に保存／共有ボタン／保存リンクから保存できる */
+function showCouponImagePreview(c,blob,note){
+  closeCouponImagePreview();
+  const url=URL.createObjectURL(blob);
+  const wrap=document.createElement('div');
+  wrap.id='couponImageOverlay';
+  wrap.style.cssText='position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.78);display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;overflow:auto';
+  wrap.innerHTML='<div style="background:#fff;border-radius:16px;max-width:460px;width:100%;padding:18px;text-align:center;box-sizing:border-box">'
+    +'<div style="font-weight:900;font-size:18px;margin-bottom:8px">クーポン画像</div>'
+    +(note?'<div id="cpnImgNote" style="font-size:14px;color:#555;margin-bottom:10px">'+esc(note)+'</div>':'<div id="cpnImgNote" style="font-size:14px;color:#555;margin-bottom:10px"></div>')
+    +'<img src="'+url+'" alt="クーポン画像" style="width:100%;height:auto;border-radius:10px;display:block">'
+    +'<div style="font-size:14px;color:#555;margin:10px 0">画像を長押しすると「写真に保存」できます。保存・コピーしただけでは使用済みになりません。</div>'
+    +'<button type="button" id="cpnImgShare" class="btn primary" style="width:100%;padding:14px;font-size:17px;font-weight:800">共有・保存する</button>'
+    +'<button type="button" id="cpnImgCopy" class="btn" style="width:100%;padding:12px;margin-top:8px">画像をコピー</button>'
+    +'<a id="cpnImgDl" class="btn" style="display:block;width:100%;padding:12px;margin-top:8px;box-sizing:border-box;text-decoration:none" href="'+url+'" download="coupon-'+escAttr(c.barcode)+'.png">PNGファイルを保存</a>'
+    +'<button type="button" id="cpnImgClose" class="btn" style="width:100%;padding:12px;margin-top:8px">閉じる</button>'
+    +'</div>';
+  document.body.appendChild(wrap);
+  const setNote=t=>{const el=document.getElementById('cpnImgNote');if(el)el.textContent=t;};
+  document.getElementById('cpnImgClose').onclick=()=>{URL.revokeObjectURL(url);closeCouponImagePreview();};
+  document.getElementById('cpnImgCopy').onclick=()=>{
+    copyCouponBlobToClipboard(blob)
+      .then(()=>setNote('クーポン画像をコピーしました。'))
+      .catch(e=>setNote('この端末では画像コピーができませんでした（'+couponErrText(e)+'）。長押し保存か「共有・保存する」を使ってください。'));
+  };
+  document.getElementById('cpnImgShare').onclick=async()=>{
+    try{
+      const file=new File([blob],'coupon-'+c.barcode+'.png',{type:'image/png'});
+      if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:c.name});return;}
+      throw new Error('この端末では共有保存に対応していません');
+    }catch(e){
+      if(e&&e.name==='AbortError')return;
+      setNote('共有・保存ができませんでした（'+couponErrText(e)+'）。画像を長押しして保存してください。');
+    }
+  };
+}
+function closeCouponImagePreview(){
+  const el=document.getElementById('couponImageOverlay'); if(el)el.remove();
+}
+function couponErrText(e){
+  if(!e)return '不明なエラー';
+  return (e.name?e.name+'：':'')+(e.message||String(e));
+}
+/* ClipboardItemへPromiseを渡す（iPhone Safariは非同期生成した画像をこの形でしか受け付けない） */
+function copyCouponBlobToClipboard(blobOrPromise){
+  if(!navigator.clipboard||!window.ClipboardItem)
+    return Promise.reject(new Error('この端末は画像コピーに対応していません'));
+  try{
+    return navigator.clipboard.write([new ClipboardItem({'image/png':blobOrPromise})]);
+  }catch(e){
+    /* Promise形式を受け付けない端末向けにBlob形式で再試行 */
+    return Promise.resolve(blobOrPromise).then(blob=>
+      navigator.clipboard.write([new ClipboardItem({'image/png':blob})]));
+  }
+}
+window.copyCouponImage=id=>{
+  const c=couponById(id);
+  if(!c){msg('クーポンが見つかりません。一覧を更新してからもう一度押してください');return;}
+  if(c.distribution==='app'){msg('アプリ配信クーポンは画像コピーできません（マイページ配信のみです）');return;}
+  if(c.distribution==='prize'){msg('店頭抽選の当選クーポンは画像コピーできません');return;}
+  /* タップ直後にコピーを開始する（awaitを挟むとiPhone Safariで操作期限切れになる） */
+  const blobPromise=couponPngBlob(c);
+  copyCouponBlobToClipboard(blobPromise)
+    .then(()=>msg('クーポン画像をコピーしました。コピーしただけでは使用済みになりません',1))
+    .catch(async e=>{
+      try{
+        const blob=await blobPromise;
+        showCouponImagePreview(c,blob,'画像コピーができなかったため、画像を表示しました（'+couponErrText(e)+'）。長押し保存か「共有・保存する」を使ってください。');
+      }catch(e2){
+        msg('クーポン画像を作れませんでした：'+couponErrText(e2));
+      }
+    });
 };
 function downloadCouponBlob(blob,c){
   const a=document.createElement('a');
@@ -10312,19 +10411,24 @@ function downloadCouponBlob(blob,c){
   setTimeout(()=>URL.revokeObjectURL(a.href),4000);
 }
 window.saveCouponImage=async id=>{
-  const c=couponById(id); if(!c)return;
+  const c=couponById(id);
+  if(!c){msg('クーポンが見つかりません。一覧を更新してからもう一度押してください');return;}
   if(c.distribution==='app'){msg('アプリ配信クーポンは画像保存できません（マイページ配信のみです）');return;}
-  try{const blob=await couponPngBlob(c); if(!blob)throw new Error('画像を作れませんでした');
-    downloadCouponBlob(blob,c); msg('クーポン画像（PNG）を保存しました。保存しただけでは使用済みになりません',1);
-  }catch(e){msg('クーポン画像を作れませんでした：'+e.message);}
+  if(c.distribution==='prize'){msg('店頭抽選の当選クーポンは画像保存できません');return;}
+  msg('クーポン画像を作っています…',1);
+  try{
+    const blob=await couponPngBlob(c);
+    showCouponImagePreview(c,blob,'クーポン画像ができました。長押し保存か「共有・保存する」で保存してください。');
+  }catch(e){msg('クーポン画像を作れませんでした：'+couponErrText(e));}
 };
 /* 管理：クーポン一覧・作成・編集 */
 async function loadAdminCoupons(){
   if(!adminToken)return;
+  const box=$('#aCoupons'); if(box)box.innerHTML='<p class="mut">クーポンを読み込んでいます…</p>';
   try{
     adminCoupons=await api('/api/admin/coupons',{headers:aHead()});
     renderAdminCoupons();
-  }catch(e){const el=$('#aCoupons'); if(el)el.innerHTML='<div class="err">'+esc(e.message)+'</div>';}
+  }catch(e){const el=$('#aCoupons'); if(el)el.innerHTML='<div class="err">クーポンを読み込めませんでした：'+esc(e.message)+'</div><button type="button" class="btn" onclick="loadAdminCoupons()">もう一度読み込む</button>';}
 }
 function renderAdminCoupons(){
   const r=adminCoupons; if(!r)return;
@@ -10456,7 +10560,8 @@ async function loadMyCoupons(){
   }catch(e){el.innerHTML='<p class="mut">クーポンを読み込めませんでした</p>';}
 }
 window.showMyCoupon=barcode=>{
-  const c=(window._myCoupons||[]).find(x=>x.barcode===barcode); if(!c)return;
+  const c=(window._myCoupons||[]).find(x=>x.barcode===barcode);
+  if(!c){msg('クーポンが見つかりません。マイページを更新してからもう一度開いてください');return;}
   /* 表示だけの確認画面：2回押しでもここでは使用にならない（店頭で読み取って確定したときだけ） */
   openCouponConfirm({coupon:c,note:'店員にこのバーコードを読み取ってもらってください。60秒で消えます（開き直せます）',
     onConfirm:()=>{msg('クーポンを閉じました。使用として数えるのは、店頭で読み取って確定したときだけです',1);},
@@ -10533,10 +10638,11 @@ function couponUpliftText(a){
 function showAdminSec(id){
   if(!document.getElementById(id))id='aSecMembers';
   adminSec=id;
+  /* §168 クーポン等が開かない対策：先に画面を表示してから読み込む（読み込みエラーで開かなくならない） */
+  document.querySelectorAll('#adminBody>div[id^="aSec"]').forEach(el=>el.classList.toggle('hidden',el.id!==id));
   if(id==='aSecAnalytics'&&adminToken)loadBuybackAnalytics();
   if(id==='aSecPriceSheet')renderPriceSheetPicker();
-  if(id==='aSecCoupons')loadAdminCoupons();
-  document.querySelectorAll('#adminBody>div[id^="aSec"]').forEach(el=>el.classList.toggle('hidden',el.id!==id));
+  if(id==='aSecCoupons'){try{loadAdminCoupons();}catch(e){msg('クーポンを読み込めませんでした：'+esc(e&&e.message||e));}}
   /* 読み取り欄は使う画面（カード管理・お客様一覧・店頭査定）だけに表示する */
   const scanPanel=document.getElementById('aScanPanel');
   if(scanPanel)scanPanel.classList.toggle('hidden',!(id==='aSecCards'||id==='aSecMembers'));
@@ -10547,7 +10653,7 @@ function showAdminSec(id){
   if(queuePanel){queuePanel.classList.toggle('hidden',!(id==='aSecApps'||id==='aSecMembers'));if(adminData)renderAssessQueue();}
   document.querySelectorAll('#adminNav button[data-t]').forEach(b=>b.classList.toggle('on',b.dataset.t===id));
 }
-document.querySelectorAll('#adminNav button[data-t]').forEach(b=>b.onclick=()=>{showAdminSec(b.dataset.t);closeAdminDrawer();window.scrollTo(0,0);});
+document.querySelectorAll('#adminNav button[data-t]').forEach(b=>b.onclick=()=>{closeAdminDrawer();try{showAdminSec(b.dataset.t);}catch(e){msg('画面を開けませんでした：'+esc(e&&e.message||e));}window.scrollTo(0,0);});
 
 updateCartCount();
 updateDrawerFavCount();
