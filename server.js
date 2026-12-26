@@ -689,6 +689,8 @@ function loadDB() {
       if (a.signature === undefined) a.signature = null;
       if (a.acceptedAt === undefined) a.acceptedAt = null;
       if (a.paperSignedAt === undefined) a.paperSignedAt = null;
+      if (a.tabletSignedAt === undefined) a.tabletSignedAt = null;
+      if (a.paperCopyChoice === undefined) a.paperCopyChoice = null;
       // 店頭で買取する物が無い場合の身分証確認・返却完了（§103）。旧申込は未確認
       if (a.idCheckedAt === undefined) a.idCheckedAt = null;
       if (a.returnedCompletedAt === undefined) a.returnedCompletedAt = null;
@@ -817,7 +819,7 @@ function getSession(req, kind) {
    スタッフは名前＋パスワード（ハッシュのみ保存）で、設定変更・キー・データ削除は不可。
    セッション ownerId は 'owner'（旧 'admin' も互換）かスタッフID。無効化したスタッフの
    セッションは即座に無効になる。操作ログは管理APIの変更系（POST/PUT/DELETE）と
-   ログイン・拒否を、本文（パスワード・キー等）を残さずに記録する（直近500件） */
+   ログイン・拒否を、本文（パスワード・キー等）を残さずに記録する（直近500件、超えた分は古いものから消える） */
 function ensureStaffAccounts(){
   if(!Array.isArray(db.staffAccounts)) db.staffAccounts=[];
   if(!Array.isArray(db.adminOperationLog)) db.adminOperationLog=[];
@@ -837,9 +839,92 @@ function logAdminOperation(actor,method,path,status,note){
     db.adminOperationLog.unshift({id:uid(),at:new Date().toISOString(),
       actorRole:actor?actor.role:'unknown',actorId:actor?actor.id:'',actorName:actor?actor.name:'',
       method:String(method||''),path:String(path||'').slice(0,200),status:Number(status)||0,note:String(note||'').slice(0,100)});
-    if(db.adminOperationLog.length>500) db.adminOperationLog.length=500;
+    if(db.adminOperationLog.length>500) db.adminOperationLog.length=500; /* 上限500件、超えた分は古いものから消える（重くしないため増やさない。§150） */
     saveDB();
   }catch{}
+}
+
+/* ---- 新しい端末での管理ログイン通知（§151） ----
+   端末判定はブラウザの localStorage に保存する端末ID（ログイン時に送信）で行い、
+   サーバーにはハッシュだけを保存する。オーナーの初回端末は基準として記録するだけ
+   （通知なし）。スタッフの初回端末と、それ以外の新しい端末は未確認通知として残し、
+   管理画面上部のバナーでオーナーが気づけるようにする（確認したら消える）。
+   メールは店舗宛て通知先＋Resend設定がある場合だけ補助で送る。重くしないため
+   記録済み端末は1アカウント20件、未確認通知は直近50件まで */
+function ensureAdminDevices(){
+  if(!Array.isArray(db.adminKnownDevices)) db.adminKnownDevices=[];
+  if(!Array.isArray(db.adminDeviceAlerts)) db.adminDeviceAlerts=[];
+}
+function adminUaSummary(ua){
+  const s=String(ua||'');
+  if(!s) return '端末情報なし';
+  const os=/iPhone/.test(s)?'iPhone':/iPad/.test(s)?'iPad':/Android/.test(s)?'Android':/Macintosh|Mac OS/.test(s)?'Mac':/Windows/.test(s)?'Windows':/Linux/.test(s)?'Linux':'その他';
+  const br=/Edg\//.test(s)?'Edge':/CriOS|Chrome\//.test(s)?'Chrome':/FxiOS|Firefox\//.test(s)?'Firefox':/Safari\//.test(s)?'Safari':'ブラウザ不明';
+  return os+' / '+br;
+}
+function deviceNotifyStatus(){
+  try{
+    const s=normalizeEmailSettings();
+    return {destinationSet:!!s.adminEmail, emailEnabled:!!(s.enabled&&s.apiKey&&s.fromAddress),
+      ready:!!(s.enabled&&s.apiKey&&s.fromAddress&&s.adminEmail)};
+  }catch{ return {destinationSet:false,emailEnabled:false,ready:false}; }
+}
+/* ログイン成功時に呼ぶ。戻り値 note は操作ログに残す文言 */
+function checkAdminDeviceLogin(req,actor,deviceIdRaw){
+  try{
+    ensureAdminDevices();
+    const actorKey=actor.role==='owner'?'owner':actor.id;
+    const ua=String((req.headers&&req.headers['user-agent'])||'').slice(0,300);
+    const now=new Date().toISOString();
+    const raw=typeof deviceIdRaw==='string'?deviceIdRaw.trim():'';
+    const valid=/^[A-Za-z0-9_-]{16,80}$/.test(raw);
+    const mine=db.adminKnownDevices.filter(d=>d.actorKey===actorKey);
+    if(valid){
+      const hash=sha256('admin-device:'+raw);
+      const known=mine.find(d=>d.deviceHash===hash);
+      if(known){ known.lastSeenAt=now; known.ua=ua; known.actorName=actor.name; saveDB(); return {note:'ログイン'}; }
+      db.adminKnownDevices.push({id:uid(),actorKey,actorRole:actor.role,actorName:actor.name,deviceHash:hash,ua,firstSeenAt:now,lastSeenAt:now});
+      const over=db.adminKnownDevices.filter(d=>d.actorKey===actorKey)
+        .sort((a,b)=>String(a.lastSeenAt).localeCompare(String(b.lastSeenAt)));
+      while(over.length>20){ const old=over.shift(); db.adminKnownDevices=db.adminKnownDevices.filter(d=>d.id!==old.id); }
+      if(actor.role==='owner'&&mine.length===0){ saveDB(); return {note:'ログイン（初回端末を基準として記録）'}; }
+    }else if(actor.role==='owner'&&mine.length===0){
+      return {note:'ログイン（端末IDなし・基準未記録）'};
+    }
+    /* 新しい端末（または端末IDなし）→ 未確認通知＋補助メール */
+    const alert={id:uid(),at:now,actorRole:actor.role,actorId:actor.id,actorName:actor.name,
+      ua,uaSummary:adminUaSummary(ua),deviceIdMissing:!valid,readAt:null,emailed:false};
+    db.adminDeviceAlerts.unshift(alert);
+    if(db.adminDeviceAlerts.length>50) db.adminDeviceAlerts.length=50;
+    saveDB();
+    try{
+      const st=deviceNotifyStatus();
+      if(st.ready){
+        const s=normalizeEmailSettings();
+        const when=new Date(now).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'});
+        alert.emailed=queueEmail({event:'adminNewDeviceLogin',to:s.adminEmail,
+          subject:'【'+'買取サイト'+'】新しい端末で管理ログインがありました',
+          text:'新しい端末で管理ログインがありました。心当たりがない場合は、管理パスワードの変更とスタッフの無効化を検討してください。\n\n'
+            +'誰：'+actor.name+'（'+(actor.role==='owner'?'オーナー':'スタッフ')+'）\n'
+            +'いつ：'+when+'\nサイト：'+'買取サイト'+'（'+((db.settings&&db.settings.shopName)||'')+'）\n'
+            +'端末：'+alert.uaSummary+(valid?'':'（端末IDなし）')+'\n'
+            +'詳細（User-Agent）：'+(ua||'なし')+'\n\n'
+            +'管理画面を開くと上部に未確認通知が表示されます。確認したら「確認しました」で消えます。'});
+        if(alert.emailed) saveDB();
+      }
+    }catch{}
+    return {note:'ログイン（新しい端末・オーナーへ通知）'};
+  }catch{ return {note:'ログイン'}; }
+}
+function adminDeviceAlertsView(){
+  ensureAdminDevices();
+  return db.adminDeviceAlerts.slice(0,50).map(a=>({id:a.id,at:a.at,actorRole:a.actorRole,actorName:a.actorName,
+    uaSummary:a.uaSummary||adminUaSummary(a.ua),deviceIdMissing:!!a.deviceIdMissing,readAt:a.readAt||null,emailed:!!a.emailed}));
+}
+function adminKnownDevicesView(){
+  ensureAdminDevices();
+  return db.adminKnownDevices.slice().sort((a,b)=>String(b.lastSeenAt).localeCompare(String(a.lastSeenAt)))
+    .map(d=>({actorRole:d.actorRole,actorName:d.actorName,uaSummary:adminUaSummary(d.ua),firstSeenAt:d.firstSeenAt,lastSeenAt:d.lastSeenAt}));
 }
 /* スタッフに禁止する操作：設定変更・キー・データ削除・スタッフ管理・リセット類 */
 function staffForbidden(method,path){
@@ -1526,9 +1611,9 @@ function buildApplication(body, memberId, channel) {
     taxableBase: 0, taxAmount: 0,
     // ランク買取アップ率は査定保存時に会員の現在ランクで確定する（申込時点では未確定）
     rankTierId: null, rankTierName: '', rankBonusPercent: 0,
-    signature: null, acceptedAt: null, paperSignedAt: null, paymentMethod: null,
+    signature: null, acceptedAt: null, paperSignedAt: null, tabletSignedAt: null, paperCopyChoice: null, paymentMethod: null,
     idCheckedAt: null, returnedCompletedAt: null,
-    paymentPhotos: [], paidAt: null, paymentAmountMemo: null, paidAmount: null,
+    paymentPhotos: [], paidAt: null, paymentAmountMemo: null, paidAmount: null, assessRev: 0,
   };
   assignStoreTicketNumber(app, now); // 店頭は日本時間の日付ごとに1番から（郵送は付けない）
   db.applications.push(app);
@@ -1611,6 +1696,39 @@ function applySignatureAccept(app, signature, paymentMethod) {
   return null;
 }
 /* 査定への辞退：全明細を「返送待ち」にし、管理側の返送一覧で返送作業を追えるようにする */
+/* 同時編集対策（§155）：申込ごとの査定リビジョン。査定保存・明細追加・備考/写真・
+   辞める枚数の変更で増え、古い画面からの査定保存（baseRev不一致）は409で止める。
+   単一プロセス前提（Render 1台）では、本文読み込み後の再判定＋同期処理で
+   状態遷移の二重実行も防げる */
+function assessRevOf(app){ return Number.isInteger(app && app.assessRev) ? app.assessRev : 0; }
+function bumpAssessRev(app){ app.assessRev = assessRevOf(app) + 1; return app.assessRev; }
+/* 担当者ロック（§155）：同じお客様の申込を2人が同時に査定しないための担当表示。
+   メモリ上のみ（再起動で消える＝詰まらない）。ハートビートが途絶えたら自動解放。
+   オーナーは強制解除でき、操作自体もロックで止められない */
+const ASSESS_LOCK_TTL_MS = Math.max(1000, parseInt(process.env.ASSESS_LOCK_TTL_MS, 10) || 90000);
+const assessLocks = new Map(); // appId -> {actorKey, actorId, actorName, role, since, lastSeen}
+function assessLockOf(appId) {
+  const l = assessLocks.get(appId);
+  if (!l) return null;
+  if (Date.now() - l.lastSeen > ASSESS_LOCK_TTL_MS) { assessLocks.delete(appId); return null; }
+  return l;
+}
+function assessLockView(appId, actor) {
+  const l = assessLockOf(appId);
+  if (!l) return null;
+  return { name: l.actorName, role: l.role, since: new Date(l.since).toISOString(),
+    mine: !!actor && l.actorKey === actor.role + ':' + actor.id };
+}
+/* 他のスタッフが担当中の申込への変更操作を止める。担当なし・自分・オーナーは通す */
+function checkAssessLock(req, res, app) {
+  const actor = req.adminActor || adminActorOf(req);
+  if (!actor || actor.role === 'owner') return true;
+  const l = assessLockOf(app.id);
+  if (!l || l.actorKey === actor.role + ':' + actor.id) return true;
+  send(res, 409, { ok: false, code: 'assess-locked', lock: assessLockView(app.id, actor),
+    error: l.actorName + 'がこの申込を査定中です。同じお客様を2人で査定しないよう、終わるまで待ってください' });
+  return false;
+}
 function applyDecline(app) {
   app.status = '辞退（返送）';
   for (const x of app.assessmentItems || []) { x.returnStatus = '返送待ち'; x.declineQty = assessQty(x); }
@@ -2250,7 +2368,7 @@ function linkAdminView() {
   };
 }
 const LINK_MEMBER_TYPES = ['activity', 'points', 'profile', 'withdrawn', 'member-upsert'];
-const LINK_INVENTORY_TYPES = ['inventory-in', 'inventory-reversal', 'stock-update'];
+const LINK_INVENTORY_TYPES = ['inventory-in', 'inventory-reversal', 'inventory-reduce', 'stock-update'];
 function linkTypeEnabled(type) {
   const L = linkSettings();
   if (LINK_MEMBER_TYPES.includes(type)) return L.memberEnabled;
@@ -2725,6 +2843,68 @@ route('POST', '/api/admin/link/retry', async (req, res) => {
   saveDB();
   await processLinkOutbox(true);
   send(res, 200, { ok: true, link: linkAdminView() });
+});
+/* 連携在庫の手動減算（§150）：買取管理の「販売サイトの連携在庫」一覧から、
+   買取して販売サイトへ連携された在庫の数量だけを少し減らす。
+   買取の申込・取引記録・支払い記録、販売商品自体は消さない（全部減らすと在庫0）。
+   アウトボックスではなく同期送信し、結果が分かるまで待つ。イベントIDで冪等なので、
+   応答が途中で切れた場合は同じIDで1回だけ確認し、二重に減らさない。
+   スタッフは staffForbidden で /api/admin/link 配下が禁止のためオーナーのみ。
+   操作は adminOperationLog に誰が・いつ・何を何点減らしたか残る（販売側にも残る） */
+route('POST', '/api/admin/link/stock-reduce', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const b = await readBody(req);
+  const linkKey = String(b.linkKey || '').slice(0, 200);
+  const qty = Number(b.qty);
+  const L = linkSettings();
+  if (!linkConfigured() || !L.inventoryEnabled) {
+    return send(res, 400, { ok: false, error: '在庫連携が無効・未接続のため操作できません。在庫は変更されていません' });
+  }
+  const base = linkPeerUrlValid(L.peerUrl);
+  if (!base) return send(res, 400, { ok: false, error: '相手サイトURLが不正です。在庫は変更されていません' });
+  ensureLink();
+  const row = db.linkStockMirror.find((r) => r.linkKey === linkKey);
+  if (!linkKey || !row) return send(res, 404, { ok: false, error: '連携在庫にその商品が見つかりません。在庫は変更されていません' });
+  if (!Number.isInteger(qty) || qty < 1 || qty > 9999) {
+    return send(res, 400, { ok: false, error: '減らす数量は1以上の整数で入力してください。在庫は変更されていません' });
+  }
+  if (qty > row.stock) {
+    return send(res, 400, { ok: false, error: '在庫が足りません（現在 ' + row.stock + ' 点）。在庫は変更されていません' });
+  }
+  const actor = req.adminActor || adminActorOf(req) || { role: 'owner', id: 'owner', name: 'オーナー' };
+  const eventId = 'buyback-inventory-reduce-' + uid();
+  const payload = { linkKey, qty, actorRole: actor.role, actorName: actor.name };
+  let r = null;
+  let lastErr = null;
+  for (let attempt = 0; attempt < 2 && !r; attempt++) {
+    try {
+      r = await linkHttpPost(base + '/api/link/event', L.secret, { eventId, type: 'inventory-reduce', payload, source: LINK_SITE });
+    } catch (e) {
+      lastErr = e;
+      /* 相手がエラーを返した（在庫不足・連携無効等）場合は変更されていないことが確定。
+         接続自体の失敗だけ、同じイベントIDで1回確認する（二重減算は冪等で防ぐ） */
+      if (/在庫|連携|不正|見つかりません|トークン/.test(String(e && e.message || ''))) break;
+    }
+  }
+  if (!r) {
+    const msg = String(lastErr && lastErr.message || '接続できませんでした').slice(0, 300);
+    req.adminLogNote = '連携在庫減算に失敗「' + (row.name || linkKey) + '」-' + qty + '点：' + msg;
+    L.lastError = msg; saveDB();
+    return send(res, 502, { ok: false, error: '在庫を減らせませんでした：' + msg, link: linkAdminView() });
+  }
+  if (r.duplicate) {
+    /* 1回目で適用済みだった場合。正確な残数は販売側からの在庫状況（stock-update）で届くため、
+       ここではミラーを推測で書き換えず、再取得を促す */
+    req.adminLogNote = '連携在庫減算「' + (row.name || linkKey) + '」-' + qty + '点（適用済みを確認）';
+    L.lastSyncAt = new Date().toISOString(); L.lastError = ''; saveDB();
+    return send(res, 200, { ok: true, duplicate: true, reduced: qty, link: linkAdminView() });
+  }
+  row.stock = Math.max(0, Math.floor(Number(r.stock) || 0));
+  row.updatedAt = new Date().toISOString();
+  req.adminLogNote = '連携在庫減算「' + (row.name || linkKey) + '」' + r.before + '点→' + r.stock + '点（-' + qty + '）';
+  L.lastSyncAt = new Date().toISOString(); L.lastError = '';
+  saveDB();
+  send(res, 200, { ok: true, before: r.before, reduced: qty, stock: r.stock, link: linkAdminView() });
 });
 /* 既存会員を今すぐ同期（一括同期）：ログインしない既存会員は通常のログイン同期では
    相手サイトに作られないため、管理画面から全会員（退会済みを除く）を一括送信する。
@@ -3328,6 +3508,7 @@ route('POST', '/api/member/applications/:id/respond', async (req, res, p) => {
   if (!app) return send(res, 404, { ok: false, error: '申込が見つかりません' });
   if (app.status !== '査定額提示済み') return send(res, 400, { ok: false, error: '査定額の提示後にのみ応答できます' });
   const b = await readBody(req);
+  if (app.status !== '査定額提示済み') return send(res, 409, { ok: false, code: 'conflict', error: 'この申込は既に処理されています（状態：' + app.status + '）。画面を更新して確認してください' });
   if (b.action === 'accept') {
     // 店頭買取はお客様の画面でサインしない（§103）。確定票（店用）への紙サインのみ。
     // デジタルサインは郵送買取だけ。古い画面から送られてもサーバーで止める
@@ -3640,6 +3821,7 @@ route('POST', '/api/admin/setup', async (req, res) => {
   const b = await readBody(req);
   if (!b.password || String(b.password).length < 4) return send(res, 400, { ok: false, error: '4文字以上のパスワードを設定してください' });
   db.settings.adminPassHash = hashPassword(b.password); saveDB();
+  checkAdminDeviceLogin(req, { role: 'owner', id: 'owner', name: 'オーナー' }, b.deviceId);
   send(res, 200, { ok: true, token: createSession('admin', 'owner') });
 });
 route('POST', '/api/admin/login', async (req, res) => {
@@ -3652,7 +3834,8 @@ route('POST', '/api/admin/login', async (req, res) => {
     }
     st.lastLoginAt = new Date().toISOString(); saveDB();
     const actor = { role: 'staff', id: st.id, name: st.name };
-    logAdminOperation(actor, 'POST', '/api/admin/login', 200, 'ログイン');
+    const dev = checkAdminDeviceLogin(req, actor, b.deviceId);
+    logAdminOperation(actor, 'POST', '/api/admin/login', 200, dev.note);
     return send(res, 200, { ok: true, token: createSession('admin', st.id), actor });
   }
   if (!verifyPassword(b.password || '', db.settings.adminPassHash)) {
@@ -3660,13 +3843,38 @@ route('POST', '/api/admin/login', async (req, res) => {
     return send(res, 401, { ok: false, error: 'パスワードが違います' });
   }
   const actor = { role: 'owner', id: 'owner', name: 'オーナー' };
-  logAdminOperation(actor, 'POST', '/api/admin/login', 200, 'ログイン');
+  const dev = checkAdminDeviceLogin(req, actor, b.deviceId);
+  logAdminOperation(actor, 'POST', '/api/admin/login', 200, dev.note);
   send(res, 200, { ok: true, token: createSession('admin', 'owner'), actor });
 });
 /* スタッフ管理（オーナーのみ）：追加・有効/無効・パスワード再設定・操作ログ */
 route('GET', '/api/admin/staff', async (req, res) => {
   if (!needOwner(req, res)) return;
-  send(res, 200, { ok: true, staff: ensureStaffAccounts().map(staffView), log: (db.adminOperationLog || []).slice(0, 100) });
+  const q = new URL(req.url, 'http://localhost').searchParams;
+  const logLimit = Math.min(500, Math.max(1, parseInt(q.get('logLimit'), 10) || 100));
+  const log = db.adminOperationLog || [];
+  send(res, 200, { ok: true, staff: ensureStaffAccounts().map(staffView), log: log.slice(0, logLimit), logTotal: log.length, logLimit,
+    deviceAlerts: adminDeviceAlertsView(), knownDevices: adminKnownDevicesView(), deviceNotify: deviceNotifyStatus() });
+});
+/* 新しい端末ログインの未確認通知を確認済みにする／記録済み端末リセット（オーナーのみ、§151） */
+route('POST', '/api/admin/device-alerts/read', async (req, res) => {
+  if (!needOwner(req, res)) return;
+  ensureAdminDevices();
+  const now = new Date().toISOString();
+  let n = 0;
+  for (const a of db.adminDeviceAlerts) if (!a.readAt) { a.readAt = now; n++; }
+  req.adminLogNote = '新しい端末ログイン通知を確認（' + n + '件）';
+  saveDB();
+  send(res, 200, { ok: true, read: n });
+});
+route('DELETE', '/api/admin/known-devices', async (req, res) => {
+  if (!needOwner(req, res)) return;
+  ensureAdminDevices();
+  const n = db.adminKnownDevices.length;
+  db.adminKnownDevices = [];
+  req.adminLogNote = '記録済み端末をリセット（' + n + '件）';
+  saveDB();
+  send(res, 200, { ok: true, cleared: n });
 });
 route('POST', '/api/admin/staff', async (req, res) => {
   if (!needOwner(req, res)) return;
@@ -3702,6 +3910,19 @@ route('POST', '/api/admin/staff/:id', async (req, res, p) => {
   saveDB();
   send(res, 200, { ok: true, staff: staffView(st) });
 });
+/* スタッフ削除（オーナーのみ、§150）：辞めたスタッフ用。アカウントとセッションは即無効になるが、
+   操作ログ（adminOperationLog）は消さず、名前もログに残る。無効化は従来どおり別に残す */
+route('DELETE', '/api/admin/staff/:id', async (req, res, p) => {
+  if (!needOwner(req, res)) return;
+  const st = ensureStaffAccounts().find((x) => x.id === p.id);
+  if (!st) return send(res, 404, { ok: false, error: 'スタッフが見つかりません' });
+  db.staffAccounts = db.staffAccounts.filter((x) => x.id !== st.id);
+  ensureAdminDevices(); db.adminKnownDevices = db.adminKnownDevices.filter((d) => d.actorKey !== st.id);
+  db.sessions = db.sessions.filter((x) => !(x.kind === 'admin' && x.ownerId === st.id));
+  req.adminLogNote = 'スタッフ削除「' + st.name + '」（操作ログは保持）';
+  saveDB();
+  send(res, 200, { ok: true, deleted: { id: st.id, name: st.name } });
+});
 /* 2段階認証（メールコード方式）は廃止済み。旧エンドポイントは 410 で拒否する */
 route('POST', '/api/admin/login/verify', mailAuthGone);
 route('POST', '/api/admin/login/resend', mailAuthGone);
@@ -3735,7 +3956,7 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   const b = await readBody(req);
   if (!verifyPassword(b.currentPassword || '', db.settings.adminPassHash)) return send(res, 401, { ok: false, error: '現在のパスワードが違います' });
   const wipe = b.wipeData === true;
-  db.settings.adminPassHash = null; db.staffAccounts = []; db.adminOperationLog = [];
+  db.settings.adminPassHash = null; db.staffAccounts = []; db.adminOperationLog = []; db.adminKnownDevices = []; db.adminDeviceAlerts = [];
   // 2段階認証設定と管理用メールアドレスも初期化する（買い手が一から設定できるように）
   db.settings.mailAuthEnabled = false;
   db.settings.adminEmail = '';
@@ -3850,7 +4071,7 @@ route('POST', '/api/admin/duplicate-reset', async (req, res) => {
     buybackPointEarnPoints: linkBefore.buybackPointEarnPoints,
   };
   // ---- 店舗固有情報・秘密情報の消去 ----
-  db.settings.adminPassHash = null; db.staffAccounts = []; db.adminOperationLog = []; // 次に管理画面を開いた方が新規設定する（譲渡用リセットと同じ）
+  db.settings.adminPassHash = null; db.staffAccounts = []; db.adminOperationLog = []; db.adminKnownDevices = []; db.adminDeviceAlerts = []; // 次に管理画面を開いた方が新規設定する（譲渡用リセットと同じ）
   db.settings.mailAuthEnabled = false;
   db.settings.adminEmail = '';
   db.mailCodes = [];
@@ -4193,6 +4414,7 @@ route('GET', '/api/admin/overview', async (req, res) => {
           memberRankBonusPercent: mem && !mem.withdrawn ? rankFor(a.memberId).tier.bonusPercent : 0,
           // 申込時点の照合用：申込した会員の本人確認ステータス（退会済み・ゲストは null）
           memberIdVerifyStatus: mem && !mem.withdrawn ? ((mem.idVerify && mem.idVerify.status) || 'none') : null,
+          assessLock: assessLockView(a.id, adminActor),
         };
       }),
     members: db.members.map((m) => {
@@ -4312,6 +4534,36 @@ route('POST', '/api/admin/members/:memberId/applications', async (req, res, p) =
   if (error) return send(res, 400, { ok: false, error });
   send(res, 200, { ok: true, number: app.number, application: { ...app, payableAmount: payableAmount(app), memberNumber: m.memberNumber || '' } });
 });
+/* 担当者ロックの取得・ハートビート・解放（§155）。開いたスタッフが担当になり、
+   他のスタッフが同じ申込を開こうとすると409で止まる。離れて90秒で自動解放。
+   オーナーは force-release で解除できる */
+route('POST', '/api/admin/applications/:id/lock', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const app = db.applications.find((a) => a.id === p.id);
+  if (!app) return send(res, 404, { ok: false, error: '申込が見つかりません' });
+  const actor = req.adminActor;
+  const b = await readBody(req);
+  const action = String(b.action || 'acquire');
+  const cur = assessLockOf(app.id);
+  const mine = cur && cur.actorKey === actor.role + ':' + actor.id;
+  if (action === 'release') {
+    if (cur && (mine || actor.role === 'owner')) assessLocks.delete(app.id);
+    return send(res, 200, { ok: true, lock: assessLockView(app.id, actor) });
+  }
+  if (action === 'force-release') {
+    if (actor.role !== 'owner') return send(res, 403, { ok: false, error: '担当の強制解除はオーナーのみできます' });
+    assessLocks.delete(app.id);
+    return send(res, 200, { ok: true, lock: null });
+  }
+  if (cur && !mine) {
+    return send(res, 409, { ok: false, code: 'assess-locked', lock: assessLockView(app.id, actor),
+      error: cur.actorName + 'がこの申込を査定中です。同じお客様を2人で査定しないよう、終わるまで待ってください' });
+  }
+  const now = Date.now();
+  assessLocks.set(app.id, { actorKey: actor.role + ':' + actor.id, actorId: actor.id,
+    actorName: actor.name, role: actor.role, since: cur ? cur.since : now, lastSeen: now });
+  send(res, 200, { ok: true, lock: assessLockView(app.id, actor) });
+});
 /* 適格請求書発行事業者の申告を管理画面で記録・修正する（§144）。
    店頭受付はスキャン即受付で未確認のまま作られるため、店頭で聞いてここで入れる。
    オンライン申込の申告ミスの修正にも使う。未確認（null）へ戻すこともできる */
@@ -4333,10 +4585,12 @@ route('POST', '/api/admin/applications/:id/accept-signature', async (req, res, p
   if (!needAdmin(req, res)) return;
   const app = db.applications.find((a) => a.id === p.id);
   if (!app) return send(res, 404, { ok: false, error: '申込が見つかりません' });
-  // 店頭は紙サインのみ（§103）。店舗端末のデジタルサインも受け付けない（郵送のみ）
-  if (app.method === 'store') return send(res, 400, { ok: false, error: '店頭買取は紙サインのみです。確定票（店用）にサインをもらって「紙サイン済み・完了にする」を押してください' });
+  if (!checkAssessLock(req, res, app)) return;
+  // 店頭のデジタルサインはタブレット完結フロー専用エンドポイント（§156）から受け付ける
+  if (app.method === 'store') return send(res, 400, { ok: false, error: '店頭買取のサインはタブレット完結フロー（または紙サイン）で記録してください' });
   if (app.status !== '査定額提示済み') return send(res, 400, { ok: false, error: '査定額の提示後にのみ承諾できます' });
   const b = await readBody(req);
+  if (app.status !== '査定額提示済み') return send(res, 409, { ok: false, code: 'conflict', error: '他のスタッフが先に処理しました（状態：' + app.status + '）。画面を更新して確認してください' });
   const pm = resolvePaymentMethod(app, b.paymentMethod, 'bank');
   if (pm.error) return send(res, 400, { ok: false, error: pm.error });
   // 現金でその場完了する場合は、辞める分を返した確認が全て揃っていること（紙サインと同じ）
@@ -4351,8 +4605,52 @@ route('POST', '/api/admin/applications/:id/accept-signature', async (req, res, p
   if (err) return send(res, 400, { ok: false, error: err });
   importMemberBankForTransfer(app, pm.method);
   saveNow(); // サイン・紙サイン完了は応答前にDBへ確実に書く
-  if (app.status === '支払い完了') emailApplicationPaid(app);
+  if (app.status === '支払い完了') { assessLocks.delete(app.id); emailApplicationPaid(app); }
   send(res, 200, { ok: true, application: { ...app, payableAmount: payableAmount(app) } });
+});
+/* タブレット完結フローでのサイン承諾（§156・店頭のみ）：査定結果→辞める選択→確認→
+   紙いる/いらない選択→タブレット画面にサイン、の最後に呼ばれる。サイン画像は
+   郵送と同じ app.signature に保存され取引記録（帳簿）に残る。紙の選択
+   （paperNeeded=true=お客様用＋店用の2枚／false=店用1枚）も記録する。
+   辞める分は店頭で返すため、支払い方法によらず返却確認済みであることを検証する。
+   現金＝その場で支払い完了（レジ・金種入力は紙サインと同じ）、振込＝振込待ち */
+route('POST', '/api/admin/applications/:id/accept-tablet', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const app = db.applications.find((a) => a.id === p.id);
+  if (!app) return send(res, 404, { ok: false, error: '申込が見つかりません' });
+  if (!checkAssessLock(req, res, app)) return;
+  if (app.method !== 'store') return send(res, 400, { ok: false, error: 'タブレット完結フローは店頭買取のみです。郵送買取はお客様のサイン承諾を使ってください' });
+  if (app.status !== '査定額提示済み') return send(res, 400, { ok: false, error: '査定額の提示後にのみタブレットで承諾できます' });
+  if (hasNothingToBuy(app)) return send(res, 400, { ok: false, error: '買取する物が無いためサインは不要です。身分証で本人確認して「身分証を確認して返却完了にする」を押してください' });
+  const b = await readBody(req);
+  if (app.status !== '査定額提示済み') return send(res, 409, { ok: false, code: 'conflict', error: '他のスタッフが先に処理しました（状態：' + app.status + '）。二重に完了はしていません。画面を更新して確認してください' });
+  if (!checkAssessLock(req, res, app)) return;
+  const pm = resolvePaymentMethod(app, b.paymentMethod, 'cash');
+  if (pm.error) return send(res, 400, { ok: false, error: pm.error });
+  if (typeof b.paperNeeded !== 'boolean')
+    return send(res, 400, { ok: false, error: '明細の紙がいるかどうかを選んでください' });
+  const confirmed = new Set((Array.isArray(b.returnedIndexes) ? b.returnedIndexes : []).map((x) => parseInt(x, 10)));
+  const declined = (app.assessmentItems || []).map((x, i) => ({ x, i })).filter(({ x }) => x.returnStatus);
+  const unconfirmed = declined.filter(({ x, i }) => x.returnStatus !== '返送済み' && !confirmed.has(i));
+  if (unconfirmed.length) return send(res, 400, { ok: false, error: `辞めるカードを返したか確認してください（未確認 ${unconfirmed.reduce((n, { x }) => n + assessDeclineQty(x), 0)} 枚）` });
+  const err = applySignatureAccept(app, b.signature, pm.method);
+  if (err) return send(res, 400, { ok: false, error: err });
+  for (const { x } of declined) x.returnStatus = '返送済み';
+  app.tabletSignedAt = app.acceptedAt;
+  app.paperCopyChoice = b.paperNeeded ? 'customer-and-shop' : 'shop-only';
+  importMemberBankForTransfer(app, pm.method);
+  saveNow(); // サイン完了は応答前にDBへ確実に書く
+  if (app.status === '支払い完了' || app.status === '返送済み') assessLocks.delete(app.id);
+  if (app.status === '支払い完了') emailApplicationPaid(app);
+  const drawerJob = maybeKickDrawerForCashBuyback(app);
+  ensureCashRegister();
+  const cashPayoutAmount = app.paidAmount != null ? app.paidAmount : payableAmount(app);
+  const cashDenominationPrompt = !!db.settings.cashRegister.denominationPromptOnCashBuyback
+    && app.method === 'store' && app.paymentMethod === 'cash' && app.status === '支払い完了'
+    && !hasNothingToBuy(app) && cashPayoutAmount > 0
+    && !db.cashEntries.some((e) => e.type === 'buyback-payout' && e.applicationId === app.id);
+  req.adminLogNote = 'タブレットサイン承諾（紙：' + (b.paperNeeded ? 'お客様用＋店用2枚' : '店用1枚') + '／' + (pm.method === 'cash' ? '現金' : '振込') + '）';
+  send(res, 200, { ok: true, drawerKickQueued: !!drawerJob, cashDenominationPrompt, cashPayoutAmount, application: { ...app, payableAmount: payableAmount(app) } });
 });
 /* 紙サイン済み・完了（店舗管理のみ）：確定・サイン用A4の店用に手書きサインをもらった場合、
    サイトでデジタルサインを書かなくてよい。辞める分がある場合は「返した」確認済みの明細
@@ -4364,10 +4662,12 @@ route('POST', '/api/admin/applications/:id/accept-paper', async (req, res, p) =>
   if (!needAdmin(req, res)) return;
   const app = db.applications.find((a) => a.id === p.id);
   if (!app) return send(res, 404, { ok: false, error: '申込が見つかりません' });
+  if (!checkAssessLock(req, res, app)) return;
   if (app.status !== '査定額提示済み') return send(res, 400, { ok: false, error: '査定額の提示後にのみ紙サインで完了できます' });
   // 買取する物が無い場合は紙サインも不要（§103）。身分証確認＋返却完了へ誘導する
   if (app.method === 'store' && hasNothingToBuy(app)) return send(res, 400, { ok: false, error: '買取する物が無いため紙サインは不要です。身分証で本人確認して「身分証を確認して返却完了にする」を押してください' });
   const b = await readBody(req);
+  if (app.status !== '査定額提示済み') return send(res, 409, { ok: false, code: 'conflict', error: '他のスタッフが先に処理しました（状態：' + app.status + '）。二重に完了はしていません。画面を更新して確認してください' });
   const pm = resolvePaymentMethod(app, b.paymentMethod, 'cash');
   if (pm.error) return send(res, 400, { ok: false, error: pm.error });
   const confirmed = new Set((Array.isArray(b.returnedIndexes) ? b.returnedIndexes : []).map((x) => parseInt(x, 10)));
@@ -4381,6 +4681,7 @@ route('POST', '/api/admin/applications/:id/accept-paper', async (req, res, p) =>
   applyAcceptedPayment(app, pm.method, now);
   importMemberBankForTransfer(app, pm.method);
   saveNow(); // サイン・紙サイン完了は応答前にDBへ確実に書く
+  if (app.status === '支払い完了' || app.status === '返送済み') assessLocks.delete(app.id);
   if (app.status === '支払い完了') emailApplicationPaid(app);
   const drawerJob = maybeKickDrawerForCashBuyback(app); // 現金完了でレジを開く（失敗しても完了は止めない）
   // 金種入力画面（§129）：設定ON・店頭現金・支払い完了・お支払い額>0・買取ありのときだけ出す。
@@ -4398,8 +4699,10 @@ route('POST', '/api/admin/applications/:id/decline', async (req, res, p) => {
   if (!needAdmin(req, res)) return;
   const app = db.applications.find((a) => a.id === p.id);
   if (!app) return send(res, 404, { ok: false, error: '申込が見つかりません' });
+  if (!checkAssessLock(req, res, app)) return;
   if (app.status !== '査定額提示済み') return send(res, 400, { ok: false, error: '査定額の提示後にのみ辞退できます' });
   applyDecline(app);
+  assessLocks.delete(app.id);
   saveDB();
   send(res, 200, { ok: true, application: { ...app, payableAmount: payableAmount(app) } });
 });
@@ -4411,12 +4714,15 @@ route('POST', '/api/admin/applications/:id/complete-return', async (req, res, p)
   if (!needAdmin(req, res)) return;
   const app = db.applications.find((a) => a.id === p.id);
   if (!app) return send(res, 404, { ok: false, error: '申込が見つかりません' });
+  if (!checkAssessLock(req, res, app)) return;
   if (app.method !== 'store') return send(res, 400, { ok: false, error: '郵送買取は返送一覧から返送作業を行ってください' });
   if (!['受付済み', '査定中', '査定額提示済み', '辞退（返送）'].includes(app.status))
     return send(res, 400, { ok: false, error: 'この申込は返却完了にできません（状態：' + app.status + '）' });
   if (!hasNothingToBuy(app))
     return send(res, 400, { ok: false, error: '買取する物が残っています。辞める分を全部選んでから返却完了にしてください' });
   const b = await readBody(req);
+  if (!['受付済み', '査定中', '査定額提示済み', '辞退（返送）'].includes(app.status) || !hasNothingToBuy(app))
+    return send(res, 409, { ok: false, code: 'conflict', error: '他のスタッフが先に処理しました（状態：' + app.status + '）。画面を更新して確認してください' });
   if (b.idChecked !== true)
     return send(res, 400, { ok: false, error: '身分証を見て本人であることを確認し、チェックを付けてください' });
   const confirmed = new Set((Array.isArray(b.returnedIndexes) ? b.returnedIndexes : []).map((x) => parseInt(x, 10)));
@@ -4428,6 +4734,7 @@ route('POST', '/api/admin/applications/:id/complete-return', async (req, res, p)
   app.idCheckedAt = now;
   app.returnedCompletedAt = now;
   app.status = '返送済み';
+  assessLocks.delete(app.id);
   saveNow();
   send(res, 200, { ok: true, application: { ...app, payableAmount: payableAmount(app) } });
 });
@@ -4727,12 +5034,16 @@ route('POST', '/api/admin/applications/:id/status', async (req, res, p) => {
   if (!needAdmin(req, res)) return;
   const app = db.applications.find((a) => a.id === p.id);
   if (!app) return send(res, 404, { ok: false, error: '申込が見つかりません' });
+  if (!checkAssessLock(req, res, app)) return;
   const b = await readBody(req);
   if (!STATUSES.includes(b.status)) return send(res, 400, { ok: false, error: '不正なステータスです' });
   // 支払い完了へは通常のステータス変更からは進めない（振込写真なしの完了を防ぐため、専用操作からのみ）
   if (b.status === '支払い完了') return send(res, 400, { ok: false, error: '支払い完了は「振込待ち一覧」から振込写真を添付して完了してください' });
   if (b.status === '査定額提示済み' && app.totalAmount == null) return send(res, 400, { ok: false, error: '先に査定を入力してください' });
    const wasPaid = app.status === '支払い完了';
+  // 支払い完了後に古い画面から査定前へ戻さない（辞退・キャンセル・返送済みへの取消は従来どおり可）
+  if (wasPaid && ['受付済み', '査定中', '査定額提示済み', '承諾済み', '成立・振込待ち', '振込手続き中'].includes(b.status))
+    return send(res, 409, { ok: false, code: 'conflict', error: 'この申込は支払い完了済みです。査定前の状態には戻せません。画面を更新して確認してください' });
 const prevAppStatus = app.status;
 app.status = b.status;
 if (wasPaid && INACTIVE.includes(b.status)) linkApplicationReversed(app);
@@ -4745,10 +5056,13 @@ route('POST', '/api/admin/applications/:id/complete-payment', async (req, res, p
   if (!needAdmin(req, res)) return;
   const app = db.applications.find((a) => a.id === p.id);
   if (!app) return send(res, 404, { ok: false, error: '申込が見つかりません' });
+  if (!checkAssessLock(req, res, app)) return;
   if (!['成立・振込待ち', '振込手続き中', '承諾済み'].includes(app.status)) return send(res, 400, { ok: false, error: '振込待ちの申込のみ振込完了にできます' });
   // 全明細が返送対象の申込は支払い対象が無いので振込完了できない（返送手続きを進めること）
   if (app.assessmentItems.length && app.assessmentItems.every((x) => assessItemAllDeclined(x))) return send(res, 400, { ok: false, error: '全てのカードが返送対象のため、振込完了はできません' });
   const b = await readBody(req);
+  if (!['成立・振込待ち', '振込手続き中', '承諾済み'].includes(app.status))
+    return send(res, 409, { ok: false, code: 'conflict', error: '他のスタッフが先に処理しました（状態：' + app.status + '）。二重に振込完了にはしていません。画面を更新して確認してください' });
   const photos = Array.isArray(b.photos) ? b.photos.map(imageUrlOrEmpty).filter(Boolean).slice(0, 6) : [];
   if (!photos.length) return send(res, 400, { ok: false, error: '振込完了には振込明細などの写真が必須です' });
   app.paymentPhotos = photos;
@@ -4760,6 +5074,7 @@ route('POST', '/api/admin/applications/:id/complete-payment', async (req, res, p
   app.paidAmount = app.paymentAmountMemo != null ? app.paymentAmountMemo : payableAmount(app);
    app.status = '支払い完了';
 linkApplicationPaid(app);
+assessLocks.delete(app.id);
 saveDB();
 emailApplicationPaid(app); // メール通知（支払い完了）
   send(res, 200, { ok: true, application: { ...app, payableAmount: payableAmount(app) } });
@@ -4773,6 +5088,7 @@ route('POST', '/api/admin/applications/:id/return-item', async (req, res, p) => 
   if (!needAdmin(req, res)) return;
   const app = db.applications.find((a) => a.id === p.id);
   if (!app) return send(res, 404, { ok: false, error: '申込が見つかりません' });
+  if (!checkAssessLock(req, res, app)) return;
   if (app.status === 'キャンセル') return send(res, 400, { ok: false, error: 'キャンセル済みの申込は変更できません' });
   const b = await readBody(req);
   const idx = parseInt(b.index, 10);
@@ -4833,6 +5149,7 @@ route('POST', '/api/admin/applications/:id/return-item', async (req, res, p) => 
       linkApplicationPaid(app);
     }
   }
+  bumpAssessRev(app);
   saveDB();
   send(res, 200, { ok: true, application: { ...app, payableAmount: payableAmount(app) } });
 });
@@ -4855,10 +5172,14 @@ route('POST', '/api/admin/applications/:id/items', async (req, res, p) => {
   if (!needAdmin(req, res)) return;
   const app = db.applications.find((a) => a.id === p.id);
   if (!app) return send(res, 404, { ok: false, error: '申込が見つかりません' });
+  if (!checkAssessLock(req, res, app)) return;
   if (!['受付済み', '査定額提示済み'].includes(app.status)) {
     return send(res, 400, { ok: false, error: `状態「${app.status}」の申込には明細を追加できません` });
   }
   const b = await readBody(req);
+  if (!['受付済み', '査定額提示済み'].includes(app.status)) {
+    return send(res, 409, { ok: false, code: 'conflict', error: `他のスタッフが先に処理しました（状態：${app.status}）。明細は追加していません。画面を更新して確認してください` });
+  }
   const listedItems = Array.isArray(b.items) ? b.items : [];
   const freeItems = (Array.isArray(b.freeItems) ? b.freeItems : []).filter((f) => f && String(f.name || '').trim());
   if (!listedItems.length && !freeItems.length) return send(res, 400, { ok: false, error: '追加するカードがありません' });
@@ -4902,6 +5223,7 @@ route('POST', '/api/admin/applications/:id/items', async (req, res, p) => {
     app.rankTierId = null; app.rankTierName = ''; app.rankBonusPercent = 0;
     app.status = '受付済み';
   }
+  bumpAssessRev(app);
   saveDB();
   send(res, 200, { ok: true, application: { ...app, payableAmount: payableAmount(app) } });
 });
@@ -4909,7 +5231,14 @@ route('POST', '/api/admin/applications/:id/assessment', async (req, res, p) => {
   if (!needAdmin(req, res)) return;
   const app = db.applications.find((a) => a.id === p.id);
   if (!app) return send(res, 404, { ok: false, error: '申込が見つかりません' });
+  if (!checkAssessLock(req, res, app)) return;
   const b = await readBody(req);
+  // 承諾・支払い・辞退・返送が済んだ申込は査定保存で巻き戻さない（古い画面対策）
+  if (!['受付済み', '査定中', '査定額提示済み'].includes(app.status))
+    return send(res, 409, { ok: false, code: 'conflict', error: 'この申込は既に「' + app.status + '」のため、査定は保存していません。画面を更新して確認してください' });
+  // 同じ申込を別のスタッフが先に更新していたら、古い画面の査定額・状態で上書きしない
+  if (b.baseRev !== undefined && b.baseRev !== null && Number(b.baseRev) !== assessRevOf(app))
+    return send(res, 409, { ok: false, code: 'assess-conflict', assessRev: assessRevOf(app), error: '他のスタッフがこの申込を更新しました。最新の内容を確認してから、もう一度保存してください（入力は画面に残しています）' });
   if (!Array.isArray(b.items) || b.items.length !== app.assessmentItems.length) return send(res, 400, { ok: false, error: '査定明細の件数が一致しません（明細ごとに必要です）' });
   let total = 0;
   app.assessmentItems = b.items.map((it, i) => {
@@ -4945,6 +5274,7 @@ route('POST', '/api/admin/applications/:id/assessment', async (req, res, p) => {
   }
    refreshAppTax(app);
 app.status = '査定額提示済み';
+bumpAssessRev(app);
 saveDB();
 emailAssessmentReady(app); // メール通知（査定結果）
   send(res, 200, { ok: true, application: { ...app, payableAmount: payableAmount(app) } });
@@ -4958,6 +5288,7 @@ route('POST', '/api/admin/applications/:id/assessment-item', async (req, res, p)
   if (!needAdmin(req, res)) return;
   const app = db.applications.find((a) => a.id === p.id);
   if (!app) return send(res, 404, { ok: false, error: '申込が見つかりません' });
+  if (!checkAssessLock(req, res, app)) return;
   const b = await readBody(req);
   const idx = parseInt(b.index, 10);
   if (!Number.isInteger(idx) || !app.assessmentItems[idx]) return send(res, 400, { ok: false, error: '明細が見つかりません' });
@@ -4967,6 +5298,7 @@ route('POST', '/api/admin/applications/:id/assessment-item', async (req, res, p)
     const inPhotos = assessPhotosOf(b.photos);
     x.photos = b.photosMode === 'exact' ? inPhotos : assessPhotosOf([...(x.photos || []), ...inPhotos]);
   }
+  bumpAssessRev(app);
   saveDB();
   send(res, 200, { ok: true, application: { ...app, payableAmount: payableAmount(app) } });
 });
@@ -6265,7 +6597,7 @@ const server = http.createServer(async (req, res) => {
             logAdminOperation(actor, req.method, pathname, 403, 'スタッフ権限外のため拒否');
             return send(res, 403, { ok: false, error: 'スタッフは設定変更・キー・データ削除ができません（オーナーのみ）' });
           }
-          if (actor && req.method !== 'GET') res.on('finish', () => logAdminOperation(actor, req.method, pathname, res.statusCode, ''));
+          if (actor && req.method !== 'GET') res.on('finish', () => logAdminOperation(actor, req.method, pathname, res.statusCode, req.adminLogNote || ''));
         }
         await r.handler(req, res, params); return; }
     }
