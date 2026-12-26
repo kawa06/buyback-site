@@ -3840,79 +3840,93 @@ function scrollToScanInput(){
   const input=document.getElementById('aScanInput');
   if(input){scrollFocusEl(input,input,'center');setTimeout(()=>input.select(),120);}
 }
-/* ---- 印刷（§96）：別ウィンドウは開かず同一ウィンドウで印刷する。
-   非同期の準備（画像取得など）の後に window.print() を呼ぶと iPhone で印刷画面が
-   開かないことがあるため、一括印刷は準備完了後に大きな「印刷する」ボタンを出し、
-   タップ（ユーザー操作）の中で印刷する。失敗は画面上部だけでなくその場にも出す ---- */
+/* ---- 印刷（§96・§157）：印刷物は独立した印刷専用ドキュメントで開く。
+   非同期の準備（画像取得など）があるものは、タップの中で先に空ウィンドウを
+   開いてから準備し、印刷ページへ遷移する。失敗はその場にも出す ---- */
+/* §157 印刷物は独立した印刷専用ドキュメント（Blob）で開く。
+   同一ページ（管理画面URL）で印刷すると、iOS Safariが用紙余白に
+   管理画面URL（/shop-admin#shop-admin）と日時・ページ数をフッターとして
+   印刷してしまう。取引記録（§127）・保護者同意書（§139）と同じく、
+   @page余白0＋シート側paddingの独立ドキュメントにし、管理入口を
+   お客様向け印刷物にも店用控えにも出さない。既存CSSはそのまま引き継ぎ、
+   用紙ごとの余白だけを印刷エリア側へ移す（§152のページ分けは不変） */
+const standalonePrintBlobUrls=[];
+function openPrintWindow(){
+  try{return window.open('','_blank');}catch(e){return null;}
+}
+function absolutizePrintHtml(html){
+  return String(html||'')
+    .replace(/\b(src|href)=(["'])(\/(?!\/)[^"']*)\2/g,(m,a,q,u)=>a+'='+q+location.origin+u+q)
+    .replace(/\b(src|href)=(["'])((?:uploads|images)\/[^"']*)\2/g,(m,a,q,u)=>a+'='+q+location.origin+'/'+u+q);
+}
+function buildStandalonePrintDocument(o){
+  const title=o.title||'印刷';
+  const css=[...document.querySelectorAll('style')].map(s=>s.textContent).join('\n');
+  const originJson=JSON.stringify(location.origin);
+  const kindJson=JSON.stringify(o.kind||'');
+  const returnJson=JSON.stringify(o.returnPath||'/');
+  const script='<script>\n'+
+  'var ORIGIN='+originJson+',KIND='+kindJson+',RETURN_PATH='+returnJson+';\n'+
+  'function spMsg(t){document.getElementById("spMsg").textContent=t||"";}\n'+
+  'function spPrint(){try{window.print();}catch(e){spMsg("印刷画面を開けませんでした。もう一度「印刷する」を押してください。");}}\n'+
+  'document.getElementById("spPrint").onclick=spPrint;\n'+
+  'document.getElementById("spClose").onclick=function(){\n'+
+  '  if(window.opener){window.close();setTimeout(function(){spMsg("閉じられない場合は、このタブを閉じて戻ってください。");},400);}\n'+
+  '  else if(history.length>1){history.back();}\n'+
+  '  else{location.href=ORIGIN+RETURN_PATH;}};\n'+
+  'window.addEventListener("afterprint",function(){\n'+
+  '  spMsg("印刷が終わったら「閉じる（戻る）」で戻ってください。キャンセルした場合も「印刷する」で出し直せます。");\n'+
+  '  if(window.opener)window.opener.postMessage({type:"krx-standalone-print-afterprint",kind:KIND},ORIGIN);});\n'+
+  'window.addEventListener("load",function(){\n'+
+  '  var imgs=[].slice.call(document.images),wait=imgs.map(function(im){return im.complete?Promise.resolve():new Promise(function(res){im.onload=im.onerror=res;});});\n'+
+  '  Promise.race([Promise.all(wait),new Promise(function(res){setTimeout(res,3000);})]).then(function(){setTimeout(spPrint,250);});});\n'+
+  '<\/script>';
+  const override=
+  '@page{size:'+(o.page||'A4 portrait')+';margin:0}\n'+
+  '@page assess{size:A4 portrait;margin:0}@page record{size:A4 portrait;margin:0}\n'+
+  '@page labels{size:A4 portrait;margin:0}@page labels-ql62x29{size:62mm 29mm;margin:0}\n'+
+  '@page labels-ql62x100{size:62mm 100mm;margin:0}@page labels-aone72295{size:A4 portrait;margin:0}\n'+
+  '@page receipt{size:80mm auto;margin:0}@page slip16{size:A4 portrait;margin:0}\n'+
+  '@page pricesheet{size:A4 portrait;margin:0}@page ticket{size:A4 portrait;margin:0}\n'+
+  'html,body{margin:0!important;padding:0!important;background:#e8e8e8!important;min-height:0!important}\n'+
+  '.standaloneToolbar{position:sticky;top:0;z-index:10;background:#222;color:#fff;padding:12px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;font-family:-apple-system,BlinkMacSystemFont,"Hiragino Kaku Gothic ProN","Yu Gothic",sans-serif}\n'+
+  '.standaloneToolbar .spTitle{font-size:18px;font-weight:800;margin-right:auto}\n'+
+  '.standaloneToolbar button{font-size:20px;font-weight:800;padding:16px 22px;border:0;border-radius:8px;cursor:pointer}\n'+
+  '#spPrint{background:#c8102e;color:#fff;flex:1;min-width:180px}#spClose{background:#fff;color:#222}\n'+
+  '#spMsg{width:100%;font-size:15px}\n'+
+  'body>#printArea.standalonePrintArea,body>#idDocPrint.standalonePrintArea{display:block!important;background:#fff;margin:12px auto!important;max-width:'+(o.previewWidth||'210mm')+';padding:'+(o.padding||'10mm')+'!important;box-sizing:border-box;box-shadow:0 2px 10px rgba(0,0,0,.25)}\n'+
+  '@media print{html,body{background:#fff!important}.standaloneToolbar{display:none!important}'+
+  'body>#printArea.standalonePrintArea,body>#idDocPrint.standalonePrintArea{display:block!important;margin:0!important;max-width:none!important;padding:'+(o.padding||'10mm')+'!important;box-shadow:none}}\n'+
+  (o.extraCss||'');
+  return '<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8">'+
+    '<meta name="viewport" content="width=device-width,initial-scale=1">'+
+    '<title>'+esc(title)+'</title><style>'+css+'\n'+override+'</style></head><body>'+
+    '<div class="standaloneToolbar"><span class="spTitle">'+esc(title)+'</span>'+
+    '<button type="button" id="spPrint">印刷する</button>'+
+    '<button type="button" id="spClose">閉じる（戻る）</button>'+
+    '<div id="spMsg">印刷画面が出ます。キャンセルしてもこのページは消えません。「印刷する」で何度でも出し直せます。</div></div>'+
+    '<div id="'+(o.areaId||'printArea')+'" class="'+esc(o.cls||'')+' standalonePrintArea">'+absolutizePrintHtml(o.html)+'</div>'+
+    script+'</body></html>';
+}
+function openStandalonePrint(o){
+  const win=o.win!==undefined?o.win:openPrintWindow();
+  try{
+    const url=URL.createObjectURL(new Blob([buildStandalonePrintDocument(o)],{type:'text/html;charset=utf-8'}));
+    standalonePrintBlobUrls.push(url); /* 開いている間は消さない（再印刷で消えない） */
+    if(win&&!win.closed){try{win.location.href=url;return true;}catch(e){}}
+    location.href=url;
+    return true;
+  }catch(e){
+    if(win&&!win.closed){try{win.close();}catch(_){}}
+    printError((o.title||'印刷')+'の印刷ページを作れませんでした。もう一度押してください');
+    return false;
+  }
+}
+
 function printError(t){
   msg(t);
   const m=document.getElementById('msg');
   if(m)m.scrollIntoView({behavior:'smooth',block:'start'});
-}
-function setPrintArea(cls,html){
-  const idDoc=document.getElementById('idDocPrint');
-  if(idDoc)idDoc.innerHTML=''; /* 前回の本人確認印刷が混ざらないように消す */
-  const area=document.getElementById('printArea');
-  area.className=cls; area.innerHTML=html;
-  return area;
-}
-function doPrint(label){
-  try{window.print();return true;}
-  catch(e){printError((label||'印刷')+'の印刷画面を開けませんでした：'+e.message+'。もう一度ボタンを押してください');return false;}
-}
-let printReadyAction=null, printReadyCancel=null;
-function showPrintReady(title,desc,onPrint,onCancel){
-  closePrintReady();
-  printReadyAction=onPrint; printReadyCancel=onCancel||null;
-  const wrap=document.createElement('div');
-  wrap.id='printReadyWrap'; wrap.className='cropWrap';
-  wrap.setAttribute('role','dialog'); wrap.setAttribute('aria-label',title);
-  wrap.innerHTML=`<div class="cropPanel" style="text-align:center">
-    <div style="font-size:22px;font-weight:800;margin:6px 0">${esc(title)}</div>
-    <p class="mut" style="font-size:16px">${esc(desc)}</p>
-    <button type="button" class="btn primary" id="printReadyBtn" style="width:100%;font-size:24px;padding:20px;font-weight:800">印刷する</button>
-    <button type="button" class="btn" id="printReadyCancel" style="width:100%;font-size:17px;padding:14px;margin-top:10px">やめる</button>
-  </div>`;
-  document.body.appendChild(wrap);
-  wrap.querySelector('#printReadyBtn').onclick=()=>{
-    const act=printReadyAction; closePrintReady();
-    if(act)act();
-  };
-  wrap.querySelector('#printReadyCancel').onclick=()=>{const c=printReadyCancel;closePrintReady();if(c)c();else msg('印刷をやめました');};
-  setTimeout(()=>{const b=document.getElementById('printReadyBtn');if(b)b.focus();},60);
-}
-function closePrintReady(){
-  printReadyAction=null; printReadyCancel=null;
-  const w=document.getElementById('printReadyWrap');
-  if(w)w.remove();
-}
-/* 印刷準備中／失敗をその場（ダイアログ）に出す。準備が止まって無反応に見えないようにする */
-function showPrintPreparing(title,desc){
-  closePrintReady();
-  const wrap=document.createElement('div');
-  wrap.id='printReadyWrap'; wrap.className='cropWrap';
-  wrap.setAttribute('role','dialog'); wrap.setAttribute('aria-label',title);
-  wrap.innerHTML=`<div class="cropPanel" style="text-align:center">
-    <div style="font-size:22px;font-weight:800;margin:6px 0">${esc(title)}</div>
-    <p class="mut" style="font-size:16px" id="printPreparingDesc">${esc(desc)}</p>
-  </div>`;
-  document.body.appendChild(wrap);
-}
-function showPrintFailed(title,desc,onRetry){
-  closePrintReady();
-  const wrap=document.createElement('div');
-  wrap.id='printReadyWrap'; wrap.className='cropWrap';
-  wrap.setAttribute('role','dialog'); wrap.setAttribute('aria-label',title);
-  wrap.innerHTML=`<div class="cropPanel" style="text-align:center">
-    <div style="font-size:22px;font-weight:800;margin:6px 0;color:#c8102e">${esc(title)}</div>
-    <p style="font-size:16px" id="printFailedDesc">${esc(desc)}</p>
-    ${onRetry?'<button type="button" class="btn primary" id="printRetryBtn" style="width:100%;font-size:22px;padding:18px;font-weight:800">もう一度準備する</button>':''}
-    <button type="button" class="btn" id="printFailedClose" style="width:100%;font-size:17px;padding:14px;margin-top:10px">閉じる</button>
-  </div>`;
-  document.body.appendChild(wrap);
-  const rb=wrap.querySelector('#printRetryBtn');
-  if(rb)rb.onclick=()=>{closePrintReady();onRetry();};
-  wrap.querySelector('#printFailedClose').onclick=()=>closePrintReady();
 }
 /* ---- バーコードリーダーの拾い読み（§96）----
    何もないところ（入力欄にフォーカスがない状態）で読んでも反応する。
@@ -5527,9 +5541,9 @@ function assessPrintApp(aid){
 /* ①査定結果票 A4 1枚（サイン欄なし）。渡した後、辞める分を選んでもらう */
 window.printAssessmentSheet=aid=>{
   const a=assessPrintApp(aid); if(!a)return;
-  setPrintArea('assess',assessmentSheetHtml(a,adminData.settings&&adminData.settings.shopName,new Date().toLocaleString('ja-JP'),{signature:false}));
-  msg('A4で1枚印刷してください。辞める分は査定入力で「辞める（返却する）」を選んでから、「確定・サイン用 A4 2枚」を印刷してください',1);
-  doPrint('査定結果票');
+  msg('査定結果票の印刷ページを開きました。A4で1枚印刷してください。辞める分は査定入力で「辞める（返却する）」を選んでから、「確定・サイン用 A4 2枚」を印刷してください',1);
+  openStandalonePrint({title:'査定結果票',cls:'assess',padding:'0',extraCss:'.assessSheet{padding:10mm}',
+    html:assessmentSheetHtml(a,adminData.settings&&adminData.settings.shopName,new Date().toLocaleString('ja-JP'),{signature:false})});
   /* 印刷したら次の手順（辞める選択）のボタンへすぐ飛ぶ（再印刷で手順を戻さない） */
   if(a.method==='store'&&(!wizardStage[aid]||wizardStage[aid]<4)){
     wizardStage[aid]=4; currentAssessAppId=aid; scrollToWizardAction(false);
@@ -5538,9 +5552,9 @@ window.printAssessmentSheet=aid=>{
 /* ②確定・サイン用 A4 2枚（お客様用・店用）。店用にサインしてもらって終わり */
 window.printAssessmentSheetFinal=aid=>{
   const a=assessPrintApp(aid); if(!a)return;
-  setPrintArea('assess',assessmentSheetFinalHtml(a,adminData.settings&&adminData.settings.shopName,new Date().toLocaleString('ja-JP')));
-  msg('A4で2枚印刷してください（1枚目＝お客様用、2枚目＝店用）。店用にサインをもらい、辞める分を返したら下の確認チェックを付けて「紙サイン済み・完了にする」を押してください',1);
-  doPrint('確定票');
+  msg('確定票の印刷ページを開きました。A4で2枚印刷してください（1枚目＝お客様用、2枚目＝店用）。店用にサインをもらい、辞める分を返したら下の確認チェックを付けて「紙サイン済み・完了にする」を押してください',1);
+  openStandalonePrint({title:'確定票',cls:'assess',padding:'0',extraCss:'.assessSheet{padding:10mm}',
+    html:assessmentSheetFinalHtml(a,adminData.settings&&adminData.settings.shopName,new Date().toLocaleString('ja-JP'))});
   /* 印刷したら返却確認・完了ボタンのところへすぐ飛ぶ */
   if(a.method==='store'){
     wizardStage[aid]=5; currentAssessAppId=aid;
@@ -5786,10 +5800,9 @@ window.printTabletSheets=()=>{
     ?assessmentSheetHtml(a,shopName,now,{copyLabel:'お客様用',signature:false,final:true,showSignature:true})
       +assessmentSheetHtml(a,shopName,now,{copyLabel:'店用',signature:false,final:true,pageBreak:true,showSignature:true})
     :assessmentSheetHtml(a,shopName,now,{copyLabel:'店用',signature:false,final:true,showSignature:true});
-  setPrintArea('assess',html);
   tabletFlow.printed=true;
-  msg(tabletFlow.paperNeeded?'A4で2枚印刷してください（1枚目＝お客様用、2枚目＝店用）':'A4で店用を1枚印刷してください',1);
-  doPrint('買取明細');
+  msg(tabletFlow.paperNeeded?'買取明細の印刷ページを開きました。A4で2枚印刷してください（1枚目＝お客様用、2枚目＝店用）':'買取明細の印刷ページを開きました。A4で店用を1枚印刷してください',1);
+  openStandalonePrint({title:'買取明細',cls:'assess',padding:'0',extraCss:'.assessSheet{padding:10mm}',html});
   renderTabletFlow();
 };
 window.tabletFinish=async()=>{
@@ -6199,11 +6212,9 @@ window.printAssessmentSheetReceipt=aid=>{
   const a=adminData&&(adminData.applications||[]).find(x=>x.id===aid);
   if(!a){msg('申込が見つかりません');return;}
   if(a.totalAmount==null||!(a.assessmentItems||[]).length){msg('査定が保存されていないため、査定結果票は印刷できません');return;}
-  const area=$('#printArea');
-  area.className='receipt';
-  area.innerHTML=assessmentSheetReceiptHtml(a,adminData.settings&&adminData.settings.shopName,new Date().toLocaleString('ja-JP'));
-  msg('80mmレシート用紙で印刷してください。返却・辞退分を選び直した後は、もう一度このボタンで印刷し直せます',1);
-  window.print();
+  msg('査定結果票の印刷ページを開きました。80mmレシート用紙で印刷してください。返却・辞退分を選び直した後は、もう一度このボタンで印刷し直せます',1);
+  openStandalonePrint({title:'査定結果票',cls:'receipt',page:'80mm auto',padding:'4mm 0',previewWidth:'80mm',
+    html:assessmentSheetReceiptHtml(a,adminData.settings&&adminData.settings.shopName,new Date().toLocaleString('ja-JP'))});
 };
 /* 受付票1枚分（A4の1/16・52.5×74.25mm）：店名・受付番号・バーコード（受付番号そのもの）・日時・郵送/店頭・お客様名・枚数合計。
    copyLabel は「お客様用」「店用控え」等の表記（空なら表記なし） */
@@ -6269,12 +6280,15 @@ function printLabels(cards,size){
     }
     const s=size||($('#labelSize')||{}).value||'medium';
     const cls=s==='ql62x29'?'labels-ql62x29':s==='ql62x100'?'labels-ql62x100':s==='aone72295'?'labels-aone72295':'labels';
-    setPrintArea(cls,labelSheetHtml(list,s));
-    if(all.length>list.length)msg(`ラベル${list.length}枚を印刷します（バーコード番号なし・上限200枚のため${all.length-list.length}枚は除きました）`,1);
-    else msg(`ラベル${list.length}枚を印刷します`,1);
+    if(all.length>list.length)msg(`ラベル${list.length}枚の印刷ページを開きました（バーコード番号なし・上限200枚のため${all.length-list.length}枚は除きました）`,1);
+    else msg(`ラベル${list.length}枚の印刷ページを開きました`,1);
     /* ここでは記録しない。印刷後に確認（askLabelPrinted）でOKのときだけ記録する */
     pendingLabelPrint={cardIds:list.map(c=>c.id),startedAt:Date.now()};
-    if(!doPrint('ラベル'))pendingLabelPrint=null;
+    const labelPage=s==='ql62x29'?{page:'62mm 29mm',padding:'2mm',previewWidth:'62mm'}
+      :s==='ql62x100'?{page:'62mm 100mm',padding:'3mm',previewWidth:'62mm'}
+      :s==='aone72295'?{page:'A4 portrait',padding:'0',previewWidth:'210mm'}
+      :{page:'A4 portrait',padding:'10mm',previewWidth:'210mm'};
+    if(!openStandalonePrint({title:'ラベル',kind:'labels',cls,...labelPage,html:labelSheetHtml(list,s)}))pendingLabelPrint=null;
   }catch(e){
     pendingLabelPrint=null;
     printError('ラベルの印刷に失敗しました：'+e.message+'。もう一度押してください');
@@ -6297,6 +6311,11 @@ function askLabelPrinted(){
     .catch(e=>{msg('印刷済みの記録に失敗しました：'+e.message);recordPrintStatus('印刷済みの記録に失敗しました：'+e.message);});
 }
 window.addEventListener('afterprint',()=>askLabelPrinted());
+window.addEventListener('message',e=>{
+  if(e.origin!==location.origin)return;
+  const d=e.data||{};
+  if(d.type==='krx-standalone-print-afterprint'&&d.kind==='labels')askLabelPrinted();
+});
 window.addEventListener('focus',()=>{if(pendingLabelPrint&&Date.now()-pendingLabelPrint.startedAt>800)askLabelPrinted();});
 window.printCardLabel=cid=>{
   const c=adminData&&(adminData.cards||[]).find(x=>x.id===cid);
@@ -6308,10 +6327,8 @@ window.printReceipt=aid=>{
   if(!a){msg('申込が見つかりません');return;}
   const member=(scanMember&&scanMember.id===a.memberId)?scanMember
     :(adminData.members||[]).find(m=>m.id===a.memberId)||null;
-  const area=$('#printArea');
-  area.className='receipt';
-  area.innerHTML=receiptHtml(a,member,adminData.settings&&adminData.settings.shopName,new Date().toLocaleString('ja-JP'));
-  window.print();
+  openStandalonePrint({title:'領収書',cls:'receipt',page:'80mm auto',padding:'4mm 0',previewWidth:'80mm',
+    html:receiptHtml(a,member,adminData.settings&&adminData.settings.shopName,new Date().toLocaleString('ja-JP'))});
 };
 /* 番号札の印刷ボタン（申込詳細・会員詳細の申込カード共通）。レシート2枚だけ（§83） */
 function slipButtonsHtml(a){
@@ -6327,21 +6344,17 @@ window.printNumberTicketAuto=async aid=>{
 window.printSlip=(aid,mode)=>{
   const a=adminData&&(adminData.applications||[]).find(x=>x.id===aid);
   if(!a){msg('申込が見つかりません');return;}
-  const area=$('#printArea');
-  area.className='slip16';
-  area.innerHTML=slipSheetHtml(a,adminData.settings&&adminData.settings.shopName,mode,new Date().toLocaleString('ja-JP'));
-  msg('印刷ダイアログでは用紙A4・倍率100%（実際のサイズ）・余白なしにしてください（1枚がA4の1/16サイズになります）',1);
-  window.print();
+  msg('受付票の印刷ページを開きました。印刷ダイアログでは用紙A4・倍率100%（実際のサイズ）・余白なしにしてください（1枚がA4の1/16サイズになります）',1);
+  openStandalonePrint({title:'買取受付票',cls:'slip16',padding:'0',
+    html:slipSheetHtml(a,adminData.settings&&adminData.settings.shopName,mode,new Date().toLocaleString('ja-JP'))});
 };
 /* 番号札の印刷（管理画面のみ）。何度でも再印刷でき、印刷済み記録は付けない */
 window.printNumberTicket=aid=>{
   const a=adminData&&(adminData.applications||[]).find(x=>x.id===aid);
   if(!a){msg('申込が見つかりません');return;}
-  const area=$('#printArea');
-  area.className='ticket';
-  area.innerHTML=numberTicketHtml(a,adminData.settings&&adminData.settings.shopName,new Date().toLocaleString('ja-JP'));
-  msg('印刷ダイアログでは用紙A4・倍率100%（実際のサイズ）にしてください。真ん中の破線で切り取ると、お客様用と店用の番号札になります',1);
-  window.print();
+  msg('番号札の印刷ページを開きました。印刷ダイアログでは用紙A4・倍率100%（実際のサイズ）にしてください。真ん中の破線で切り取ると、お客様用と店用の番号札になります',1);
+  openStandalonePrint({title:'番号札',cls:'ticket',padding:'0',extraCss:'.ticketSheet{margin:9.5mm 10mm}',
+    html:numberTicketHtml(a,adminData.settings&&adminData.settings.shopName,new Date().toLocaleString('ja-JP'))});
 };
 /* 番号札の80mmレシート版1枚分（お客様用／店用）。A4版と同じ内容をレシート幅に組み直す */
 function ticketReceiptHtml(app,shopName,copyLabel,nowText){
@@ -6367,22 +6380,18 @@ function numberTicketReceiptHtml(app,shopName,nowText){
 window.printNumberTicketReceipt=aid=>{
   const a=adminData&&(adminData.applications||[]).find(x=>x.id===aid);
   if(!a){msg('申込が見つかりません');return;}
-  const area=$('#printArea');
-  area.className='receipt';
-  area.innerHTML=numberTicketReceiptHtml(a,adminData.settings&&adminData.settings.shopName,new Date().toLocaleString('ja-JP'));
-  msg('80mmレシート用紙で印刷してください。お客様用と店用の2枚が出ます',1);
-  window.print();
+  msg('番号札の印刷ページを開きました。80mmレシート用紙で印刷してください。お客様用と店用の2枚が出ます',1);
+  openStandalonePrint({title:'番号札',cls:'receipt',page:'80mm auto',padding:'4mm 0',previewWidth:'80mm',
+    html:numberTicketReceiptHtml(a,adminData.settings&&adminData.settings.shopName,new Date().toLocaleString('ja-JP'))});
 };
 /* お客様側の受付票印刷：本人の画面に表示された申込（customerSlipApps）のみ。
    A4の1/16サイズ1枚を左上に印刷し、切り取って段ボールの外側に貼ってもらう */
 window.printCustomerSlip=number=>{
   const a=customerSlipApps[number];
   if(!a){msg('申込が見つかりません');return;}
-  const area=$('#printArea');
-  area.className='slip16';
-  area.innerHTML=slipSheetHtml(a,pub&&pub.shop&&pub.shop.name,'single',new Date().toLocaleString('ja-JP'));
-  msg('印刷ダイアログでは用紙A4・倍率100%（実際のサイズ）・余白なしにしてください。切り取って段ボールの外側に貼ってください',1);
-  window.print();
+  msg('受付票の印刷ページを開きました。印刷ダイアログでは用紙A4・倍率100%（実際のサイズ）・余白なしにしてください。切り取って段ボールの外側に貼ってください',1);
+  openStandalonePrint({title:'買取受付票',cls:'slip16',padding:'0',returnPath:'/',
+    html:slipSheetHtml(a,pub&&pub.shop&&pub.shop.name,'single',new Date().toLocaleString('ja-JP'))});
 };
 /* 保護者同意書（A4・未成年者の買取申込用）。app があれば受付番号と未成年者の
    氏名・住所・電話を差し込む（生年月日はサイトで収集していないため空欄）。
@@ -7559,11 +7568,14 @@ window.rejectIdv=async mid=>{
 window.printIdDoc=async mid=>{
   const v=((idvData&&idvData.verified)||[]).find(x=>x.id===mid);
   if(!v){msg('対象の会員が見つかりません');return;}
+  const win=openPrintWindow();
+  if(win&&!win.closed){try{win.document.open();win.document.write('<!DOCTYPE html><meta charset="utf-8"><p style="font-size:18px;padding:20px;font-family:sans-serif">印刷内容を準備しています…</p>');win.document.close();}catch(e){}}
   try{
     const blob=await fetchIdImageBlob(mid);
     const url=URL.createObjectURL(blob);
+    standalonePrintBlobUrls.push(url); /* 印刷ページを開いている間は消さない */
     const shop=(adminData&&adminData.settings&&adminData.settings.shopName)||'';
-    $('#idDocPrint').innerHTML=`<div class="idprint">
+    const html=`<div class="idprint">
       <h1>本人確認書類（コピー）</h1>
       <table>
         <tr><th>店舗名</th><td>${esc(shop)}</td></tr>
@@ -7573,17 +7585,15 @@ window.printIdDoc=async mid=>{
         <tr><th>確認日時</th><td>${esc(fmtDate(v.verifiedAt))}</td></tr>
         <tr><th>確認方法</th><td>${esc(v.method||'書類画像の確認')}</td></tr>
       </table>
-      <img class="idimg" id="idPrintImg" src="${url}">
+      <img class="idimg" src="${url}">
       <p class="ip-note">本書類は、古物営業法に基づく本人確認および取引記録のために保管・印刷したものです。</p>
     </div>`;
-    const printAreaEl=document.getElementById('printArea');
-    if(printAreaEl){printAreaEl.className='';printAreaEl.innerHTML='';} /* 前回の印刷物が混ざらないように消す */
-    const img=$('#idPrintImg');
-    const ready=()=>showPrintReady('本人確認書類の準備ができました','A4で印刷します。',
-      ()=>{doPrint('本人確認書類'); setTimeout(()=>URL.revokeObjectURL(url),60000);});
-    if(img.complete&&img.naturalWidth)ready();
-    else{img.onload=ready; img.onerror=()=>{printError('画像の読み込みに失敗しました。もう一度押してください'); URL.revokeObjectURL(url);};}
-  }catch(e){msg(e.message);}
+    msg('本人確認書類の印刷ページを開きました。A4で印刷してください',1);
+    openStandalonePrint({win,title:'本人確認書類（コピー）',areaId:'idDocPrint',padding:'15mm',html});
+  }catch(e){
+    if(win&&!win.closed){try{win.close();}catch(_){}}
+    msg(e.message);
+  }
 };
 /* 明細の後追加（査定入力画面の上部）。明細0件で開始した店頭査定や、査定途中の追加用。
    リスト外は複数行をまとめて追加できる（行追加・Enterで次の行・複数行貼り付け）。
@@ -9794,16 +9804,13 @@ function psPrintHtml(items){
   $('#psPrintBtn').onclick=async()=>{
     const items=psItems();
     if(!items.length){msg('カードを選んでください');return;}
-    const area=$('#printArea');
-    area.className='pricesheet';
-    area.innerHTML=psPrintHtml(items);
-    /* §152 画像が読み込まれる前に印刷すると中途半端な出力になるため、
-       全画像の読み込み完了（最大3秒）を待ってから印刷する */
-    await Promise.race([
-      Promise.all([...area.querySelectorAll('img')].map(img=>img.complete?Promise.resolve():new Promise(res=>{img.onload=img.onerror=res;}))),
-      new Promise(res=>setTimeout(res,3000)),
-    ]);
-    window.print();
+    /* §157 独立した印刷ドキュメントで開く（管理画面URLをフッターに出さない）。
+       §152のページ分けはそのまま、各ページに余白10mmを付ける。
+       画像の読み込み待ちは印刷ページ側で行う（最大3秒） */
+    const opened=openStandalonePrint({title:'買取表',cls:'pricesheet',padding:'0',
+      extraCss:'.psSheet{margin:10mm}',html:psPrintHtml(items)});
+    if(!opened)return;
+    msg('買取表の印刷ページを開きました。A4で印刷してください',true);
     const hist=await psSaveHistory('print'); /* 使った買取表を履歴に残す（未編集の複製は増えない） */
     if(hist&&hist.error)msg('履歴には保存できませんでした（ブラウザの保存容量を確認してください）');
   };
