@@ -1006,8 +1006,12 @@ function staffForbidden(method,path,actor){
   if(/^\/api\/admin\/(email|link|stripe|cloudprnt|cash-register)(\/|$)/.test(path)){
     /* 日常業務（印刷・レジ開く・金種記録・連携在庫の公開切替）は可、設定・キーは不可 */
     if(method==='GET') return /^\/api\/admin\/(email|link|stripe)(\/|$)/.test(path);
-    if(/^\/api\/admin\/cloudprnt\/(open-drawer|print-[a-z-]+)$/.test(path)) return false;
-    if(/^\/api\/admin\/cash-register\/(entries|payout|sale)$/.test(path)) return false;
+    /* §170 バグ点検：日常業務でもスタッフ権限（印刷／レジ）が無ければ止める。
+       以前はここで無条件に通していたため、権限を外したスタッフでも
+       API直接で印刷・ドロワー開放・金種記録ができてしまった */
+    if(/^\/api\/admin\/cloudprnt\/open-drawer$/.test(path)) return !actorHasPerm(actor,'register');
+    if(/^\/api\/admin\/cloudprnt\/print-[a-z-]+$/.test(path)) return !actorHasPerm(actor,'print');
+    if(/^\/api\/admin\/cash-register\/(entries|payout|sale)$/.test(path)) return !actorHasPerm(actor,'register');
     if(/^\/api\/admin\/link\/products\/[^/]+\/(publish|unpublish)$/.test(path)) return false;
     if(/^\/api\/admin\/link\/stock-reduce$/.test(path)) return !actorHasPerm(actor,'stockReduce');
     return true;
@@ -7334,6 +7338,9 @@ const server = http.createServer(async (req, res) => {
         }
         await r.handler(req, res, params); return; }
     }
+    /* §170 バグ点検：存在しないAPIにSPAのHTMLを200で返すと、画面側が
+       成功したように見えて無反応になる。APIはJSONの404で返す */
+    if (pathname.startsWith('/api/')) return send(res, 404, { ok: false, error: 'この操作は見つかりませんでした（画面を再読み込みしてください）' });
     if (pathname.startsWith('/uploads/')) {
       /* アップロード画像のキャッシュ方針を分ける：
          - 公開画像（カード画像 card-／店舗アイコン shop-icon-／ランクアイコン rank-icon-）は
