@@ -465,6 +465,13 @@ function buybackMissingRequirements(member, cust) {
   if (!a.prefecture) missing.push('都道府県');
   if (!a.city) missing.push('市区町村');
   if (!a.addressLine) missing.push('番地');
+  // 職業・生年月日（§158）：古物商の帳簿項目のため申込・店頭受付で必須。
+  // 申込フォームの入力（cust）があればそちらを優先し、無ければ会員情報で判定する
+  const ledgerSrc = {
+    occupation: (cust && String(cust.occupation || '').trim()) ? cust.occupation : (member && member.occupation),
+    birthDate: (cust && String(cust.birthDate || '').trim()) ? cust.birthDate : (member && member.birthDate),
+  };
+  for (const k of ledgerMissingOf(ledgerSrc)) missing.push(k);
   return missing;
 }
 function buybackRequirementError(member, cust) {
@@ -558,6 +565,10 @@ function loadDB() {
       // ニックネーム（ランキング表示名・任意）とランキング非表示設定は後から追加した項目。
       // 旧会員は未設定（氏名マスク表示）・表示する（opt-outなし）で補完する
       if (typeof m.nickname !== 'string') m.nickname = '';
+      // 職業・生年月日（§158）は後から追加した項目。旧会員は未記録（空欄）で補完し、
+      // 次回申込時・店頭受付時に入力を促す。不正な生年月日は空欄に戻す
+      if (typeof m.occupation !== 'string') { m.occupation = ''; migrated = true; }
+      if (typeof m.birthDate !== 'string' || (m.birthDate && !normalizeBirthDate(m.birthDate))) { m.birthDate = ''; migrated = true; }
       if (typeof m.rankingOptOut !== 'boolean') m.rankingOptOut = false;
       // ランク実績の繰り越し（複製用リセット）は後から追加した項目。旧会員・不正値は0で補完する
       if (m.rankCarryCount !== rankCarryValue(m.rankCarryCount)) { m.rankCarryCount = rankCarryValue(m.rankCarryCount); migrated = true; }
@@ -698,6 +709,12 @@ function loadDB() {
       if (!['cash', 'bank'].includes(a.paymentMethod)) { a.paymentMethod = null; migrated = true; }
       // 未成年フラグ（申込時に「18歳未満ですか？」で申告。保護者同意書の要確認表示用）。旧申込は false
       if (typeof a.minor !== 'boolean') { a.minor = false; migrated = true; }
+      // 職業・生年月日のスナップショット（§158）。旧申込は空欄のまま壊さず、
+      // スタッフが後から入力できる。保護者同意書の確認日時も後から追加した項目
+      if (!a.customer || typeof a.customer !== 'object') a.customer = {};
+      if (typeof a.customer.occupation !== 'string') { a.customer.occupation = ''; migrated = true; }
+      if (typeof a.customer.birthDate !== 'string' || (a.customer.birthDate && !normalizeBirthDate(a.customer.birthDate))) { a.customer.birthDate = ''; migrated = true; }
+      if (a.guardianConsentCheckedAt === undefined) { a.guardianConsentCheckedAt = null; migrated = true; }
       // 適格請求書発行事業者の申告（§144）。旧申込は未確認（null）で、
       // 「ではありません」（false）とは区別する。登録番号は「です」のときだけ持つ
       if (![true, false, null].includes(a.invoiceIssuer)) { a.invoiceIssuer = null; migrated = true; }
@@ -1060,9 +1077,13 @@ function customerApplicationView(app) {
   /* 待ち中＝受付済み・査定中で査定合計未提示のときだけ隠す（§110）。
      提示後・支払い完了・履歴は、旧データで totalAmount が無くても明細・写真・備考を出す */
   const waiting = ['受付済み', '査定中'].includes(app.status) && app.totalAmount == null;
-  if (!waiting) return { ...app, payableAmount: payableAmount(app) };
+  // 職業・生年月日（§158）は帳簿用の個人情報のため、お客様向け表示（マイページ・
+  // 状況確認）には含めない。本人はマイページの登録情報で確認・変更できる
+  const cust = { ...(app.customer || {}) };
+  delete cust.occupation; delete cust.birthDate;
+  if (!waiting) return { ...app, customer: cust, payableAmount: payableAmount(app) };
   return {
-    ...app,
+    ...app, customer: cust,
     payableAmount: null,
     /* 品名も出さない（§110）：査定待ちのお客様には番号札・受付番号だけ。
        提示したら名前・枚数・状態・査定額・備考・写真の全部が見える */
@@ -1341,6 +1362,8 @@ function memberPublic(m) {
   return {
     // 会員番号は本人（マイページの会員証）と店舗管理だけに返す。公開APIには含めない
     id: m.id, memberNumber: m.memberNumber || '', name: m.name, nickname: m.nickname || '', rankingOptOut: !!m.rankingOptOut, email: m.email, phone: m.phone, address: m.address || '', ...addressDetailOf(m), bank: m.bank || '',
+    // 職業・生年月日（§158）は本人のマイページ登録情報にだけ返す（公開API・連携には含めない）
+    occupation: m.occupation || '', birthDate: m.birthDate || '',
     bankDetail: { ...(m.bankDetail || defaultBankDetail()) },
     idVerify: { status: iv.status || 'none', docType: iv.docType || '', submittedAt: iv.submittedAt || '', verifiedAt: iv.verifiedAt || '', rejectNote: iv.rejectNote || '' },
     pointBalance: pointBalanceOf(m.id),
@@ -1501,6 +1524,78 @@ function validateApplicationItems(method, items) {
   return null;
 }
 
+/* 職業・生年月日（§158・古物商の帳簿項目）：相手方の住所・氏名・職業・年齢を
+   確認して取引記録（帳簿）に残すため、会員情報と申込スナップショットの両方に持つ。
+   申込・店頭受付では必須（未入力では先に進めない）。既存申込は空欄のまま表示でき、
+   スタッフが後から管理画面で入力できる。公開API・会員連携には含めない */
+function normalizeBirthDate(v) {
+  const raw = String(v == null ? '' : v).trim().replace(/[０-９]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0));
+  if (!raw) return '';
+  const m = /^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})$/.exec(raw);
+  if (!m) return null;
+  const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return null;
+  if (y < 1900) return null;
+  const todayJst = new Date(Date.now() + 9 * 60 * 60 * 1000);
+  const todayStr = todayJst.toISOString().slice(0, 10);
+  const norm = y + '-' + String(mo).padStart(2, '0') + '-' + String(d).padStart(2, '0');
+  if (norm > todayStr) return null; // 未来の生年月日は不正
+  if (ageAtDate(norm, todayStr) > 150) return null;
+  return norm;
+}
+/* 取引日時点の満年齢（日本時間の日付で数える）。不正・未入力は null */
+function ageAtDate(birthDate, dateLike) {
+  // normalizeBirthDate からも呼ばれるため、ここでは再帰せず形式だけ確認する
+  const b = (typeof birthDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(birthDate)) ? birthDate : '';
+  if (!b) return null;
+  let on = '';
+  if (typeof dateLike === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateLike)) on = dateLike;
+  else {
+    const t = dateLike ? Date.parse(dateLike) : Date.now();
+    if (!Number.isFinite(t)) return null;
+    on = new Date(t + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  }
+  const [by, bm, bd] = b.split('-').map(Number);
+  const [oy, om, od] = on.split('-').map(Number);
+  let age = oy - by;
+  if (om < bm || (om === bm && od < bd)) age -= 1;
+  return age >= 0 ? age : null;
+}
+/* 職業・生年月日の入力検証。required=true では未入力をエラーにする。
+   戻り値 {occupation, birthDate} または {error} */
+function parseLedgerInfo(src, required) {
+  const o = (src && typeof src === 'object') ? src : {};
+  const occupation = String(o.occupation == null ? '' : o.occupation)
+    .replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, 50);
+  const birthDate = normalizeBirthDate(o.birthDate);
+  if (birthDate === null) return { error: '生年月日は正しい日付で入力してください（例：1990-01-01）' };
+  if (required && !occupation) return { error: '職業を入力してください（古物商の帳簿に必要な項目です）', missing: ['職業'] };
+  if (required && !birthDate) return { error: '生年月日を入力してください（古物商の帳簿に必要な項目です）', missing: ['生年月日'] };
+  return { occupation, birthDate };
+}
+function ledgerMissingOf(src) {
+  const o = (src && typeof src === 'object') ? src : {};
+  const missing = [];
+  if (!String(o.occupation || '').trim()) missing.push('職業');
+  if (!normalizeBirthDate(o.birthDate)) missing.push('生年月日');
+  return missing;
+}
+/* 申込の職業・生年月日が揃っているか（スナップショット優先、無ければ会員情報）。
+   既存申込の完了ゲート用：未入力なら完了に進めず、スタッフの後入力を促す */
+function applicationLedgerMissing(app) {
+  const cust = (app && app.customer) || {};
+  if (!ledgerMissingOf(cust).length) return [];
+  const mem = app && app.memberId ? db.members.find((x) => x.id === app.memberId) : null;
+  return ledgerMissingOf(mem || cust);
+}
+function ledgerGateError(app) {
+  const missing = applicationLedgerMissing(app);
+  if (missing.length) return '職業・生年月日が未記録です（不足：' + missing.join('・') + '）。古物商の帳簿に必要なため、管理画面で入力してから完了してください';
+  if (app.minor && !app.guardianConsentCheckedAt) return '未成年の申込です。保護者同意書を確認して、管理画面で「保護者同意書を確認済み」にしてから完了してください';
+  return null;
+}
+
 /* 適格請求書発行事業者の申告（§144）：お客様が申込時に
    「私は適格請求書発行事業者ではありません／です」を申告し、「です」の場合は
    登録番号（T＋13桁）を必須にする。全角・ハイフン・空白は整えて保存する。
@@ -1560,6 +1655,10 @@ function buildApplication(body, memberId, channel) {
   if (channel !== 'admin-store' && invoice.value === null) {
     return { error: '適格請求書発行事業者かどうかを選択してください' };
   }
+  // 職業・生年月日（§158）：古物商の帳簿項目のため、オンライン申込・店頭受付とも必須。
+  // 店頭受付は会員情報（または受付時のスタッフ入力）からスナップショットする
+  const ledger = parseLedgerInfo(cust, true);
+  if (ledger.error) return { error: ledger.error, missing: ledger.missing || [] };
   const items = listedItems.map((it) => {
     const card = db.cards.find((c) => c.id === it.cardId);
     // 区分（種類）ごとに価格を取り分ける：種類×方法の専用価格フィールドから取得する
@@ -1596,10 +1695,12 @@ function buildApplication(body, memberId, channel) {
     id: uid(), number, method, channel: channel === 'admin-store' ? 'admin-store' : 'online', memberId: memberId || null,
     // 店頭番号札の日次番号（§101。assignStoreTicketNumber で付ける。郵送は null）
     ticketDate: null, ticketDailyNo: null,
-    customer: { name: cust.name, phone: cust.phone, email: cust.email || '', address: composeAddress(cust) || cust.address || '', ...addressDetailOf(cust), bank: cust.bank || '', note: cust.note || '' },
+    customer: { name: cust.name, phone: cust.phone, email: cust.email || '', address: composeAddress(cust) || cust.address || '', ...addressDetailOf(cust), bank: cust.bank || '', note: cust.note || '', occupation: ledger.occupation, birthDate: ledger.birthDate },
     items, assessmentItems, status: '受付済み', totalAmount: null, createdAt: now.toISOString(),
     // 未成年（18歳未満）申告：保護者同意書の同封・持参が必要な申込として管理画面で要確認表示する
     minor: body.minor === true,
+    // 保護者同意書の確認日時（§158・未成年のみ）。スタッフが同意書を確認して記録する
+    guardianConsentCheckedAt: null,
     // 適格請求書発行事業者の申告（§144）：true=です（登録番号あり）／false=ではありません／null=未確認
     invoiceIssuer: invoice.value, invoiceRegNumber: invoice.regNumber,
     // 取引記録（保存用A4）の印刷済み日時。印刷完了を確認してから管理APIで記録する
@@ -3206,7 +3307,7 @@ function memberEmailTaken(email) {
 /* 会員レコードを作成する（認証コード確認後、または認証バイパス時の登録確定）。
    emailVerifiedAt は認証コードを確認できた場合のみ入り、それ以外は null（未認証） */
 function completeRegistration(profile, emailVerifiedAt) {
-  const m = { id: uid(), memberNumber: nextMemberNumber(), name: profile.name, nickname: profile.nickname || '', rankingOptOut: false, email: profile.email, phone: profile.phone, address: '', postal: '', prefecture: '', city: '', addressLine: '', building: '', bank: profile.bank || '', bankDetail: defaultBankDetail(), idVerify: defaultIdVerify(), idImage: '', rankCarryCount: 0, rankCarryAmount: 0, passHash: profile.passHash, createdAt: new Date().toISOString(), agreedAt: profile.agreedAt || new Date().toISOString(), emailVerifiedAt: emailVerifiedAt || null };
+  const m = { id: uid(), memberNumber: nextMemberNumber(), name: profile.name, nickname: profile.nickname || '', rankingOptOut: false, email: profile.email, phone: profile.phone, address: '', postal: '', prefecture: '', city: '', addressLine: '', building: '', bank: profile.bank || '', occupation: profile.occupation || '', birthDate: profile.birthDate || '', bankDetail: defaultBankDetail(), idVerify: defaultIdVerify(), idImage: '', rankCarryCount: 0, rankCarryAmount: 0, passHash: profile.passHash, createdAt: new Date().toISOString(), agreedAt: profile.agreedAt || new Date().toISOString(), emailVerifiedAt: emailVerifiedAt || null };
   applyAddressInput(m, profile);
   db.members.push(m); saveDB();
   emailMemberRegistered(m); // 登録完了メール（認証コード確認後・認証なし登録の両方。相手サイト自動作成では通らない）
@@ -3223,6 +3324,9 @@ route('POST', '/api/member/register', async (req, res) => {
   // ニックネームは任意（ランキング等の表示名。未設定なら氏名マスク表示）
   const nick = validateNickname(b.nickname);
   if (nick.error) return send(res, 400, { ok: false, error: nick.error });
+  // 職業・生年月日（§158）は登録時は任意（買取申込時に必須）。入力があれば検証する
+  const ledger = parseLedgerInfo(b, false);
+  if (ledger.error) return send(res, 400, { ok: false, error: ledger.error });
   // 住所・振込先は登録時は任意（買取申込時に必須。登録後マイページから登録・変更できる）。
   // パスワードは仮登録の時点ですぐハッシュ化し、平文は保持・送信・記録しない
   const profile = {
@@ -3230,6 +3334,7 @@ route('POST', '/api/member/register', async (req, res) => {
     address: typeof b.address === 'string' ? b.address.trim() : '',
     ...addressDetailOf(b),
     bank: typeof b.bank === 'string' ? b.bank.trim() : '',
+    occupation: ledger.occupation, birthDate: ledger.birthDate,
     passHash: hashPassword(b.password), agreedAt: new Date().toISOString(),
   };
   await startRegistration(req, res, profile);
@@ -3254,6 +3359,16 @@ route('PUT', '/api/member/profile', async (req, res) => {
     const v = String(b.phone).trim();
     if (!v) return send(res, 400, { ok: false, error: '電話番号は必須です' });
     m.phone = v;
+  }
+  // 職業・生年月日（§158）：送られたら検証して保存する（空欄に戻すことも可。
+  // 空欄のままでは買取申込・店頭受付に進めない）
+  if (b.occupation !== undefined || b.birthDate !== undefined) {
+    const ledger = parseLedgerInfo({
+      occupation: b.occupation !== undefined ? b.occupation : m.occupation,
+      birthDate: b.birthDate !== undefined ? b.birthDate : m.birthDate,
+    }, false);
+    if (ledger.error) return send(res, 400, { ok: false, error: ledger.error });
+    m.occupation = ledger.occupation; m.birthDate = ledger.birthDate;
   }
   if (b.address !== undefined || ADDRESS_FIELDS.some((k) => b[k] !== undefined)) applyAddressInput(m, b);
   // 項目別の口座情報が送られたらそちらを正とし、従来の bank 文字列も合成して同期する
@@ -3307,7 +3422,7 @@ function anonymizeWithdrawnMember(m, originalEmail) {
   const emailKey = linkEmailKey(originalEmail || m.email);
   for (const a of db.applications) {
     if (a.memberId !== m.id) continue;
-    a.customer = { name: WITHDRAWN_NAME, phone: '', email: '', address: '', postal: '', prefecture: '', city: '', addressLine: '', building: '', bank: '', note: '' };
+    a.customer = { name: WITHDRAWN_NAME, phone: '', email: '', address: '', postal: '', prefecture: '', city: '', addressLine: '', building: '', bank: '', note: '', occupation: '', birthDate: '' };
     if (a.signature) { deleteUploadFile(a.signature); a.signature = null; }
     a.invoiceIssuer = null; a.invoiceRegNumber = ''; // 適格事業者の登録番号も個人情報として消す（§144）
   }
@@ -3321,7 +3436,7 @@ function anonymizeWithdrawnMember(m, originalEmail) {
   m.rankCarryCount = 0; m.rankCarryAmount = 0; // ランク繰り越しも個人の実績のため退会で消す
   pruneFavoritesForMember(m.id); // いいねも個人の嗜好情報のため退会で消す（件数にも残らない）
   m.email = `withdrawn-${m.id}@withdrawn.invalid`;
-  m.phone = ''; m.address = ''; m.bank = '';
+  m.phone = ''; m.address = ''; m.bank = ''; m.occupation = ''; m.birthDate = ''; // 職業・生年月日も退会で消す（§158）
   for (const k of ADDRESS_FIELDS) m[k] = '';
   m.emailVerifiedAt = null;
   m.bankDetail = defaultBankDetail();
@@ -3446,6 +3561,10 @@ route('POST', '/api/applications', async (req, res) => {
     ...addressDetailOf(formAddr),
     bank: form.bank || m.bank || '',
     note: form.note || '',
+    // 職業・生年月日（§158）：申込フォームの入力を優先し、無ければ会員情報を使う。
+    // どちらも無ければ必須エラーで申込に進めない（既存会員への入力促し）
+    occupation: String(form.occupation || '').trim() || m.occupation || '',
+    birthDate: String(form.birthDate || '').trim() || m.birthDate || '',
   };
   // 買取申込の必須条件（§121）：本人確認提出・氏名・分割住所が揃わないと申し込めない
   const reqErr = buybackRequirementError(m, b.customer);
@@ -3464,6 +3583,9 @@ emailApplicationReceived(app); // メール通知（申込受付。失敗して�
     if (composeBank(m.bankDetail) !== app.customer.bank) m.bankDetail = defaultBankDetail();
     profileChanged = true;
   }
+  // 職業・生年月日も申込フォームの内容でプロフィールを更新する（次回自動入力用。連携には含めない）
+  if (app.customer.occupation && app.customer.occupation !== (m.occupation || '')) { m.occupation = app.customer.occupation; profileChanged = true; }
+  if (app.customer.birthDate && app.customer.birthDate !== (m.birthDate || '')) { m.birthDate = app.customer.birthDate; profileChanged = true; }
   if (profileChanged) { saveDB(); linkEnqueueMemberUpsert(m, 'profile'); }
   send(res, 200, { ok: true, number: app.number, application: customerApplicationView(app) });
 });
@@ -3510,6 +3632,8 @@ route('POST', '/api/member/applications/:id/respond', async (req, res, p) => {
   const b = await readBody(req);
   if (app.status !== '査定額提示済み') return send(res, 409, { ok: false, code: 'conflict', error: 'この申込は既に処理されています（状態：' + app.status + '）。画面を更新して確認してください' });
   if (b.action === 'accept') {
+    const gate = ledgerGateError(app);
+    if (gate) return send(res, 400, { ok: false, code: 'ledger-required', error: gate });
     // 店頭買取はお客様の画面でサインしない（§103）。確定票（店用）への紙サインのみ。
     // デジタルサインは郵送買取だけ。古い画面から送られてもサーバーで止める
     if (app.method === 'store') return send(res, 400, { ok: false, error: '店頭買取はサイトでサインしません。店頭で確定票（店用）に紙でサインしてください' });
@@ -4120,6 +4244,7 @@ route('POST', '/api/admin/duplicate-reset', async (req, res) => {
         id: m.id, memberNumber: m.memberNumber || '', name: m.name || '', nickname: m.nickname || '',
         rankingOptOut: !!m.rankingOptOut, email: m.email || '', phone: m.phone || '', address: m.address || '', ...addressDetailOf(m),
         bank: '', bankDetail: defaultBankDetail(), idVerify: defaultIdVerify(), idImage: '',
+        occupation: '', birthDate: '', // 職業・生年月日は引き継がない（§158・身分証/口座と同じ）
         rankCarryCount: carry.count, rankCarryAmount: carry.amount, // ランク維持のための繰り越し実績
         passHash: m.passHash || null, createdAt: m.createdAt || now, agreedAt: m.agreedAt || m.createdAt || now,
         emailVerifiedAt: m.emailVerifiedAt || null, mailAuthEnabled: false,
@@ -4276,7 +4401,7 @@ route('POST', '/api/admin/selective-delete', async (req, res) => {
       const urls = [];
       for (const a of db.applications) {
         if (!memberIds.has(a.memberId)) continue;
-        a.customer = { name: WITHDRAWN_NAME, phone: '', email: '', address: '', postal: '', prefecture: '', city: '', addressLine: '', building: '', bank: '', note: '' };
+        a.customer = { name: WITHDRAWN_NAME, phone: '', email: '', address: '', postal: '', prefecture: '', city: '', addressLine: '', building: '', bank: '', note: '', occupation: '', birthDate: '' };
         if (a.signature) { urls.push(a.signature); a.signature = null; }
       }
       for (const t of db.inquiries) {
@@ -4421,7 +4546,7 @@ route('GET', '/api/admin/overview', async (req, res) => {
       const st = memberStats(m.id);
       return {
         // 会員番号は退会済みでも廃番として表示する（店頭で古い会員証を読み取ったときの照合用）
-        id: m.id, memberNumber: m.memberNumber || '', name: m.name, nickname: m.nickname || '', rankingOptOut: !!m.rankingOptOut, email: m.email, phone: m.phone, address: m.address || '', ...addressDetailOf(m), buybackMissing: buybackMissingRequirements(m, null), bank: m.bank || '', createdAt: m.createdAt || '',
+        id: m.id, memberNumber: m.memberNumber || '', name: m.name, nickname: m.nickname || '', rankingOptOut: !!m.rankingOptOut, email: m.email, phone: m.phone, address: m.address || '', ...addressDetailOf(m), buybackMissing: buybackMissingRequirements(m, null), bank: m.bank || '', occupation: m.withdrawn ? '' : (m.occupation || ''), birthDate: m.withdrawn ? '' : (m.birthDate || ''), createdAt: m.createdAt || '',
         idVerifyStatus: (m.idVerify && m.idVerify.status) || 'none',
         emailVerified: !!m.emailVerifiedAt, emailVerifiedAt: m.emailVerifiedAt || null,
         withdrawn: !!m.withdrawn, withdrawnAt: m.withdrawnAt || '',
@@ -4465,7 +4590,7 @@ function adminMemberDetail(m) {
   return {
     id: m.id, memberNumber: m.memberNumber || '', withdrawn: false,
     name: m.name, email: m.email, phone: m.phone, address: m.address || '', ...addressDetailOf(m), buybackMissing: buybackMissingRequirements(m, null),
-    bank: m.bank || '', bankDetail: bd,
+    bank: m.bank || '', bankDetail: bd, occupation: m.occupation || '', birthDate: m.birthDate || '',
     bankRegistered: !!(bd.name || bd.branch || bd.type || bd.number || bd.holder || m.bank),
     idVerify: { status: iv.status || 'none', docType: iv.docType || '', submittedAt: iv.submittedAt || '', verifiedAt: iv.verifiedAt || '', method: iv.method || '', rejectNote: iv.rejectNote || '' },
     hasIdImage: !!m.idImage,
@@ -4520,16 +4645,28 @@ route('POST', '/api/admin/members/:memberId/applications', async (req, res, p) =
       });
     }
   }
+  const note = String(b.note != null ? b.note : ((b.customer && b.customer.note) || '')).trim();
+  // 職業・生年月日（§158）：店頭受付でも必須。受付時にスタッフが聞いて入力した分
+  // （b.occupation / b.birthDate）があれば会員情報へ保存してから受付する。
+  // 必須条件の判定より先に取り込む（スタッフ入力で不足が解消するため）
+  const ledgerIn = {
+    occupation: b.occupation !== undefined ? b.occupation : m.occupation,
+    birthDate: b.birthDate !== undefined ? b.birthDate : m.birthDate,
+  };
+  const ledger = parseLedgerInfo(ledgerIn, true);
+  if (ledger.error) return send(res, 400, { ok: false, error: ledger.error, missing: ledger.missing || [], code: 'ledger-required' });
+  if (ledger.occupation !== (m.occupation || '') || ledger.birthDate !== (m.birthDate || '')) {
+    m.occupation = ledger.occupation; m.birthDate = ledger.birthDate; saveDB();
+  }
   // 店頭受付も同じ必須条件（§121）。不足分は管理画面でそのまま案内できるよう一覧で返す
   const reqErr = buybackRequirementError(m, null);
   if (reqErr) return send(res, 400, { ok: false, error: reqErr.error, missing: reqErr.missing, code: 'buyback-requirements' });
-  const note = String(b.note != null ? b.note : ((b.customer && b.customer.note) || '')).trim();
   const { app, error } = buildApplication({
     method: 'store',
     invoiceIssuer: b.invoiceIssuer, invoiceRegNumber: b.invoiceRegNumber,
     items: Array.isArray(b.items) ? b.items : [],
     freeItems: Array.isArray(b.freeItems) ? b.freeItems : [],
-    customer: { name: m.name, phone: m.phone, email: m.email, address: m.address || '', ...addressDetailOf(m), bank: m.bank || '', note },
+    customer: { name: m.name, phone: m.phone, email: m.email, address: m.address || '', ...addressDetailOf(m), bank: m.bank || '', note, occupation: ledger.occupation, birthDate: ledger.birthDate },
   }, m.id, 'admin-store');
   if (error) return send(res, 400, { ok: false, error });
   send(res, 200, { ok: true, number: app.number, application: { ...app, payableAmount: payableAmount(app), memberNumber: m.memberNumber || '' } });
@@ -4579,6 +4716,56 @@ route('POST', '/api/admin/applications/:id/invoice-issuer', async (req, res, p) 
   saveDB();
   send(res, 200, { ok: true, invoiceIssuer: app.invoiceIssuer, invoiceRegNumber: app.invoiceRegNumber });
 });
+/* 職業・生年月日を管理画面で記録・修正する（§158）。店頭受付時に聞いて入れるほか、
+   既存申込（空欄）の後入力にも使う。申込スナップショットと会員情報の両方を更新する */
+route('POST', '/api/admin/applications/:id/ledger', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const app = db.applications.find((a) => a.id === p.id);
+  if (!app) return send(res, 404, { ok: false, error: '申込が見つかりません' });
+  const b = await readBody(req);
+  const ledger = parseLedgerInfo(b, true);
+  if (ledger.error) return send(res, 400, { ok: false, error: ledger.error, missing: ledger.missing || [] });
+  if (!app.customer || typeof app.customer !== 'object') app.customer = {};
+  app.customer.occupation = ledger.occupation;
+  app.customer.birthDate = ledger.birthDate;
+  const mem = app.memberId ? db.members.find((x) => x.id === app.memberId) : null;
+  if (mem && !mem.withdrawn) { mem.occupation = ledger.occupation; mem.birthDate = ledger.birthDate; }
+  saveDB();
+  req.adminLogNote = '職業・生年月日を記録（' + app.number + '）';
+  send(res, 200, { ok: true, occupation: ledger.occupation, birthDate: ledger.birthDate, age: ageAtDate(ledger.birthDate, app.paidAt || app.acceptedAt || app.createdAt) });
+});
+/* 会員の職業・生年月日を管理画面で記録・修正する（§158・店頭受付時）。
+   空欄だった申込スナップショットにも補完する（記録済みの申込は上書きしない） */
+route('POST', '/api/admin/members/:memberId/ledger', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const m = db.members.find((x) => x.id === p.memberId);
+  if (!m) return send(res, 404, { ok: false, error: '会員が見つかりません' });
+  if (m.withdrawn) return send(res, 400, { ok: false, error: '退会済みの会員には記録できません' });
+  const b = await readBody(req);
+  const ledger = parseLedgerInfo(b, true);
+  if (ledger.error) return send(res, 400, { ok: false, error: ledger.error, missing: ledger.missing || [] });
+  m.occupation = ledger.occupation; m.birthDate = ledger.birthDate;
+  let filled = 0;
+  for (const a of db.applications) {
+    if (a.memberId !== m.id || !a.customer) continue;
+    if (!String(a.customer.occupation || '').trim()) { a.customer.occupation = ledger.occupation; filled++; }
+    if (!normalizeBirthDate(a.customer.birthDate)) a.customer.birthDate = ledger.birthDate;
+  }
+  saveDB();
+  req.adminLogNote = '会員の職業・生年月日を記録（' + (m.memberNumber || '') + '）';
+  send(res, 200, { ok: true, occupation: m.occupation, birthDate: m.birthDate, age: ageAtDate(m.birthDate, null), filledApplications: filled, member: adminMemberDetail(m) });
+});
+/* 保護者同意書の確認記録（§158・未成年の申込のみ）。確認済みにしないと完了に進めない */
+route('POST', '/api/admin/applications/:id/guardian-consent', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const app = db.applications.find((a) => a.id === p.id);
+  if (!app) return send(res, 404, { ok: false, error: '申込が見つかりません' });
+  const b = await readBody(req);
+  app.guardianConsentCheckedAt = b.checked === true ? new Date().toISOString() : null;
+  saveDB();
+  req.adminLogNote = '保護者同意書の確認' + (b.checked === true ? '済みに記録' : 'を取り消し') + '（' + app.number + '）';
+  send(res, 200, { ok: true, guardianConsentCheckedAt: app.guardianConsentCheckedAt });
+});
 /* 店頭でのサイン承諾（店舗管理のみ）：査定額を提示した後、お客様ご本人に店舗の端末へ
    サインしていただいて承諾を記録する。お客様が自分のマイページでサインする従来の方法もそのまま使える */
 route('POST', '/api/admin/applications/:id/accept-signature', async (req, res, p) => {
@@ -4589,6 +4776,7 @@ route('POST', '/api/admin/applications/:id/accept-signature', async (req, res, p
   // 店頭のデジタルサインはタブレット完結フロー専用エンドポイント（§156）から受け付ける
   if (app.method === 'store') return send(res, 400, { ok: false, error: '店頭買取のサインはタブレット完結フロー（または紙サイン）で記録してください' });
   if (app.status !== '査定額提示済み') return send(res, 400, { ok: false, error: '査定額の提示後にのみ承諾できます' });
+  { const gate = ledgerGateError(app); if (gate) return send(res, 400, { ok: false, code: 'ledger-required', error: gate }); }
   const b = await readBody(req);
   if (app.status !== '査定額提示済み') return send(res, 409, { ok: false, code: 'conflict', error: '他のスタッフが先に処理しました（状態：' + app.status + '）。画面を更新して確認してください' });
   const pm = resolvePaymentMethod(app, b.paymentMethod, 'bank');
@@ -4622,6 +4810,7 @@ route('POST', '/api/admin/applications/:id/accept-tablet', async (req, res, p) =
   if (app.method !== 'store') return send(res, 400, { ok: false, error: 'タブレット完結フローは店頭買取のみです。郵送買取はお客様のサイン承諾を使ってください' });
   if (app.status !== '査定額提示済み') return send(res, 400, { ok: false, error: '査定額の提示後にのみタブレットで承諾できます' });
   if (hasNothingToBuy(app)) return send(res, 400, { ok: false, error: '買取する物が無いためサインは不要です。身分証で本人確認して「身分証を確認して返却完了にする」を押してください' });
+  { const gate = ledgerGateError(app); if (gate) return send(res, 400, { ok: false, code: 'ledger-required', error: gate }); }
   const b = await readBody(req);
   if (app.status !== '査定額提示済み') return send(res, 409, { ok: false, code: 'conflict', error: '他のスタッフが先に処理しました（状態：' + app.status + '）。二重に完了はしていません。画面を更新して確認してください' });
   if (!checkAssessLock(req, res, app)) return;
@@ -4666,6 +4855,7 @@ route('POST', '/api/admin/applications/:id/accept-paper', async (req, res, p) =>
   if (app.status !== '査定額提示済み') return send(res, 400, { ok: false, error: '査定額の提示後にのみ紙サインで完了できます' });
   // 買取する物が無い場合は紙サインも不要（§103）。身分証確認＋返却完了へ誘導する
   if (app.method === 'store' && hasNothingToBuy(app)) return send(res, 400, { ok: false, error: '買取する物が無いため紙サインは不要です。身分証で本人確認して「身分証を確認して返却完了にする」を押してください' });
+  { const gate = ledgerGateError(app); if (gate) return send(res, 400, { ok: false, code: 'ledger-required', error: gate }); }
   const b = await readBody(req);
   if (app.status !== '査定額提示済み') return send(res, 409, { ok: false, code: 'conflict', error: '他のスタッフが先に処理しました（状態：' + app.status + '）。二重に完了はしていません。画面を更新して確認してください' });
   const pm = resolvePaymentMethod(app, b.paymentMethod, 'cash');
@@ -5058,6 +5248,7 @@ route('POST', '/api/admin/applications/:id/complete-payment', async (req, res, p
   if (!app) return send(res, 404, { ok: false, error: '申込が見つかりません' });
   if (!checkAssessLock(req, res, app)) return;
   if (!['成立・振込待ち', '振込手続き中', '承諾済み'].includes(app.status)) return send(res, 400, { ok: false, error: '振込待ちの申込のみ振込完了にできます' });
+  { const gate = ledgerGateError(app); if (gate) return send(res, 400, { ok: false, code: 'ledger-required', error: gate }); }
   // 全明細が返送対象の申込は支払い対象が無いので振込完了できない（返送手続きを進めること）
   if (app.assessmentItems.length && app.assessmentItems.every((x) => assessItemAllDeclined(x))) return send(res, 400, { ok: false, error: '全てのカードが返送対象のため、振込完了はできません' });
   const b = await readBody(req);
