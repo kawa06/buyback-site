@@ -92,6 +92,15 @@ main{max-width:960px;margin:0 auto;padding:16px}
 .psRow select{flex:1 1 110px;min-width:0}
 .psRow input[type=number]{flex:1 1 110px;width:auto;min-width:0}
 }
+.psEditRow{align-items:flex-start}
+.psEditMain{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
+.psEditMain input[type=text]{width:100%;margin:0;padding:10px;font-size:16px;min-height:44px;box-sizing:border-box}
+.psEditSub{display:flex;gap:6px;flex-wrap:wrap}
+.psEditSub select{flex:1 1 110px;min-width:0}
+.psEditSub input[type=number]{flex:1 1 110px;width:auto;min-width:0;font-size:16px;min-height:44px}
+.psEditBtns{display:flex;gap:6px;flex-wrap:wrap}
+.psEditBtns button{min-width:48px;min-height:44px;padding:8px 10px}
+.psOrderNum{font-weight:800;color:var(--mut);flex:none;padding-top:14px;min-width:22px;text-align:center}
 .psAdj{border:1px solid var(--line);border-top:none;border-radius:0 0 8px 8px;background:#fbfcfe;padding:10px;margin:-6px 0 8px}
 .psAdj label{font-size:13px;font-weight:700}
 .psAdj input[type=range]{width:100%;min-height:40px;margin:0}
@@ -105,6 +114,15 @@ main{max-width:960px;margin:0 auto;padding:16px}
 .psManualImgRow{display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap}
 .psManualImgRow img{width:36px;height:50px;object-fit:cover;border-radius:4px;border:1px solid var(--line)}
 #psCanvas{width:100%;height:auto;border:1px solid var(--line);border-radius:8px;background:#fff;display:block}
+.psHistoryList{max-height:440px;overflow-y:auto}
+.psHistoryRow{display:flex;gap:10px;align-items:center;padding:8px;border:1px solid var(--line);border-radius:8px;margin:6px 0;background:#fff;flex-wrap:wrap}
+.psHistoryRow img{width:96px;height:auto;max-height:96px;object-fit:contain;border:1px solid var(--line);border-radius:4px;flex:none;background:#fff}
+.psHistoryNoThumb{width:96px;height:54px;border:1px solid var(--line);border-radius:4px;background:#f5f5f5;color:var(--mut);display:flex;align-items:center;justify-content:center;font-weight:700;flex:none}
+.psHistoryMeta{flex:1;min-width:180px;overflow-wrap:anywhere}
+.psHistoryBadge{display:inline-block;background:var(--acc-soft);border:1px solid var(--acc);border-radius:999px;padding:1px 8px;font-size:12px;font-weight:700}
+.psHistoryBtns{display:flex;gap:6px;flex-wrap:wrap}
+.psHistoryBtns button{min-height:44px;padding:8px 12px}
+.psHistoryStatus{border:1px solid var(--acc);background:var(--acc-soft);border-radius:8px;padding:10px;margin:8px 0}
 .cardGrid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
 .cardGrid>p{grid-column:1/-1}
 /* 3列固定（画面幅で列数を変える自動調整はしない）。
@@ -1201,7 +1219,13 @@ tr.memberHit td{background:var(--acc-soft)}
       </div>
       <div id="aSecPriceSheet">
       <h3>買取表画像（X投稿・店頭掲示）</h3>
-      <p class="mut">買取中のカードから選ぶだけで、買取価格入りの買取表画像が作れます。X投稿用の画像ダウンロードと、店頭に貼るA4印刷に対応しています。価格は登録済みの買取価格が自動で入り、その場で書き換えることもできます（書き換えても登録価格は変わりません）。選択はこの画面の中だけに保持されます。</p>
+      <p class="mut">買取中のカードから選ぶだけで、買取価格入りの買取表画像が作れます。X投稿用の画像ダウンロードと、店頭に貼るA4印刷に対応しています。価格は登録済みの買取価格が自動で入り、その場で書き換えることもできます（書き換えても登録価格は変わりません）。ダウンロード・印刷・リンクコピーで使った買取表は下の履歴に残り、いつでも複製して編集できます。</p>
+      <div class="card">
+        <label>履歴（前に作った買取表）<span id="psHistoryCount"></span></label>
+        <p class="mut" style="margin:4px 0">PNGダウンロード・A4印刷・お客様用リンクコピーで使った買取表が、このブラウザに最大30件残ります。「開いて編集」すると複製を編集する形になり、元の履歴は変わりません。何も編集しなければ履歴は増えず、編集して使ったときだけ新しい履歴として残ります。</p>
+        <div id="psHistoryStatus" class="psHistoryStatus hidden"></div>
+        <div id="psHistoryList" class="psHistoryList"></div>
+      </div>
       <div class="card">
         <label>表示する価格</label>
         <div class="viewSeg" id="psMethodSeg"><button type="button" data-psmethod="store" class="on">店頭買取価格</button><button type="button" data-psmethod="mail">郵送買取価格</button></div>
@@ -1224,7 +1248,12 @@ tr.memberHit td{background:var(--acc-soft)}
           <span class="mut" id="psCount"></span>
         </div>
         <div id="psPicker"></div>
-        <p class="mut">受付終了・停止中のカードは表示されません。種類を変えるとその種類の登録価格に切り替わります。価格欄を書き換えるとその金額で表示されます（空欄にすると登録価格に戻ります）。登録価格が無い種類は「要相談」と表示されます。</p>
+        <p class="mut">受付終了・停止中のカードは表示されません。選んだカードは下の「選択中を一個ずつ編集」で、名前・価格・種類・並び順・画像の切り取りを直せます（登録データは変わりません）。</p>
+      </div>
+      <div class="card">
+        <label>選択中を一個ずつ編集（名前・価格・種類・並び順・画像切り取り）</label>
+        <p class="mut" style="margin:4px 0">名前・価格・種類はその場で書き換えられます。価格を空欄にすると登録カードは登録価格に戻り、手入力は「要相談」になります。↑↓で並び順を変えられます。ここでの変更は買取表だけに反映され、登録データは変わりません。</p>
+        <div id="psSelectedList"></div>
       </div>
       <div class="card">
         <label>手入力で追加（登録していないカード用）</label>
@@ -1251,6 +1280,12 @@ tr.memberHit td{background:var(--acc-soft)}
           <button type="button" class="btn" id="psPrintBtn">A4で印刷（店頭掲示用）</button>
         </div>
         <p class="mut">件数が多い場合は複数ページになります。上のページ番号で切り替えて、ページごとにPNGをダウンロードできます（「全ページ」は順番に保存します。iPhoneで止まる場合はページごとに押してください）。ダウンロードしたPNGをそのままXに投稿できます。iPhoneでダウンロードが開いてしまう場合は、プレビュー画像を長押しして「写真に追加」で保存してください。印刷はレイアウト選択にかかわらずA4縦で出ます（件数が多い場合は複数ページ）。外部URLから読み込んだカード画像は、画像生成の制約でプレースホルダー表示になる場合があります。</p>
+        <label>お客様用リンク（X投稿などに貼る用）</label>
+        <div class="row" style="flex-wrap:wrap">
+          <input id="psCustomerUrl" readonly style="flex:1;min-width:220px;margin:0" aria-label="お客様用リンク">
+          <button type="button" class="btn" id="psCopyCustomerUrl">お客様用リンクをコピー</button>
+        </div>
+        <p class="mut">管理画面ではない、お客様が開くトップページのリンクです。アドレス欄のURLをそのままコピーすると管理画面のリンクになってしまうので、お客様に見せるリンクはこのボタンでコピーしてください。</p>
       </div>
       </div>
       <div id="aSecApps">
@@ -8343,24 +8378,386 @@ function psLayoutCalc(count,layoutKey){
 /* PRICESHEET-END */
 let psMethod='store', psLayout='x169', psSearch='', psDrawToken=0, psPage=0, psManualSeq=0;
 const psAdjOpen=new Set(); /* 画像編集パネルを開いている行キー */
-const psSelected=new Map(); /* cardId -> {kind, override, adj:{scale,dx,dy}}（選択順を保持） */
-let psManual=[]; /* 手入力行 {name, kind, price, image(dataURL・任意)} */
+const psSelected=new Map(); /* cardId -> {kind, override, name(表示名の上書き), adj:{scale,dx,dy}} */
+let psManual=[]; /* 手入力行 {uid, name, kind, price, image(dataURL・任意), adj} */
+let psOrder=[]; /* 表示順のキー配列 'c:cardId' / 'm:uid'（登録・手入力を混ぜて並び替えできる） */
 let psManualImage=''; /* 手入力フォームで選んだ画像（dataURL。追加時にその行へ付ける） */
 const psImgCache=new Map(); /* src -> HTMLImageElement | null（読込失敗） */
 function psShopName(){return (adminData&&adminData.settings&&adminData.settings.shopName)||(pub&&pub.shop&&pub.shop.name)||'カードショップ';}
 function psDateText(d){d=d||new Date();return d.getFullYear()+'年'+(d.getMonth()+1)+'月'+d.getDate()+'日（'+'日月火水木金土'[d.getDay()]+'）';}
 function psMethodLabel(){return psMethod==='mail'?'郵送買取価格':'店頭買取価格';}
 function psPriceText(it){return it.price==null?'要相談':yen(it.price)+(it.taxExcl?'（税別）':'');}
-/* 買取表に載せる項目（選択カード→手入力行の順） */
+/* 表示順を現在の選択・手入力に合わせる（消えたキーを除き、足りないキーを末尾へ） */
+function psSyncOrder(){
+  const valid=new Set([...psSelected.keys()].map(id=>'c:'+id).concat(psManual.map(m=>'m:'+m.uid)));
+  psOrder=psOrder.filter(k=>valid.has(k));
+  for(const k of valid)if(!psOrder.includes(k))psOrder.push(k);
+}
+/* 買取表に載せる項目（psOrder の並び順。名前は画面内だけの上書きを優先） */
 function psItems(){
+  psSyncOrder();
   const cards=(adminData&&adminData.cards)||[];
   const items=[];
-  for(const [id,sel] of psSelected){
-    const c=cards.find(x=>x.id===id); if(!c)continue;
-    items.push({name:c.name,category:c.category||'',badge:c.badge||'',image:c.image||'',kind:sel.kind,price:psPriceOf(c,sel.kind,psMethod,sel.override),taxExcl:cardTaxExcl(c),adj:sel.adj||null});
+  for(const key of psOrder){
+    if(key.startsWith('c:')){
+      const id=key.slice(2), sel=psSelected.get(id); if(!sel)continue;
+      const c=cards.find(x=>x.id===id); if(!c)continue;
+      items.push({key,name:(sel.name!=null&&sel.name.trim())?sel.name:c.name,category:sel.snap?sel.snap.category||'':c.category||'',badge:sel.snap?sel.snap.badge||'':c.badge||'',image:sel.snap?sel.snap.image||'':c.image||'',kind:sel.kind,price:psPriceOf(c,sel.kind,psMethod,sel.override),taxExcl:sel.snap?!!sel.snap.taxExcl:cardTaxExcl(c),adj:sel.adj||null});
+    }else{
+      const m=psManual.find(x=>'m:'+x.uid===key); if(!m)continue;
+      items.push({key,name:m.name,category:m.category||'',badge:m.badge||'',image:m.image||'',kind:m.kind,price:m.price==null?null:Number(m.price),taxExcl:!!m.taxExcl,adj:m.adj||null});
+    }
   }
-  for(const m of psManual)items.push({name:m.name,category:'',image:m.image||'',kind:m.kind,price:m.price==null?null:Number(m.price),taxExcl:false,adj:m.adj||null});
   return items;
+}
+/* ---- 買取表の履歴（§149） ----
+   PNGダウンロード・A4印刷・お客様用リンクコピーで実際に使った買取表を、
+   この管理画面ブラウザの localStorage に保存する（サーバー保存なし）。
+   履歴を開くと複製を編集する形になり、元の履歴は変わらない。
+   何も編集せずに使ったり閉じたりした複製は履歴に増えず、
+   編集して使ったときだけ新しい履歴として残る。 */
+const PS_HISTORY_KEY='buybackPriceSheetHistoryV1';
+const PS_HISTORY_MAX=30; /* 件数上限（古いものから削除） */
+const PS_HISTORY_MAX_BYTES=3500000; /* localStorage容量対策の目安（文字数） */
+let psHistorySourceId=null; /* 複製元の履歴ID（新規作成・保存後はその履歴） */
+let psHistoryBaselineSigs=[]; /* 複製元／保存直後の内容シグネチャ（一致＝未編集） */
+let psHistoryEpoch=0; /* 開く・閉じる・解除のたびに増やし、保存完了時の取り違えを防ぐ */
+let psHistoryCache=null;
+let psHistoryListKey='';
+let psHistorySaveQueue=Promise.resolve();
+function psHistoryClone(v){return v==null?v:JSON.parse(JSON.stringify(v));}
+function psHistoryAdjNorm(adj){
+  if(!adj)return null;
+  const a={scale:Math.round((Number(adj.scale)||1)*10000)/10000,dx:Math.round((Number(adj.dx)||0)*10000)/10000,dy:Math.round((Number(adj.dy)||0)*10000)/10000};
+  return (a.scale===1&&a.dx===0&&a.dy===0)?null:a;
+}
+/* dataURL画像は全文をシグネチャに入れず、長さ＋先頭・中央・末尾の抜粋で識別する */
+function psHistoryImageSig(src){
+  src=String(src||'');
+  if(!src.startsWith('data:'))return src;
+  const mid=Math.floor(src.length/2);
+  return 'data:'+src.length+':'+src.slice(0,64)+':'+src.slice(mid,mid+64)+':'+src.slice(-64);
+}
+function psHistoryContent(method,layout,title,note,items){
+  return {method,layout,title:(String(title||'').trim()||'買取表'),note:String(note||'').trim(),
+    items:(items||[]).map(it=>({name:it.name||'',category:it.category||'',badge:it.badge||'',
+      image:psHistoryImageSig(it.image),kind:it.kind||'raw',price:it.price==null?null:Number(it.price),
+      taxExcl:!!it.taxExcl,adj:psHistoryAdjNorm(it.adj)}))};
+}
+function psHistoryCurrentSignature(){
+  const titleEl=$('#psTitle'), noteEl=$('#psNote');
+  return JSON.stringify(psHistoryContent(psMethod,psLayout,titleEl?titleEl.value:'',noteEl?noteEl.value:'',psItems()));
+}
+function psHistoryLoad(){
+  if(psHistoryCache)return psHistoryCache;
+  let list=[];
+  try{const raw=localStorage.getItem(PS_HISTORY_KEY); const parsed=raw?JSON.parse(raw):[]; if(Array.isArray(parsed))list=parsed;}catch(e){list=[];}
+  psHistoryCache=list.filter(e=>e&&e.id&&e.state&&Array.isArray(e.state.order));
+  return psHistoryCache;
+}
+function psHistoryWrite(entries){
+  localStorage.setItem(PS_HISTORY_KEY,JSON.stringify(entries));
+  psHistoryCache=entries;
+  psHistoryListKey='';
+}
+function psHistoryPrune(entries){
+  let list=entries.slice(0,PS_HISTORY_MAX);
+  while(list.length>1&&JSON.stringify(list).length>PS_HISTORY_MAX_BYTES)list.pop(); /* 古いものから整理 */
+  return list;
+}
+function psHistoryIsDirty(){
+  const items=psItems();
+  if(!psHistoryBaselineSigs.length)return items.length>0;
+  return !psHistoryBaselineSigs.includes(psHistoryCurrentSignature());
+}
+function psResetHistorySource(){
+  psHistorySourceId=null; psHistoryBaselineSigs=[]; psHistoryEpoch++;
+  psHistoryListKey=''; renderPsHistory(); psUpdateHistoryStatus();
+}
+function psHistoryThumbFrom(cv){
+  try{
+    if(!cv||!cv.width||!cv.height)return '';
+    for(const [w,q] of [[320,0.72],[240,0.6]]){
+      const t=document.createElement('canvas');
+      t.width=w; t.height=Math.max(1,Math.round(cv.height*w/cv.width));
+      const ctx=t.getContext('2d');
+      ctx.fillStyle='#ffffff'; ctx.fillRect(0,0,t.width,t.height);
+      ctx.drawImage(cv,0,0,t.width,t.height);
+      const data=t.toDataURL('image/jpeg',q);
+      if(data&&data.length<=70000)return data;
+    }
+  }catch(e){}
+  return '';
+}
+/* 現在の買取表を履歴保存用に写し取る（保存は非同期でも、内容はこの時点で固定） */
+function psHistorySnapshot(action,thumbCanvas){
+  const items=psItems();
+  if(!items.length)return null;
+  const titleEl=$('#psTitle'), noteEl=$('#psNote');
+  const title=(titleEl?titleEl.value.trim():'')||'買取表';
+  const note=noteEl?noteEl.value.trim():'';
+  const selected={};
+  psSelected.forEach((sel,id)=>{
+    const it=items.find(x=>x.key==='c:'+id);
+    if(!it)return;
+    /* 名前・価格は作った時点の表示値で固定する（登録価格が後で変わっても履歴は当時のまま。
+       価格欄を空欄にすれば登録価格に戻せる）。画像・カテゴリ等も当時のものを保持 */
+    selected[id]={kind:it.kind,override:it.price,name:it.name,adj:psHistoryAdjNorm(it.adj),
+      snap:{category:it.category||'',badge:it.badge||'',image:it.image||'',taxExcl:!!it.taxExcl}};
+  });
+  const manual=psManual.map(m=>({uid:m.uid,name:m.name,kind:m.kind,price:m.price==null?null:Number(m.price),
+    image:m.image||'',adj:psHistoryAdjNorm(m.adj),category:m.category||'',badge:m.badge||'',taxExcl:!!m.taxExcl}));
+  const now=Date.now();
+  return {
+    id:'psh'+now+'-'+Math.random().toString(36).slice(2,8),
+    createdAt:now, action, title, note, method:psMethod, layout:psLayout, count:items.length,
+    thumb:psHistoryThumbFrom(thumbCanvas||$('#psCanvas')),
+    items:items.map(it=>({key:it.key,name:it.name,category:it.category||'',badge:it.badge||'',image:it.image||'',
+      kind:it.kind,price:it.price,taxExcl:!!it.taxExcl,adj:psHistoryAdjNorm(it.adj)})),
+    state:{method:psMethod,layout:psLayout,title:titleEl?titleEl.value:'',note:noteEl?noteEl.value:'',
+      order:psOrder.slice(),selected,manual},
+    preSignature:psHistoryCurrentSignature(),
+    epoch:psHistoryEpoch, sourceId:psHistorySourceId,
+  };
+}
+/* 手入力画像など大きなdataURLは、履歴用に縮小して容量を抑える */
+function psHistoryShrinkImage(data,maxDim,quality,threshold){
+  if(!data||!String(data).startsWith('data:image/')||data.length<=(threshold||160000))return Promise.resolve(data||'');
+  return new Promise(resolve=>{
+    let done=false;
+    const finish=v=>{if(!done){done=true;resolve(v&&v.length<data.length?v:data);}};
+    const img=new Image();
+    img.onload=()=>{
+      try{
+        const w0=img.naturalWidth,h0=img.naturalHeight;
+        if(!w0||!h0){finish(data);return;}
+        const s=Math.min(1,maxDim/Math.max(w0,h0));
+        const cv=document.createElement('canvas');
+        cv.width=Math.max(1,Math.round(w0*s)); cv.height=Math.max(1,Math.round(h0*s));
+        const ctx=cv.getContext('2d');
+        ctx.fillStyle='#ffffff'; ctx.fillRect(0,0,cv.width,cv.height);
+        ctx.drawImage(img,0,0,cv.width,cv.height);
+        finish(cv.toDataURL('image/jpeg',quality));
+      }catch(e){finish(data);}
+    };
+    img.onerror=()=>finish(data);
+    setTimeout(()=>finish(data),5000);
+    img.src=data;
+  });
+}
+async function psHistoryPersist(snap){
+  try{
+    let entries=psHistoryLoad().slice();
+    const latest=entries[0];
+    const markSaved=(entry,sigs)=>{
+      if(snap.epoch===psHistoryEpoch){psHistorySourceId=entry.id;psHistoryBaselineSigs=sigs;psHistoryListKey='';}
+      renderPsHistory(true); psUpdateHistoryStatus();
+    };
+    /* 直近の履歴とまったく同じ内容なら増やさない（ページ別DL・コピー連打の重複防止） */
+    if(latest&&(latest.signature===snap.preSignature||latest.sourceSignature===snap.preSignature)){
+      markSaved(latest,[snap.preSignature,latest.signature]);
+      return {saved:false,deduped:true};
+    }
+    /* 画像を履歴用に縮小（手入力画像・登録カードのdataURL画像）。
+       ノイズの多い写真は1回の縮小では収まらないため、段階的に小さくする */
+    const shrinkForHistory=async data=>{
+      let out=data;
+      for(const [dim,q] of [[900,0.82],[720,0.78],[560,0.74],[440,0.7]]){
+        if(out.length<=220000)break;
+        out=await psHistoryShrinkImage(out,dim,q,0);
+      }
+      return out;
+    };
+    for(const m of snap.state.manual){
+      if(m.image&&m.image.startsWith('data:')){
+        m.image=await shrinkForHistory(m.image);
+        const it=snap.items.find(x=>x.key==='m:'+m.uid); if(it)it.image=m.image;
+      }
+    }
+    for(const id of Object.keys(snap.state.selected)){
+      const sel=snap.state.selected[id];
+      if(sel.snap&&sel.snap.image&&sel.snap.image.startsWith('data:')){
+        sel.snap.image=await shrinkForHistory(sel.snap.image);
+        const it=snap.items.find(x=>x.key==='c:'+id); if(it)it.image=sel.snap.image;
+      }
+    }
+    let signature=JSON.stringify(psHistoryContent(snap.method,snap.layout,snap.title,snap.note,snap.items));
+    if(latest&&latest.signature===signature){
+      markSaved(latest,[snap.preSignature,signature]);
+      return {saved:false,deduped:true};
+    }
+    const entry={id:snap.id,createdAt:snap.createdAt,action:snap.action,title:snap.title,note:snap.note,
+      method:snap.method,layout:snap.layout,count:snap.count,thumb:snap.thumb,
+      signature,sourceSignature:snap.preSignature,state:snap.state};
+    /* 1件で大きすぎる場合はさらに縮小・サムネイル削除で収める */
+    if(JSON.stringify(entry).length>2500000){
+      for(const m of entry.state.manual)if(m.image)m.image=await psHistoryShrinkImage(m.image,640,0.75,60000);
+      for(const id of Object.keys(entry.state.selected)){const sel=entry.state.selected[id];if(sel.snap&&sel.snap.image)sel.snap.image=await psHistoryShrinkImage(sel.snap.image,640,0.75,60000);}
+      entry.thumb='';
+    }
+    entries=psHistoryPrune([entry].concat(entries));
+    for(;;){
+      try{psHistoryWrite(entries);break;}
+      catch(e){
+        if(entries.length>1){entries=entries.slice(0,-1);continue;} /* 容量不足なら古いものから消して再試行 */
+        if(entries[0]&&entries[0].thumb){entries[0]=Object.assign({},entries[0],{thumb:''});continue;}
+        throw e;
+      }
+    }
+    markSaved(entry,[snap.preSignature,signature]);
+    return {saved:true};
+  }catch(e){
+    psHistoryCache=null; /* 保存できなかった分は実態に合わせて読み直す */
+    renderPsHistory(true);
+    return {saved:false,error:true};
+  }
+}
+/* 実際に使ったタイミングで履歴に残す。複製を未編集のまま使った場合は増やさない */
+function psSaveHistory(action,thumbCanvas){
+  const snap=psHistorySnapshot(action,thumbCanvas);
+  if(!snap)return Promise.resolve({saved:false,empty:true});
+  if(psHistoryBaselineSigs.includes(snap.preSignature))return Promise.resolve({saved:false,unchanged:true});
+  psHistorySaveQueue=psHistorySaveQueue.then(()=>psHistoryPersist(snap));
+  return psHistorySaveQueue;
+}
+function psHistoryDateText(ts){
+  const d=new Date(ts);
+  return d.getFullYear()+'/'+(d.getMonth()+1)+'/'+d.getDate()+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
+}
+function psHistoryActionLabel(action){
+  return action==='print'?'A4印刷':action==='copyLink'?'リンクコピー':'PNGダウンロード';
+}
+function psUpdateHistoryStatus(){
+  const box=$('#psHistoryStatus'); if(!box)return;
+  if(!psHistorySourceId){if(box.innerHTML)box.innerHTML='';box.classList.add('hidden');return;}
+  const entry=psHistoryLoad().find(e=>e.id===psHistorySourceId);
+  const dirty=psHistoryIsDirty();
+  const html='<b>履歴の複製を編集中</b>'+(entry?'（'+esc(psHistoryDateText(entry.createdAt))+'「'+esc(entry.title||'買取表')+'」）':'')
+    +'。元の履歴は変わりません。'
+    +(dirty?'編集した内容は、ダウンロード・印刷・リンクコピーしたときに新しい履歴として残ります。'
+           :'まだ編集していないので、このまま使ったり閉じたりしても履歴は増えません。')
+    +' <button type="button" class="btn" id="psHistoryCloseCopy" style="min-height:44px">複製を閉じる</button>';
+  if(box.innerHTML!==html){
+    box.innerHTML=html;
+    const btn=$('#psHistoryCloseCopy'); if(btn)btn.onclick=psCloseHistoryCopy;
+  }
+  box.classList.remove('hidden');
+}
+function renderPsHistory(force){
+  const box=$('#psHistoryList'); if(!box)return;
+  const entries=psHistoryLoad();
+  const key=entries.map(e=>e.id).join(',')+'|'+(psHistorySourceId||'');
+  if(!force&&key===psHistoryListKey)return;
+  psHistoryListKey=key;
+  const cnt=$('#psHistoryCount');
+  if(cnt)cnt.textContent=entries.length?'（'+entries.length+'件）':'';
+  if(!entries.length){
+    box.innerHTML='<p class="mut">まだ履歴がありません。買取表をダウンロード・印刷・リンクコピーすると、ここに残ります。</p>';
+    return;
+  }
+  box.innerHTML=entries.map(e=>{
+    const layoutLabel=(PS_LAYOUTS[e.layout]||{}).label||e.layout||'';
+    const methodLabel=e.method==='mail'?'郵送買取価格':'店頭買取価格';
+    return '<div class="psHistoryRow">'
+      +(e.thumb?'<img src="'+escAttr(e.thumb)+'" alt="">':'<div class="psHistoryNoThumb">買取表</div>')
+      +'<div class="psHistoryMeta"><b>'+esc(e.title||'買取表')+'</b>'
+      +(e.id===psHistorySourceId?' <span class="psHistoryBadge">複製編集中</span>':'')
+      +'<br><span class="mut">'+esc(psHistoryDateText(e.createdAt))+' ｜ '+esc(String(e.count||0))+'件 ｜ '
+      +esc(methodLabel)+' ｜ '+esc(layoutLabel)+' ｜ '+esc(psHistoryActionLabel(e.action))+'</span></div>'
+      +'<div class="psHistoryBtns">'
+      +'<button type="button" class="btn" data-ps-history-open="'+escAttr(e.id)+'">開いて編集</button>'
+      +'<button type="button" class="btn" data-ps-history-delete="'+escAttr(e.id)+'">削除</button>'
+      +'</div></div>';
+  }).join('');
+  box.querySelectorAll('[data-ps-history-open]').forEach(el=>el.onclick=()=>psOpenHistory(el.dataset.psHistoryOpen));
+  box.querySelectorAll('[data-ps-history-delete]').forEach(el=>el.onclick=()=>psDeleteHistory(el.dataset.psHistoryDelete));
+}
+/* 履歴を複製して編集画面に開く（元の履歴データ自体は書き換えない） */
+function psOpenHistory(id){
+  const entry=psHistoryLoad().find(e=>e.id===id);
+  if(!entry)return;
+  if(!adminData){msg('カード情報を読み込み中です。少し待ってから開いてください');return;}
+  if(id===psHistorySourceId&&!psHistoryIsDirty()){msg('この履歴の複製を編集中です',true);return;}
+  if(psHistoryIsDirty()&&!confirm('編集中の内容はまだ履歴に残っていません。破棄してこの履歴を開きますか？'))return;
+  const st=psHistoryClone(entry.state);
+  const cards=adminData.cards||[];
+  const orderMap={};
+  const manual=[];
+  const usedUids=new Set();
+  /* 登録カードが消えている場合は、当時の内容のまま手入力行として開く */
+  Object.keys(st.selected||{}).forEach(cardId=>{
+    const sel=st.selected[cardId];
+    if(cards.some(c=>c.id===cardId))return;
+    const uid=++psManualSeq; usedUids.add(uid);
+    manual.push({uid,name:sel.name||'',kind:sel.kind||'raw',price:sel.override==null?null:Number(sel.override),
+      image:(sel.snap&&sel.snap.image)||'',adj:sel.adj||null,
+      category:(sel.snap&&sel.snap.category)||'',badge:(sel.snap&&sel.snap.badge)||'',
+      taxExcl:!!(sel.snap&&sel.snap.taxExcl)});
+    orderMap['c:'+cardId]='m:'+uid;
+    delete st.selected[cardId];
+  });
+  (st.manual||[]).forEach(m=>{
+    let uid=Number(m.uid);
+    if(!uid||usedUids.has(uid)){const old=uid;uid=++psManualSeq;if(old)orderMap['m:'+old]='m:'+uid;}
+    usedUids.add(uid);
+    if(uid>psManualSeq)psManualSeq=uid;
+    manual.push(Object.assign({},m,{uid}));
+  });
+  psSelected.clear();
+  Object.keys(st.selected||{}).forEach(cardId=>psSelected.set(cardId,st.selected[cardId]));
+  psManual=manual;
+  psOrder=(st.order||[]).map(k=>orderMap[k]||k);
+  psSyncOrder();
+  psMethod=st.method==='mail'?'mail':'store';
+  psLayout=PS_LAYOUTS[st.layout]?st.layout:'x169';
+  psPage=0; psAdjOpen.clear();
+  psSearch=''; const searchEl=$('#psSearch'); if(searchEl)searchEl.value='';
+  const titleEl=$('#psTitle'); if(titleEl)titleEl.value=st.title||'';
+  const noteEl=$('#psNote'); if(noteEl)noteEl.value=st.note||'';
+  const layoutEl=$('#psLayoutSel'); if(layoutEl)layoutEl.value=psLayout;
+  const seg=$('#psMethodSeg');
+  if(seg)seg.querySelectorAll('[data-psmethod]').forEach(x=>x.classList.toggle('on',x.dataset.psmethod===psMethod));
+  psHistoryEpoch++;
+  psHistorySourceId=entry.id;
+  psHistoryBaselineSigs=[entry.signature];
+  psHistoryListKey='';
+  renderPriceSheetPicker();
+  renderPsHistory(true);
+  psUpdateHistoryStatus();
+  msg('履歴を複製して開きました。元の履歴は変わりません',true);
+  const target=$('#psSelectedList');
+  if(target&&target.scrollIntoView)try{target.scrollIntoView({behavior:'smooth',block:'start'});}catch(e){}
+}
+/* 複製を閉じる。未編集なら何も残らず、編集済みでも使っていなければ破棄する */
+function psCloseHistoryCopy(){
+  if(psHistoryIsDirty()&&!confirm('編集した内容はまだ履歴に残っていません。破棄して複製を閉じますか？'))return;
+  psSelected.clear(); psManual=[]; psOrder=[]; psAdjOpen.clear(); psPage=0;
+  psMethod='store'; psLayout='x169'; psSearch='';
+  const searchEl=$('#psSearch'); if(searchEl)searchEl.value='';
+  const titleEl=$('#psTitle'); if(titleEl)titleEl.value='買取表';
+  const noteEl=$('#psNote'); if(noteEl)noteEl.value='状態により査定額が変わります。価格は予告なく変更する場合があります。';
+  const layoutEl=$('#psLayoutSel'); if(layoutEl)layoutEl.value=psLayout;
+  const seg=$('#psMethodSeg');
+  if(seg)seg.querySelectorAll('[data-psmethod]').forEach(x=>x.classList.toggle('on',x.dataset.psmethod===psMethod));
+  psResetHistorySource();
+  renderPriceSheetPicker();
+  msg('複製を閉じました',true);
+}
+function psDeleteHistory(id){
+  const entries=psHistoryLoad();
+  const entry=entries.find(e=>e.id===id);
+  if(!entry)return;
+  if(!confirm(psHistoryDateText(entry.createdAt)+'「'+(entry.title||'買取表')+'」の履歴を削除しますか？'))return;
+  try{psHistoryWrite(entries.filter(e=>e.id!==id));}
+  catch(e){msg('履歴を削除できませんでした');return;}
+  if(psHistorySourceId===id){
+    /* 編集中の複製はそのまま残し、次に使ったときに新しい履歴として保存する */
+    psHistorySourceId=null; psHistoryBaselineSigs=[]; psHistoryEpoch++;
+  }
+  psHistoryListKey='';
+  renderPsHistory(true);
+  psUpdateHistoryStatus();
+  msg('履歴を削除しました',true);
 }
 /* 選択候補：買取中（公開中かつ受付終了でない）カードを検索で絞る */
 function psPickerCards(){
@@ -8376,9 +8773,10 @@ function psAdjHtml(key){
   if(!psAdjOpen.has(key))return '';
   const a=psAdjOf(key)||{scale:1,dx:0,dy:0};
   return `<div class="psAdj">
-    <label>画像の大きさ <span data-ps-adj-label="${escAttr(key)}">${Math.round(a.scale*100)}%</span></label>
-    <input type="range" min="50" max="200" step="5" value="${Math.round(a.scale*100)}" data-ps-adj-scale="${escAttr(key)}" aria-label="画像の大きさ">
-    <div class="psAdjBtns"><span class="mut">位置</span>
+    <label>画像の切り取り（大きくして位置を動かすと、表示される範囲が決まります）</label>
+    <label>大きさ <span data-ps-adj-label="${escAttr(key)}">${Math.round(a.scale*100)}%</span></label>
+    <input type="range" min="50" max="300" step="5" value="${Math.round(a.scale*100)}" data-ps-adj-scale="${escAttr(key)}" aria-label="画像の大きさ（切り取り）">
+    <div class="psAdjBtns"><span class="mut">切り取る位置</span>
       <button type="button" data-ps-adj-move="${escAttr(key)}|-1|0" aria-label="左へ">←</button>
       <button type="button" data-ps-adj-move="${escAttr(key)}|1|0" aria-label="右へ">→</button>
       <button type="button" data-ps-adj-move="${escAttr(key)}|0|-1" aria-label="上へ">↑</button>
@@ -8391,7 +8789,7 @@ function bindPsAdj(box){
   box.querySelectorAll('[data-ps-adj-toggle]').forEach(el=>el.onclick=()=>{
     const k=el.dataset.psAdjToggle;
     if(psAdjOpen.has(k))psAdjOpen.delete(k); else psAdjOpen.add(k);
-    renderPriceSheetPicker();
+    renderPsSelectedList();
   });
   box.querySelectorAll('[data-ps-adj-scale]').forEach(el=>el.oninput=()=>{
     const a=psAdjOf(el.dataset.psAdjScale); if(!a)return;
@@ -8402,66 +8800,125 @@ function bindPsAdj(box){
   });
   box.querySelectorAll('[data-ps-adj-move]').forEach(el=>el.onclick=()=>{
     const parts=el.dataset.psAdjMove.split('|'); const a=psAdjOf(parts[0]); if(!a)return;
-    a.dx=Math.max(-0.35,Math.min(0.35,a.dx+Number(parts[1])*0.02));
-    a.dy=Math.max(-0.35,Math.min(0.35,a.dy+Number(parts[2])*0.02));
+    a.dx=Math.max(-0.5,Math.min(0.5,a.dx+Number(parts[1])*0.02));
+    a.dy=Math.max(-0.5,Math.min(0.5,a.dy+Number(parts[2])*0.02));
     drawPriceSheet();
   });
   box.querySelectorAll('[data-ps-adj-reset]').forEach(el=>el.onclick=()=>{
     const a=psAdjOf(el.dataset.psAdjReset); if(!a)return;
     a.scale=1;a.dx=0;a.dy=0;
-    renderPriceSheetPicker();
+    renderPsSelectedList(); drawPriceSheet();
   });
 }
 function renderPriceSheetPicker(){
+  renderPsHistory(); psUpdateHistoryStatus();
   const box=$('#psPicker'); if(!box)return;
   const list=psPickerCards();
   box.innerHTML=list.length?list.map(c=>{
     const sel=psSelected.get(c.id);
-    const kind=sel?sel.kind:'raw';
-    const price=psPriceOf(c,kind,psMethod,sel?sel.override:null);
-    const kindOpts=KIND_DEFS.map(k=>`<option value="${k.key}"${k.key===kind?' selected':''}>${esc(k.label)}</option>`).join('');
     return `<div class="psRow${sel?' on':''}">
       <input type="checkbox" data-ps-check="${escAttr(c.id)}"${sel?' checked':''} aria-label="${escAttr(c.name)}を買取表に載せる">
       ${c.image?`<img loading="lazy" decoding="async" src="${escAttr(c.image)}" alt="">`:`<div class="psNone">${esc((c.name||'').slice(0,1))}</div>`}
       <div class="psName"><b>${esc(c.name)}</b>${c.category?`<br><span class="mut">${esc(c.category)}</span>`:''}</div>
-      <select data-ps-kind="${escAttr(c.id)}" ${sel?'':'disabled'} aria-label="種類">${kindOpts}</select>
-      <input type="number" min="0" data-ps-price="${escAttr(c.id)}" value="${price==null?'':price}" placeholder="要相談" ${sel?'':'disabled'} aria-label="買取価格（円）">
-      ${sel?`<button type="button" class="btn" data-ps-adj-toggle="c:${escAttr(c.id)}">画像編集</button>`:''}
-    </div>${sel?psAdjHtml('c:'+c.id):''}`;
+      ${sel?'<span class="mut" style="flex:none;font-weight:700">選択中</span>':''}
+    </div>`;
   }).join(''):'<p class="mut">表示できる買取中のカードがありません（検索条件・公開状態を確認してください）。</p>';
   box.querySelectorAll('[data-ps-check]').forEach(el=>el.onchange=()=>{
-    if(el.checked)psSelected.set(el.dataset.psCheck,{kind:'raw',override:null});
-    else psSelected.delete(el.dataset.psCheck);
+    const id=el.dataset.psCheck;
+    if(el.checked){psSelected.set(id,{kind:'raw',override:null});psOrder.push('c:'+id);}
+    else{psSelected.delete(id);psOrder=psOrder.filter(k=>k!=='c:'+id);psAdjOpen.delete('c:'+id);}
     renderPriceSheetPicker();
   });
-  box.querySelectorAll('[data-ps-kind]').forEach(el=>el.onchange=()=>{
-    const sel=psSelected.get(el.dataset.psKind); if(!sel)return;
-    sel.kind=el.value; sel.override=null; /* 種類を変えたらその種類の登録価格に戻す */
-    renderPriceSheetPicker();
-  });
-  box.querySelectorAll('[data-ps-price]').forEach(el=>el.oninput=()=>{
-    const sel=psSelected.get(el.dataset.psPrice); if(!sel)return;
-    const c=((adminData&&adminData.cards)||[]).find(x=>x.id===el.dataset.psPrice);
-    const v=el.value.trim();
-    /* 空欄・登録価格と同じ値は上書きなし（店頭/郵送切替に追随する） */
-    sel.override=(v===''||Number(v)===psRegisteredPrice(c,sel.kind,psMethod))?null:Number(v);
-    drawPriceSheet();
-  });
-  bindPsAdj(box);
-  renderPsManualList();
+  renderPsSelectedList();
   drawPriceSheet();
 }
-function renderPsManualList(){
-  const box=$('#psManualList'); if(!box)return;
-  box.innerHTML=psManual.length?psManual.map((m,i)=>`<div class="psRow on">
-      ${m.image?`<img src="${escAttr(m.image)}" alt="">`:`<div class="psNone">${esc((m.name||'').slice(0,1))}</div>`}
-      <div class="psName"><b>${esc(m.name)}</b><br><span class="mut">${esc(kindDefOf(m.kind).label)} ｜ ${m.price==null?'要相談':yen(m.price)}</span></div>
-      <button type="button" class="btn" data-ps-adj-toggle="m:${m.uid}">画像編集</button>
-      <button type="button" class="btn" onclick="psDelManual(${i})">削除</button>
-    </div>${psAdjHtml('m:'+m.uid)}`).join(''):'';
+/* 選択中（登録カード＋手入力）を一個ずつ編集するリスト。
+   名前・価格・種類・並び順（↑↓）・画像切り取りをその場で直せる。
+   入力中は再描画せずプレビューだけ更新する（フォーカス・選択が外れない） */
+function renderPsSelectedList(){
+  const box=$('#psSelectedList'); if(!box)return;
+  psSyncOrder();
+  const cards=(adminData&&adminData.cards)||[];
+  if(!psOrder.length){box.innerHTML='<p class="mut">まだ選ばれていません。上のカードを選ぶか、手入力で追加してください。</p>';return;}
+  box.innerHTML=psOrder.map((key,i)=>{
+    const isCard=key.startsWith('c:');
+    const c=isCard?cards.find(x=>x.id===key.slice(2)):null;
+    const m=isCard?null:psManual.find(x=>'m:'+x.uid===key);
+    if(isCard&&!c)return ''; if(!isCard&&!m)return '';
+    const sel=isCard?psSelected.get(c.id):null;
+    const name=isCard?((sel.name!=null)?sel.name:c.name):m.name;
+    const kind=isCard?sel.kind:m.kind;
+    const price=isCard?psPriceOf(c,kind,psMethod,sel.override):m.price;
+    const image=isCard?((sel.snap?sel.snap.image||'':c.image)||''):(m.image||'');
+    const kindOpts=KIND_DEFS.map(k=>`<option value="${k.key}"${k.key===kind?' selected':''}>${esc(k.label)}</option>`).join('');
+    return `<div class="psRow on psEditRow" data-ps-edit-row="${escAttr(key)}">
+      <div class="psOrderNum">${i+1}</div>
+      ${image?`<img src="${escAttr(image)}" alt="">`:`<div class="psNone">${esc((name||'').slice(0,1))}</div>`}
+      <div class="psEditMain">
+        <input type="text" data-ps-edit-name="${escAttr(key)}" value="${escAttr(name)}" placeholder="カード名" aria-label="カード名">
+        <div class="psEditSub">
+          <select data-ps-edit-kind="${escAttr(key)}" aria-label="種類">${kindOpts}</select>
+          <input type="number" min="0" data-ps-edit-price="${escAttr(key)}" value="${price==null?'':price}" placeholder="${isCard?'登録価格':'要相談'}" aria-label="買取価格（円）">
+        </div>
+        <div class="psEditBtns">
+          <button type="button" class="btn" data-ps-move="${escAttr(key)}|-1" ${i===0?'disabled':''} aria-label="上へ">↑</button>
+          <button type="button" class="btn" data-ps-move="${escAttr(key)}|1" ${i===psOrder.length-1?'disabled':''} aria-label="下へ">↓</button>
+          <button type="button" class="btn" data-ps-adj-toggle="${escAttr(key)}">画像切り取り</button>
+          <button type="button" class="btn" data-ps-remove="${escAttr(key)}">${isCard?'外す':'削除'}</button>
+        </div>
+      </div>
+    </div>${psAdjHtml(key)}`;
+  }).join('');
+  box.querySelectorAll('[data-ps-edit-name]').forEach(el=>el.oninput=()=>{
+    const key=el.dataset.psEditName;
+    if(key.startsWith('c:')){const sel=psSelected.get(key.slice(2)); if(sel)sel.name=el.value;}
+    else{const m=psManual.find(x=>'m:'+x.uid===key); if(m)m.name=el.value;}
+    drawPriceSheet();
+  });
+  box.querySelectorAll('[data-ps-edit-kind]').forEach(el=>el.onchange=()=>{
+    const key=el.dataset.psEditKind;
+    if(key.startsWith('c:')){
+      const sel=psSelected.get(key.slice(2)); if(!sel)return;
+      sel.kind=el.value; sel.override=null; /* 種類を変えたらその種類の登録価格に戻す */
+      const c=cards.find(x=>x.id===key.slice(2));
+      const priceEl=box.querySelector('[data-ps-edit-price="'+CSS.escape(key)+'"]');
+      if(priceEl){const v=psRegisteredPrice(c,sel.kind,psMethod);priceEl.value=v==null?'':v;}
+    }else{
+      const m=psManual.find(x=>'m:'+x.uid===key); if(m)m.kind=el.value;
+    }
+    drawPriceSheet();
+  });
+  box.querySelectorAll('[data-ps-edit-price]').forEach(el=>el.oninput=()=>{
+    const key=el.dataset.psEditPrice, v=el.value.trim();
+    if(key.startsWith('c:')){
+      const sel=psSelected.get(key.slice(2)); if(!sel)return;
+      const c=cards.find(x=>x.id===key.slice(2));
+      /* 空欄・登録価格と同じ値は上書きなし（店頭/郵送切替に追随する） */
+      sel.override=(v===''||Number(v)===psRegisteredPrice(c,sel.kind,psMethod))?null:Number(v);
+    }else{
+      const m=psManual.find(x=>'m:'+x.uid===key); if(m)m.price=v===''?null:Number(v);
+    }
+    drawPriceSheet();
+  });
+  box.querySelectorAll('[data-ps-move]').forEach(el=>el.onclick=()=>{
+    const parts=el.dataset.psMove.split('|'), key=parts[0], dir=Number(parts[1]);
+    psSyncOrder();
+    const i=psOrder.indexOf(key), j=i+dir;
+    if(i<0||j<0||j>=psOrder.length)return;
+    [psOrder[i],psOrder[j]]=[psOrder[j],psOrder[i]];
+    renderPsSelectedList(); drawPriceSheet();
+  });
+  box.querySelectorAll('[data-ps-remove]').forEach(el=>el.onclick=()=>{
+    const key=el.dataset.psRemove;
+    if(key.startsWith('c:'))psSelected.delete(key.slice(2));
+    else psManual=psManual.filter(x=>'m:'+x.uid!==key);
+    psOrder=psOrder.filter(k=>k!==key); psAdjOpen.delete(key);
+    renderPriceSheetPicker();
+  });
   bindPsAdj(box);
 }
-window.psDelManual=i=>{psManual.splice(i,1);renderPsManualList();drawPriceSheet();};
+function renderPsManualList(){renderPsSelectedList();}
+window.psDelManual=uid=>{psManual=psManual.filter(x=>x.uid!==uid);psOrder=psOrder.filter(k=>k!=='m:'+uid);renderPriceSheetPicker();};
 /* canvas 用画像読込。同一オリジン（/uploads/）と data: のみ読み、外部URLは
    canvas 汚染でPNG生成できなくなるためプレースホルダーにする */
 function psLoadImage(src){
@@ -8527,6 +8984,7 @@ async function drawPriceSheet(pageArg,cvArg){
   const shown=items.slice(page*cap,(page+1)*cap);
   const lay=psLayoutCalc(shown.length,psLayout);
   if(isPreview){
+    psUpdateHistoryStatus();
     const cnt=$('#psCount');
     if(cnt)cnt.textContent='選択中 '+items.length+'件'+(pages>1?'（全'+pages+'ページ）':'');
     renderPsPageBar(pages);
@@ -8703,8 +9161,8 @@ function psPrintHtml(items){
   $('#psTitle').oninput=drawPriceSheet;
   $('#psNote').oninput=drawPriceSheet;
   $('#psSearch').oninput=e=>{psSearch=e.target.value;renderPriceSheetPicker();};
-  $('#psSelectAll').onclick=()=>{psPickerCards().forEach(c=>{if(!psSelected.has(c.id))psSelected.set(c.id,{kind:'raw',override:null});});renderPriceSheetPicker();};
-  $('#psClear').onclick=()=>{psSelected.clear();psManual=[];psAdjOpen.clear();psPage=0;renderPriceSheetPicker();};
+  $('#psSelectAll').onclick=()=>{psPickerCards().forEach(c=>{if(!psSelected.has(c.id)){psSelected.set(c.id,{kind:'raw',override:null});psOrder.push('c:'+c.id);}});renderPriceSheetPicker();};
+  $('#psClear').onclick=()=>{psSelected.clear();psManual=[];psOrder=[];psAdjOpen.clear();psPage=0;psResetHistorySource();renderPriceSheetPicker();};
   $('#psManualKind').innerHTML=KIND_DEFS.map(k=>`<option value="${k.key}">${esc(k.label)}</option>`).join('');
   const renderPsManualImage=()=>{
     $('#psManualImagePreview').innerHTML=psManualImage?`<img src="${escAttr(psManualImage)}" alt="">`:'<span class="mut">画像なし（なくても追加できます）</span>';
@@ -8724,10 +9182,12 @@ function psPrintHtml(items){
     const name=$('#psManualName').value.trim();
     if(!name){msg('カード名を入力してください');return;}
     const pv=$('#psManualPrice').value.trim();
-    psManual.push({uid:++psManualSeq,name,kind:$('#psManualKind').value,price:pv===''?null:Number(pv),image:psManualImage});
+    const newUid=++psManualSeq;
+    psManual.push({uid:newUid,name,kind:$('#psManualKind').value,price:pv===''?null:Number(pv),image:psManualImage});
+    psOrder.push('m:'+newUid);
     $('#psManualName').value=''; $('#psManualPrice').value='';
     psManualImage=''; renderPsManualImage();
-    renderPsManualList(); drawPriceSheet();
+    renderPsSelectedList(); drawPriceSheet();
   };
   const psDownloadPage=async page=>{
     const cv=document.createElement('canvas');
@@ -8740,10 +9200,12 @@ function psPrintHtml(items){
     a.download='買取表_'+d.getFullYear()+String(d.getMonth()+1).padStart(2,'0')+String(d.getDate()).padStart(2,'0')+(pages>1?'_'+(page+1)+'ページ目':'')+'.png';
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+    /* 使った買取表を履歴に残す（未編集の複製は増えない）。全ページDLの間隔を空けないよう保存完了は待たずに返す */
+    return {history:psSaveHistory('png',cv)};
   };
   $('#psDownloadBtn').onclick=async()=>{
     if(!psItems().length){msg('カードを選んでください');return;}
-    try{await psDownloadPage(psPage);msg('買取表画像をダウンロードしました',true);}
+    try{const r=await psDownloadPage(psPage);const hist=await r.history;msg('買取表画像をダウンロードしました'+(hist&&hist.error?'（履歴には保存できませんでした）':''),true);}
     catch(e){msg('画像の生成に失敗しました。プレビューを長押しして保存してください');}
   };
   $('#psDownloadAllBtn').onclick=async()=>{
@@ -8751,21 +9213,49 @@ function psPrintHtml(items){
     if(!n){msg('カードを選んでください');return;}
     const pages=psPageCountOf(n);
     try{
+      const histPromises=[];
       for(let pg=0;pg<pages;pg++){
-        await psDownloadPage(pg);
+        const r=await psDownloadPage(pg);
+        histPromises.push(r.history);
         if(pg<pages-1)await new Promise(r=>setTimeout(r,700)); /* iPhoneで連続保存が止まらないよう間隔を空ける */
       }
-      msg(pages>1?'全'+pages+'ページをダウンロードしました（止まった分はページごとに押してください）':'買取表画像をダウンロードしました',true);
+      const histError=(await Promise.all(histPromises)).some(hist=>hist&&hist.error);
+      msg((pages>1?'全'+pages+'ページをダウンロードしました（止まった分はページごとに押してください）':'買取表画像をダウンロードしました')+(histError?'（履歴には保存できませんでした）':''),true);
     }catch(e){msg('画像の生成に失敗しました。ページごとにダウンロードしてください');}
   };
-  $('#psPrintBtn').onclick=()=>{
+  $('#psPrintBtn').onclick=async()=>{
     const items=psItems();
     if(!items.length){msg('カードを選んでください');return;}
     const area=$('#printArea');
     area.className='pricesheet';
     area.innerHTML=psPrintHtml(items);
     window.print();
+    const hist=await psSaveHistory('print'); /* 使った買取表を履歴に残す（未編集の複製は増えない） */
+    if(hist&&hist.error)msg('履歴には保存できませんでした（ブラウザの保存容量を確認してください）');
   };
+  /* お客様用リンク：管理画面（#shop-admin / /shop-admin）を含まないトップページURLだけをコピーする。
+     アドレス欄のURLをそのままコピーすると管理画面への導線になってしまうため専用ボタンを用意 */
+  const psCustomerUrl=()=>location.origin+'/';
+  const psCustomerUrlEl=$('#psCustomerUrl');
+  if(psCustomerUrlEl)psCustomerUrlEl.value=psCustomerUrl();
+  $('#psCopyCustomerUrl').onclick=async()=>{
+    const url=psCustomerUrl();
+    if(psCustomerUrlEl)psCustomerUrlEl.value=url;
+    let copied=false;
+    try{await navigator.clipboard.writeText(url);copied=true;}
+    catch(e){
+      if(psCustomerUrlEl){psCustomerUrlEl.focus();psCustomerUrlEl.select();}
+      try{copied=!!(document.execCommand&&document.execCommand('copy'));}catch(_){copied=false;}
+    }
+    if(copied){
+      /* コピーで使った買取表を履歴に残す（カード未選択・未編集の複製は増えない） */
+      const hist=await psSaveHistory('copyLink');
+      msg('お客様用リンクをコピーしました'+(hist&&hist.error?'（履歴には保存できませんでした）':''),true);
+    }else{
+      msg('お客様用リンクを選択しました。コピーしてください',true);
+    }
+  };
+  renderPsHistory(true);
 })();
 let adminSec='aSecMembers'; /* 管理画面を開いたらまず店頭受付・店頭進行中（§91・§112） */
 function showAdminSec(id){
