@@ -3856,6 +3856,46 @@ route('POST', '/api/member/mail-auth/enable-confirm', mailAuthGone);
 route('POST', '/api/member/mail-auth/disable-request', mailAuthGone);
 route('POST', '/api/member/mail-auth/disable', mailAuthGone);
 
+/* §177 クーポンが無いお客様には入口・欄を出さないための表示可否。
+   アプリ配信で使えるもの、または紙・画像で配布中（有効期間内・停止中でない・
+   使用上限に達していない）のものがあるときだけ true。ログイン中は対象ランク・
+   1人回数も本人基準で判定し、未ログインはログイン後に使える可能性で判定する。
+   バーコード・クーポン名は返さない */
+function couponAvailabilityFor(member) {
+  ensureCoupons();
+  const todayJst = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  const tiers = rankTiersView();
+  const level = member ? tiers.findIndex((t) => t.id === rankFor(member.id).tier.id) : -1;
+  const potentiallyUsable = (c, channel) => {
+    if (c.active === false) return false;
+    if (c.startsAt && todayJst < c.startsAt) return false;
+    if (c.expiresAt && todayJst > c.expiresAt) return false;
+    if (channel && c.channels && c.channels !== 'both' && c.channels !== channel) return false;
+    if (c.usageLimitTotal > 0 && couponUsageCount(c.id) >= c.usageLimitTotal) return false;
+    if (member) {
+      if (c.audience === 'rankMin' || c.audience === 'rankOnly') {
+        const needIdx = tiers.findIndex((t) => t.id === c.rankTierId);
+        if (c.audience === 'rankMin' && needIdx >= 0 && level < needIdx) return false;
+        if (c.audience === 'rankOnly' && level !== needIdx) return false;
+      }
+      if (c.usageLimitPerMember > 0 && couponUsageCount(c.id, member.id) >= c.usageLimitPerMember) return false;
+    }
+    return true;
+  };
+  const summarize = (channel) => {
+    const app = db.coupons.filter((c) => c.distribution === 'app' && potentiallyUsable(c, channel));
+    const paper = db.coupons.filter((c) => c.distribution !== 'app' && potentiallyUsable(c, channel));
+    return { hasCoupon: app.length > 0 || paper.length > 0,
+      appUsableCount: member ? app.length : 0, paperActive: paper.length > 0 };
+  };
+  return { ...summarize(null), channels: { store: summarize('store'), online: summarize('online') } };
+}
+route('GET', '/api/coupons/availability', async (req, res) => {
+  const s = getSession(req, 'member');
+  const m = s ? db.members.find((x) => x.id === s.ownerId && !x.withdrawn) : null;
+  send(res, 200, { ok: true, ...couponAvailabilityFor(m || null) });
+});
+
 /* アプリ配信クーポン（§163）：マイページに出るのは distribution='app' のものだけ（紙・画像と排他） */
 route('GET', '/api/member/coupons', async (req, res) => {
   const m = needMember(req, res);
