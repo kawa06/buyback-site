@@ -282,6 +282,7 @@ table{width:100%;border-collapse:collapse}th,td{border-bottom:1px solid var(--li
 .couponEntryBadge{flex:none;background:#d9a400;color:#fff;font-weight:900;border-radius:999px;padding:5px 10px;font-size:14px}
 .couponEntryBadge.hidden{display:none}
 .couponDrawerBtn{font-weight:900}
+.couponEntry.hidden,.couponDrawerBtn.hidden{display:none!important} /* §177 クーポンが無いときは入口を出さない */
 .couponDrawerBadge{color:#b88600;font-weight:900}
 #adminNav button[data-t="aSecCoupons"]{font-weight:800}
 
@@ -863,7 +864,7 @@ tr.memberHit td{background:var(--acc-soft)}
     <button data-view="contact">お問い合わせ <span id="drawerInqBadge"></span></button>
     <button id="drawerNotices">お知らせ</button>
     <button data-view="mypage" id="mypageBtn">マイページ <span id="drawerMyBadge"></span></button>
-    <button type="button" class="couponDrawerBtn" onclick="goMyCoupons()">🎟 クーポンを見る・使う <span class="couponDrawerBadge" id="couponDrawerBadge"></span></button>
+    <button type="button" class="couponDrawerBtn hidden" id="couponDrawerBtn" onclick="goMyCoupons()">🎟 クーポンを見る・使う <span class="couponDrawerBadge" id="couponDrawerBadge"></span></button>
     <button data-view="auth" id="authBtn">会員登録／ログイン</button>
     <button id="sisterDrawerLink" class="hidden">販売サイトへ移動</button>
     <button data-view="terms">利用規約</button>
@@ -911,7 +912,7 @@ tr.memberHit td{background:var(--acc-soft)}
       <div class="chipRow" id="catChips"></div>
       <select id="catSel" class="catHidden" aria-hidden="true" tabindex="-1"><option value="">すべてのカテゴリ</option></select>
     </div>
-    <button type="button" class="couponEntry" id="couponEntry" onclick="goMyCoupons()"><span class="couponEntryIcon" aria-hidden="true">🎟</span><span class="couponEntryMain"><span class="couponEntryTitle" id="couponEntryTitle">クーポンを見る・使う</span><span class="couponEntrySub" id="couponEntrySub">店頭ではバーコードを見せる／郵送申込では番号を入れる</span></span><span class="couponEntryBadge hidden" id="couponEntryBadge"></span><span aria-hidden="true">›</span></button>
+    <button type="button" class="couponEntry hidden" id="couponEntry" onclick="goMyCoupons()"><span class="couponEntryIcon" aria-hidden="true">🎟</span><span class="couponEntryMain"><span class="couponEntryTitle" id="couponEntryTitle">クーポンを見る・使う</span><span class="couponEntrySub" id="couponEntrySub">店頭ではバーコードを見せる／郵送申込では番号を入れる</span></span><span class="couponEntryBadge hidden" id="couponEntryBadge"></span><span aria-hidden="true">›</span></button>
     <div class="listHead"><h2>買取リスト</h2></div>
     <div id="homeNotices"></div>
     <label>買取方法</label>
@@ -985,7 +986,7 @@ tr.memberHit td{background:var(--acc-soft)}
       <label>登録番号 *（T＋13桁）</label><input id="cInvoiceRegNumber" inputmode="text" autocomplete="off" placeholder="例：T1234567890123">
     </div>
     <p class="mut">消費税の仕入税額控除の確認のためにお聞きしています。適格請求書発行事業者の方は、登録番号をご入力ください（買取成立時に適格請求書の交付をお願いする場合があります）。</p>
-    <div class="couponBox">
+    <div class="couponBox hidden" id="appCouponBox">
       <p class="couponBoxTitle">クーポンをお持ちの方</p>
       <p class="mut" style="margin:0 0 8px">バーコードの下の番号（Kから始まる番号）を入れて「クーポンを適用」を押してください。60秒のカウントダウンが表示され、「使った」を2回押すとこの申込に適用されます。60秒を過ぎると消えるので、もう一度適用からやり直してください。アプリ配信クーポンはマイページの「クーポン」からも開けます。</p>
       <label>クーポンのバーコード番号（Kから始まる番号）</label>
@@ -1094,7 +1095,7 @@ tr.memberHit td{background:var(--acc-soft)}
     <div class="listHead"><h2>マイページ</h2><button type="button" class="refreshBtn" onclick="location.reload()" aria-label="ページを更新" title="更新"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button></div>
     <p class="backHome"><a href="#" onclick="show('list');return false;">← 買取リストに戻る</a></p>
     <div id="myNoticeCard"></div>
-    <div class="couponBox" id="myCouponsBox">
+    <div class="couponBox hidden" id="myCouponsBox">
     <p class="couponBoxTitle">🎟 クーポン <span id="myCouponCount"></span></p>
     <p class="mut" style="margin:0 0 8px"><b>使い方：</b>店頭では「クーポンを開く」でバーコードを見せる／郵送申込では「郵送申込で使う」を押す。紙・画像のクーポンは、郵送申込の「クーポンをお持ちの方」欄にバーコード番号を入れて使えます。</p>
     <div id="myCoupons"><p class="mut">読み込み中…</p></div>
@@ -2556,7 +2557,7 @@ document.querySelectorAll('#methodSeg button').forEach(b=>b.onclick=()=>{
   const sn=$('#methodShippingNote'); if(sn)sn.textContent=method==='mail'
     ?'郵送買取の送料はお客様のご負担です（元払いでお送りください。着払いはお受けできません）。辞退・買取できない場合の返送料もお客様のご負担で、着払いで返送します。送料を査定額・お支払い額から差し引くことはありません。'
     :'店頭買取に送料はかかりません。辞めるカードは店頭でそのままお返しします。';
-  renderCards();renderCart();
+  renderCards();renderCart();applyCouponVisibility();
 });
 function updateCartCount(){saveCart();const n=Object.values(cart).reduce((a,b)=>a+b,0);$('#cartCount').textContent=n?`(${n})`:'';const bn=$('#bnCartCount');if(bn){bn.textContent=n;bn.classList.toggle('hidden',!n);}}
 
@@ -2672,6 +2673,7 @@ function updateMailIdvNotice(){
 const SHIPPING_NOTE_MAIL='郵送買取の送料はお客様のご負担です。お品物は元払いでお送りください（着払いはお受けできません）。辞退された場合や買取できないカードがある場合の返送料もお客様のご負担で、着払いで返送します。送料を査定額・お支払い額から差し引くことはありません。';
 const SHIPPING_NOTE_STORE='店頭買取に送料はかかりません。辞めるカードは店頭でそのままお返しします。';
 function renderCart(){
+  if(typeof applyCouponVisibility==='function')applyCouponVisibility();
   const csn=$('#cartShippingNote'); if(csn)csn.textContent=method==='mail'?SHIPPING_NOTE_MAIL:SHIPPING_NOTE_STORE;
   // 申込はログイン必須：未ログインなら案内だけを表示する
   const loggedIn=!!memberToken;
@@ -3292,7 +3294,7 @@ $('#regBtn').onclick=async()=>{
 };
 $('#loginBtn').onclick=async()=>{try{const r=await api('/api/member/login',{method:'POST',body:JSON.stringify({email:$('#lEmail').value,password:$('#lPass').value})});
   memberToken=r.token;localStorage.setItem('memberToken',memberToken);myMember=r.member;msg('ログインしました',1);show('mypage');syncFavoritesAfterLogin();}catch(e){msg(e.message);}};
-$('#logoutBtn').onclick=()=>{memberToken='';myMember=null;localStorage.removeItem('memberToken');updateNoticeApps([]);setMyUnreadBadges(0,[]);const mc=$('#myMemberCard');if(mc)mc.innerHTML='';resetFavoritesToGuest();updateCouponEntry(null);show('list');};
+$('#logoutBtn').onclick=()=>{memberToken='';myMember=null;localStorage.removeItem('memberToken');updateNoticeApps([]);setMyUnreadBadges(0,[]);const mc=$('#myMemberCard');if(mc)mc.innerHTML='';resetFavoritesToGuest();couponAvailability=null;updateCouponEntry(null);refreshCouponEntry();show('list');};
 /* 退会（アカウント削除）：確認エリアでパスワードを再入力し、サーバー側で本人確認できたら退会する。
    進行中の申込がある場合はサーバーがエラーを返すので、その文言をそのまま表示する */
 $('#withdrawOpenBtn').onclick=()=>{$('#withdrawForm').classList.remove('hidden');$('#withdrawOpenBtn').classList.add('hidden');$('#withdrawMsg').innerHTML='';};
@@ -10778,27 +10780,45 @@ window.applyMailCoupon=async()=>{
       onCancel:()=>{box.innerHTML='<p class="mut">クーポンの適用をやめました（使用回数は減っていません）</p>';}});
   }catch(e){box.innerHTML='<div class="err">'+esc(e.message)+'</div>';}
 };
-/* §174 お客様側クーポン入口：トップ・メニュー・マイページで使える枚数を表示 */
+/* §174 お客様側クーポン入口：トップ・メニュー・マイページで使える枚数を表示。
+   §177 クーポンが無いお客様には入口・欄を出さない（アプリ配信で使えるもの、または
+   紙・画像が配布中のときだけ表示。判定はサーバーの /api/coupons/availability） */
+let couponAvailability=null;
+function hasCustomerCoupon(channel){
+  if(!couponAvailability)return false;
+  const a=channel&&couponAvailability.channels?couponAvailability.channels[channel]:couponAvailability;
+  return !!(a&&a.hasCoupon);
+}
+function applyCouponVisibility(){
+  const show=hasCustomerCoupon(null);
+  ['couponEntry','couponDrawerBtn','myCouponsBox'].forEach(id=>{const el=document.getElementById(id);if(el)el.classList.toggle('hidden',!show);});
+  const box=document.getElementById('appCouponBox');
+  if(box)box.classList.toggle('hidden',!(hasCustomerCoupon(method==='mail'?'online':'store')||appliedMailCoupon));
+}
 function updateCouponEntry(coupons){
   const title=document.getElementById('couponEntryTitle'),sub=document.getElementById('couponEntrySub'),badge=document.getElementById('couponEntryBadge'),drawer=document.getElementById('couponDrawerBadge'),head=document.getElementById('myCouponCount');
   const usable=Array.isArray(coupons)?coupons.filter(c=>c&&c.usable):null;
-  const n=usable?usable.length:null;
+  const n=usable?usable.length:(couponAvailability?Number(couponAvailability.appUsableCount||0):null);
   if(title)title.textContent=!memberToken?'クーポンを見る・使う':(n>0?'使えるクーポンが'+n+'枚あります':'クーポンを見る・使う');
-  if(sub)sub.textContent=!memberToken?'ログインすると、配信されたクーポンがここに出ます。紙・画像のクーポンは番号で使えます':(n>0?'タップしてクーポンを開く（店頭で見せる／郵送申込で使う）':'配信中のクーポンはマイページに出ます。紙・画像のクーポンは番号で使えます');
+  if(sub)sub.textContent=!memberToken?'ログインすると、配信されたクーポンがここに出ます。紙・画像のクーポンは番号で使えます':(n>0?'タップしてクーポンを開く（店頭で見せる／郵送申込で使う）':'紙・画像のクーポンは、申込の「クーポンをお持ちの方」欄に番号を入れて使えます');
   if(badge){badge.textContent=n>0?n+'枚':'';badge.classList.toggle('hidden',!(n>0));}
   if(drawer)drawer.textContent=n>0?'（'+n+'枚）':'';
   if(head)head.textContent=n>0?'（使えるクーポン '+n+'枚）':'';
+  applyCouponVisibility();
 }
 async function refreshCouponEntry(){
-  if(!memberToken){updateCouponEntry(null);return;}
-  try{const r=await api('/api/member/coupons',{headers:mHead()});window._myCoupons=r.coupons||[];updateCouponEntry(window._myCoupons);}catch(e){updateCouponEntry(null);}
+  try{
+    couponAvailability=await api('/api/coupons/availability',{headers:memberToken?mHead():{}});
+    if(memberToken){const r=await api('/api/member/coupons',{headers:mHead()});window._myCoupons=r.coupons||[];updateCouponEntry(window._myCoupons);}
+    else updateCouponEntry(null);
+  }catch(e){couponAvailability=null;updateCouponEntry(null);}
 }
 /* §173・§174 クーポンの場所を分かりやすく：入口からマイページのクーポン欄へ直接行く */
 function goMyCoupons(){if(!memberToken){show('auth');msg('クーポンを見るにはログインしてください。紙・画像のクーポンは郵送申込の欄に番号を入れて使えます');return;}show('mypage');setTimeout(()=>{const el=document.getElementById('myCouponsBox');if(el)el.scrollIntoView({behavior:'smooth',block:'start'});},350);}
 /* マイページ：アプリ配信クーポンだけ表示。開くとバーコード＋60秒カウントダウンで、
    過ぎたら消える（スクショ使い回し防止）。使用は店頭で読み取って「使った」2回押し確定時 */
 async function loadMyCoupons(){
-  const el=$('#myCoupons'); if(!memberToken){updateCouponEntry(null);return;} if(!el)return;
+  const el=$('#myCoupons'); if(!memberToken){refreshCouponEntry();return;} if(!el)return;
   try{
     const r=await api('/api/member/coupons',{headers:mHead()});
     el.innerHTML=(r.coupons||[]).length?r.coupons.map(c=>`<div class="card">
@@ -10810,8 +10830,8 @@ async function loadMyCoupons(){
       <button type="button" class="btn" onclick="useMyCouponMail('${escAttr(c.barcode)}')">郵送申込で使う</button>`:''}
       </div>`).join('')
       :'<p class="mut">配信中のクーポンはありません。</p>';
-    window._myCoupons=r.coupons;updateCouponEntry(r.coupons);
-  }catch(e){el.innerHTML='<p class="mut">クーポンを読み込めませんでした</p>';updateCouponEntry(null);}
+    window._myCoupons=r.coupons;await refreshCouponEntry();
+  }catch(e){el.innerHTML='<p class="mut">クーポンを読み込めませんでした</p>';couponAvailability=null;updateCouponEntry(null);}
 }
 window.showMyCoupon=barcode=>{
   const c=(window._myCoupons||[]).find(x=>x.barcode===barcode);
@@ -10919,7 +10939,7 @@ document.querySelectorAll('#adminNav button[data-t]').forEach(b=>b.onclick=()=>{
 
 updateCartCount();
 updateDrawerFavCount();
-updateCouponEntry(null);if(memberToken){loadCustomerNotices();loadMemberFavorites();refreshCouponEntry();}
+updateCouponEntry(null);refreshCouponEntry();if(memberToken){loadCustomerNotices();loadMemberFavorites();}
 const ssoHashMatch=/^#sso=([0-9a-f]{64})$/.exec(location.hash||'');
 if(ssoHashMatch){try{history.replaceState(null,'',location.pathname+location.search);}catch(e){}}
 /* 管理画面は公開データ取得を待たず即表示する（取得失敗・遅延でも一覧に落ちない。§79） */
