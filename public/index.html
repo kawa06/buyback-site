@@ -1602,6 +1602,7 @@ tr.memberHit td{background:var(--acc-soft)}
       <label>価格表示（消費税）</label><select id="sTaxMode"><option value="incl">消費税込み（デフォルト）</option><option value="excl">消費税別（お支払い額に消費税10%を加算）</option></select>
       <p class="mut">全体設定です。税別にすると、登録価格・査定額は税抜として扱われ、お客様画面に「税別」と表示され、お支払い額に消費税10%（返送分を除く査定合計に対して切り捨て）が加わります。カードごとに消費税区分（全体設定に従う／税込み／税別）を指定した場合はカード側が優先され、税込カードと税別カードが混在した申込では税別カード分だけに消費税が加わります。過去の申込は変わりません。</p>
       <label>所在地</label><input id="sAddr"><label>営業時間</label><input id="sHours"><label>古物商許可番号</label><input id="sPermit"><label>宅配送付先</label><input id="sShip">
+      <label>インボイス登録番号（T＋13桁・任意。入力した場合のみ査定明細・査定結果票に「店舗登録番号」として印字されます。未登録なら空欄）</label><input id="sInvoice" placeholder="例：T1234567890123" autocomplete="off">
       <label><input type="checkbox" id="sRankingEnabled" style="width:auto"> ランキングを表示する（買取金額・買取回数・申込回数・最高買取額。OFFにするとお客様メニュー・ページ・APIを隠します）</label>
       <button class="btn" id="aSaveSettings">店舗情報を保存</button>
       
@@ -1905,6 +1906,8 @@ function taxableBaseOf(a){
   return rankUpliftOf(a).taxable;
 }
 /* 適格請求書発行事業者の申告表示（§144）：true=です（登録番号）／false=ではありません／null=未確認 */
+/* §182 店舗のインボイス登録番号（設定時のみ。お客様側の適格事業者申告とは別に「店舗登録番号」と出す） */
+function shopInvoiceNumberHtml(){const v=adminData&&adminData.settings?String(adminData.settings.invoiceNumber||'').trim():'';return v?`<div class="rcNote">店舗登録番号：${esc(v)}</div>`:'';}
 function invoiceIssuerText(a){
   if(!a)return '適格請求書発行事業者：未確認';
   if(a.invoiceIssuer===true)return '適格請求書発行事業者です（登録番号：'+(a.invoiceRegNumber||'')+'）';
@@ -4888,7 +4891,7 @@ async function loadAdmin(){
   renderRankRows();
   renderStoreWizard();
   if(typeof tabletFlow!=='undefined'&&tabletFlow&&['result','confirm','paper'].includes(tabletFlow.stage))renderTabletFlow();
-  const s=adminData.settings; $('#sName').value=s.shopName; renderShopIconAdmin(); $('#sHeaderDisplay').value=['logo','logoName','name'].includes(s.headerDisplay)?s.headerDisplay:'logo';$('#sAddr').value=s.address;$('#sHours').value=s.hours;$('#sPermit').value=s.permitNumber;$('#sShip').value=s.shippingAddress;$('#sTaxMode').value=s.taxMode==='excl'?'excl':'incl';const sre=$('#sRankingEnabled');if(sre)sre.checked=s.rankingEnabled!==false;updateTaxNotes();
+  const s=adminData.settings; $('#sName').value=s.shopName; renderShopIconAdmin(); $('#sHeaderDisplay').value=['logo','logoName','name'].includes(s.headerDisplay)?s.headerDisplay:'logo';$('#sAddr').value=s.address;$('#sHours').value=s.hours;$('#sPermit').value=s.permitNumber;$('#sShip').value=s.shippingAddress;$('#sInvoice').value=s.invoiceNumber||'';$('#sTaxMode').value=s.taxMode==='excl'?'excl':'incl';const sre=$('#sRankingEnabled');if(sre)sre.checked=s.rankingEnabled!==false;updateTaxNotes();
 }
 $('#aAppSearch').oninput=()=>{appSearch=$('#aAppSearch').value;renderAdminApps();};
 $('#aHistorySearch').oninput=()=>{historySearch=$('#aHistorySearch').value;renderAdminHistory();};
@@ -5877,7 +5880,7 @@ function receiptHtml(app,member,shopName,nowText){
   const hasRet=(app.assessmentItems||[]).some(x=>assessDeclineQty(x)>0);
   const payable=app.payableAmount!=null?app.payableAmount:(app.totalAmount||0);
   const up=rankUpliftOf(app);
-  return `<div class="receiptBox"><div class="rcShop">${esc(shopName||'カードショップ')}</div><h1>査定明細</h1>`+
+  return `<div class="receiptBox"><div class="rcShop">${esc(shopName||'カードショップ')}</div>${shopInvoiceNumberHtml()}<h1>査定明細</h1>`+
     `<div class="rcMeta">受付番号：${esc(app.number)} ｜ ${app.method==='store'?'店頭買取':'郵送買取'}${app.channel==='admin-store'?'（店頭受付）':''}<br>`+
     `日時：${esc(nowText||'')} ｜ 状態：${esc(app.status)}<br>`+
     `${member&&member.memberNumber?`会員番号：${esc(member.memberNumber)} ｜ `:''}お名前：${esc((member&&member.name)||(app.customer&&app.customer.name)||'')}</div>`+
@@ -5969,6 +5972,7 @@ function assessmentSheetHtml(app,shopName,nowText,opts){
     `<tr><th>お名前</th><td>${esc(c.name||'')} 様${app.memberNumber?`<span class="asMemberNo">（会員番号：${esc(app.memberNumber)}）</span>`:''}</td><th>状態</th><td>${o.final?'確定':esc(app.status||'―')}</td></tr>`+
     `<tr><th>申込日時</th><td>${esc(fmtDate(app.createdAt))}</td><th>印刷日時</th><td>${esc(nowText||'')}</td></tr>`+
     `<tr><th>適格事業者</th><td colspan="3">${esc(invoiceIssuerText(app))}</td></tr>`+
+    ((adminData&&adminData.settings&&adminData.settings.invoiceNumber)?`<tr><th>店舗登録番号</th><td colspan="3">${esc(adminData.settings.invoiceNumber)}</td></tr>`:'')+
     `</table>`+
     `<h2>査定明細</h2><table class="asItems"><colgroup><col style="width:4%"><col style="width:32%"><col style="width:7%"><col style="width:22%"><col style="width:20%"><col style="width:15%"></colgroup><thead><tr><th>No.</th><th>カード名（種類）</th><th>状態</th><th class="amt">査定額</th><th>備考</th><th>写真</th></tr></thead><tbody>${rows}</tbody></table>`+
     retSection+
@@ -6640,7 +6644,7 @@ function assessmentSheetReceiptHtml(app,shopName,nowText){
       }).join('')+
       `<tr><td style="font-weight:700">返却・辞退分 合計（${retQty}枚）</td><td class="rcAmt" style="font-weight:700">−${yen(retSum)}</td></tr></table>`
     : '';
-  return `<div class="receiptBox"><div class="rcShop">${esc(shopName||'カードショップ')}</div><h1>査定結果票</h1>`+
+  return `<div class="receiptBox"><div class="rcShop">${esc(shopName||'カードショップ')}</div>${shopInvoiceNumberHtml()}<h1>査定結果票</h1>`+
     `<div class="rcMeta">受付番号：${esc(app.number)} ｜ ${app.method==='store'?'店頭買取':'郵送買取'}${app.channel==='admin-store'?'（店頭受付）':''}<br>`+
     `お名前：${esc(c.name||'')} 様${app.memberNumber?`（会員番号：${esc(app.memberNumber)}）`:''}<br>`+
     `状態：${esc(app.status||'―')} ｜ 申込日時：${esc(fmtDate(app.createdAt))}<br>印刷日時：${esc(nowText||'')}</div>`+
@@ -9255,7 +9259,7 @@ $('#sIconDel').onclick=async()=>{
   try{await api('/api/admin/shop-icon',{method:'DELETE',headers:aHead()});
     msg('店舗アイコンを削除しました',1);loadAdmin();loadPublic();}catch(e){msg(e.message);}
 };
-$('#aSaveSettings').onclick=async()=>{try{await api('/api/admin/settings',{method:'PUT',headers:aHead(),body:JSON.stringify({shopName:$('#sName').value.trim(),headerDisplay:$('#sHeaderDisplay').value,address:$('#sAddr').value,hours:$('#sHours').value,permitNumber:$('#sPermit').value,shippingAddress:$('#sShip').value,taxMode:$('#sTaxMode').value,rankingEnabled:$('#sRankingEnabled').checked})});msg('保存しました',1);loadAdmin();loadPublic();}catch(e){msg(e.message);}};
+$('#aSaveSettings').onclick=async()=>{try{await api('/api/admin/settings',{method:'PUT',headers:aHead(),body:JSON.stringify({shopName:$('#sName').value.trim(),headerDisplay:$('#sHeaderDisplay').value,address:$('#sAddr').value,hours:$('#sHours').value,permitNumber:$('#sPermit').value,shippingAddress:$('#sShip').value,invoiceNumber:$('#sInvoice').value.trim(),taxMode:$('#sTaxMode').value,rankingEnabled:$('#sRankingEnabled').checked})});msg('保存しました',1);loadAdmin();loadPublic();}catch(e){msg(e.message);}};
 $('#nSave').onclick=async()=>{
   const id=$('#nEditId').value;
   const payload={title:$('#nTitle').value,body:$('#nBody').value,published:$('#nPublished').checked};
