@@ -450,14 +450,16 @@ function applyAddressInput(target, src) {
   }
   return target;
 }
-/* 買取申込の必須条件（§121）：本人確認書類の提出（確認待ち・確認済み）・氏名・分割住所。
+/* 買取申込の必須条件（§121・§171）：氏名・分割住所・職業・生年月日。
+   本人確認書類の画像提出は郵送買取だけ必須。店頭買取は原本の目視確認で進めるため
+   画像提出を求めない（目視確認の記録は申込ごとに idVisualCheck へ残す）。
    足りない項目の表示名一覧を返す（空なら申込可）。建物名は任意 */
-function buybackMissingRequirements(member, cust) {
+function buybackMissingRequirements(member, cust, method) {
   const missing = [];
   const name = String((cust && cust.name) || (member && member.name) || '').trim();
   if (!name) missing.push('氏名');
   const st = member && member.idVerify ? member.idVerify.status : 'none';
-  if (!['pending', 'verified'].includes(st)) missing.push('本人確認書類の提出');
+  if (method !== 'store' && !['pending', 'verified'].includes(st)) missing.push('本人確認書類の提出');
   const base = addressDetailOf(member || {});
   const d = { ...base };
   if (cust) for (const k of ADDRESS_FIELDS) if (cust[k] !== undefined && String(cust[k]).trim()) d[k] = cust[k];
@@ -475,8 +477,8 @@ function buybackMissingRequirements(member, cust) {
   for (const k of ledgerMissingOf(ledgerSrc)) missing.push(k);
   return missing;
 }
-function buybackRequirementError(member, cust) {
-  const missing = buybackMissingRequirements(member, cust);
+function buybackRequirementError(member, cust, method) {
+  const missing = buybackMissingRequirements(member, cust, method);
   if (!missing.length) return null;
   return {
     missing,
@@ -705,6 +707,7 @@ function loadDB() {
       if (a.paperCopyChoice === undefined) a.paperCopyChoice = null;
       // 店頭で買取する物が無い場合の身分証確認・返却完了（§103）。旧申込は未確認
       if (a.idCheckedAt === undefined) a.idCheckedAt = null;
+      if (a.idVisualCheck === undefined) { a.idVisualCheck = null; migrated = true; } // §171 店頭の目視確認記録
       if (a.returnedCompletedAt === undefined) a.returnedCompletedAt = null;
       // 支払い方法（店頭承諾時に現金／振込を選択。旧申込は未選択）
       if (!['cash', 'bank'].includes(a.paymentMethod)) { a.paymentMethod = null; migrated = true; }
@@ -1913,7 +1916,21 @@ function applicationLedgerMissing(app) {
   const mem = app && app.memberId ? db.members.find((x) => x.id === app.memberId) : null;
   return ledgerMissingOf(mem || cust);
 }
+/* 本人確認の措置が記録されているか（§171）：店頭は目視確認の記録、または
+   提出済み書類（確認待ち・確認済み）で進める。郵送は提出済み書類が必須。
+   査定自体は進められるが、承諾・完了・支払いには記録が必要 */
+function idMeasureRecorded(app) {
+  if (app && app.method === 'store' && app.idVisualCheck && app.idVisualCheck.checkedAt) return true;
+  const mem = app && app.memberId ? db.members.find((x) => x.id === app.memberId) : null;
+  const st = mem && mem.idVerify ? mem.idVerify.status : 'none';
+  return ['pending', 'verified'].includes(st);
+}
 function ledgerGateError(app) {
+  if (!idMeasureRecorded(app)) {
+    return app && app.method === 'store'
+      ? '本人確認の目視確認が未記録です。身分証の原本を見て、管理画面で「目視で確認した」を記録してから完了してください（画像提出は不要です）'
+      : '本人確認書類の提出が確認できません。郵送買取は本人確認書類の画像提出が必要です';
+  }
   const missing = applicationLedgerMissing(app);
   if (missing.length) return '職業・生年月日が未記録です（不足：' + missing.join('・') + '）。古物商の帳簿に必要なため、管理画面で入力してから完了してください';
   if (app.minor && !app.guardianConsentCheckedAt) return '未成年の申込です。保護者同意書を確認して、管理画面で「保護者同意書を確認済み」にしてから完了してください';
@@ -1943,7 +1960,7 @@ function taxBreakdown10(app) {
   const payable = payableAmount(app);
   const bd = payableBreakdown(app);
   const exclBase = Math.max(0, taxableBaseAmount(app));
-  const inclBase = Math.max(0, bd.base + bd.uplift - exclBase);
+  const inclBase = Math.max(0, bd.base + bd.uplift + (bd.couponUplift || 0) - exclBase); // クーポンアップ分も含める（表示と計算を一致させる・§172）
   const tax = Math.floor(exclBase / 10) + Math.floor(inclBase * 10 / 110);
   return { rate: 10, taxIncluded: payable, taxAmount: tax, taxExcluded: payable - tax };
 }
@@ -2049,7 +2066,7 @@ function buildApplication(body, memberId, channel) {
     rankTierId: null, rankTierName: '', rankBonusPercent: 0,
     coupon: couponObj ? couponSnapshot(couponObj) : null, couponNote: '',
     signature: null, acceptedAt: null, paperSignedAt: null, tabletSignedAt: null, paperCopyChoice: null, paymentMethod: null,
-    idCheckedAt: null, returnedCompletedAt: null,
+    idCheckedAt: null, idVisualCheck: null, returnedCompletedAt: null,
     paymentPhotos: [], paidAt: null, paymentAmountMemo: null, paidAmount: null, assessRev: 0,
   };
   assignStoreTicketNumber(app, now); // 店頭は日本時間の日付ごとに1番から（郵送は付けない）
@@ -2092,7 +2109,11 @@ function applyAcceptedPayment(app, paymentMethod, now) {
   app.paymentMethod = paymentMethod;
   const allReturned = app.assessmentItems.length > 0 && app.assessmentItems.every((x) => assessItemAllDeclined(x));
   if (allReturned) {
-    app.status = '返送済み';
+    /* 郵送で返送待ちが残っている間は「返送済み」にしない（§172）。
+       返送前に完了扱いになると返送一覧から消え、お客様にも返送済みと出てしまう。
+       全部返送済みにしたら return-item 側で「返送済み」へ進む */
+    app.status = (app.method !== 'store' && app.assessmentItems.some((x) => x.returnStatus === '返送待ち'))
+      ? '辞退（返送）' : '返送済み';
   } else if (paymentMethod === 'cash' || payableAmount(app) <= 0) {
     /* 振込額0円（全て辞める分・0円買取等）は振込する分が無いので
        振込待ちにせず、その場で支払い完了にする（§114） */
@@ -2697,7 +2718,7 @@ event: 'applicationReceived', to: applicationCustomerEmail(app),
 subject: '\u3010' + shop + '\u3011買取申込を受け付けました（' + app.number + '）',
 text: '買取申込ありがとうございます。\n\n受付番号：' + app.number + '\n'
 + applicationItemsText(app)
-+ (app.method === 'mail' ? '\n\nお品物をお送りの際は、受付票を印刷して、段ボールの外側に貼ってください。受付票はマイページの申込詳細（受付番号＋電話番号の状況確認でも可）の「受付票を印刷」ボタンから印刷できます。受付票が貼られていない場合、確認に時間がかかり査定が遅れる場合があります。印刷できない場合は受付番号「' + app.number + '」を大きく書いて貼ってください。' : '')
++ (app.method === 'mail' ? '\n\n【送料について】郵送買取の送料はお客様のご負担です。元払いでお送りください（着払いはお受けできません）。査定額・お支払い額から送料を差し引くことはありません。辞退された場合や買取できないカードがある場合の返送料もお客様のご負担で、着払いで返送いたします（当店の責めに帰すべき事由による場合を除きます）。\n\nお品物をお送りの際は、受付票を印刷して、段ボールの外側に貼ってください。受付票はマイページの申込詳細（受付番号＋電話番号の状況確認でも可）の「受付票を印刷」ボタンから印刷できます。受付票が貼られていない場合、確認に時間がかかり査定が遅れる場合があります。印刷できない場合は受付番号「' + app.number + '」を大きく書いて貼ってください。' : '')
 + (app.minor ? (app.method === 'mail'
   ? '\n\n【18歳未満の方】保護者同意書を印刷して保護者の方に記入・署名してもらい、梱包時にお品物へ同封してください（未成年者本人と保護者の本人確認書類のコピーも同封）。同意書はマイページの申込詳細の「保護者同意書を印刷」ボタンから印刷できます。確認できない場合、買取をお断りすることがあります。'
   : '\n\n【18歳未満の方】保護者が一緒に来店すれば、その場で同意書に記入・署名できます（未成年者本人と保護者の本人確認書類の原本をお持ちください）。確認できない場合、買取をお断りすることがあります。') : '')
@@ -2717,7 +2738,10 @@ text: '査定が完了しました。\n\n受付番号：' + app.number
 + '\nお支払い額：' + emailYen(payableAmount(app))
 + (app.method === 'store'
   ? '\n\n店頭買取のため、サイトでのサインは不要です。内容をご確認のうえ、店頭で確定票（店用）に紙でサインをお願いいたします。買取する物が無い場合は、身分証で本人確認のうえお品物を返却いたします。'
-  : '\n\n内容をご確認のうえ、サイトのマイページ（または受付番号＋電話番号の状況確認）からサインして承諾、または辞退のお手続きをお願いいたします。'),
+  : '\n\n内容をご確認のうえ、サイトのマイページ（または受付番号＋電話番号の状況確認）からサインして承諾、または辞退のお手続きをお願いいたします。'
+    + ((app.assessmentItems || []).some((x) => assessDeclineQty(x) > 0)
+      ? '\n\n買取対象外のカードは、ご登録の住所へ着払いで返送いたします（返送料はお客様のご負担です。お支払い額から差し引くことはありません）。' : '')
+    + '\n辞退された場合も、返送料はお客様のご負担で着払い返送となります（当店の責めに帰すべき事由による場合を除きます）。'),
 });
 }
 function emailApplicationPaid(app) {
@@ -2727,6 +2751,8 @@ event: 'applicationPaid', to: applicationCustomerEmail(app),
 subject: '\u3010' + shop + '\u3011お振込完了のお知らせ（' + app.number + '）',
 text: '買取金額のお振込が完了しました。\n\n受付番号：' + app.number
 + '\nお振込金額：' + emailYen(app.paidAmount!= null? app.paidAmount: payableAmount(app))
++ (app.method === 'mail' && (app.assessmentItems || []).some((x) => assessDeclineQty(x) > 0 && x.returnStatus === '返送待ち')
+  ? '\n\n買取対象外のカードは、ご登録の住所へ着払いで返送いたします（返送料はお客様のご負担です。お振込金額から差し引いてはおりません）。' : '')
 + '\n\nこのたびはご利用ありがとうございました。またのご利用をお待ちしております。',
 });
 }
@@ -3953,8 +3979,9 @@ route('POST', '/api/applications', async (req, res) => {
     occupation: String(form.occupation || '').trim() || m.occupation || '',
     birthDate: String(form.birthDate || '').trim() || m.birthDate || '',
   };
-  // 買取申込の必須条件（§121）：本人確認提出・氏名・分割住所が揃わないと申し込めない
-  const reqErr = buybackRequirementError(m, b.customer);
+  // 買取申込の必須条件（§121・§171）：郵送は本人確認書類の提出も必須。
+  // 店頭は画像提出なしで申し込め、来店時に原本を目視確認する
+  const reqErr = buybackRequirementError(m, b.customer, b.method === 'store' ? 'store' : 'mail');
   if (reqErr) return send(res, 400, { ok: false, error: reqErr.error, missing: reqErr.missing, code: 'buyback-requirements' });
    const { app, error} = buildApplication(b, m.id);
 if (error) return send(res, 400, { ok: false, error});
@@ -4972,7 +4999,7 @@ route('GET', '/api/admin/overview', async (req, res) => {
       const st = memberStats(m.id);
       return {
         // 会員番号は退会済みでも廃番として表示する（店頭で古い会員証を読み取ったときの照合用）
-        id: m.id, memberNumber: m.memberNumber || '', name: m.name, nickname: m.nickname || '', rankingOptOut: !!m.rankingOptOut, email: m.email, phone: m.phone, address: m.address || '', ...addressDetailOf(m), buybackMissing: buybackMissingRequirements(m, null), bank: m.bank || '', occupation: m.withdrawn ? '' : (m.occupation || ''), birthDate: m.withdrawn ? '' : (m.birthDate || ''), createdAt: m.createdAt || '',
+        id: m.id, memberNumber: m.memberNumber || '', name: m.name, nickname: m.nickname || '', rankingOptOut: !!m.rankingOptOut, email: m.email, phone: m.phone, address: m.address || '', ...addressDetailOf(m), buybackMissing: buybackMissingRequirements(m, null, 'store'), buybackMissingMail: buybackMissingRequirements(m, null, 'mail'), bank: m.bank || '', occupation: m.withdrawn ? '' : (m.occupation || ''), birthDate: m.withdrawn ? '' : (m.birthDate || ''), createdAt: m.createdAt || '',
         idVerifyStatus: (m.idVerify && m.idVerify.status) || 'none',
         emailVerified: !!m.emailVerifiedAt, emailVerifiedAt: m.emailVerifiedAt || null,
         withdrawn: !!m.withdrawn, withdrawnAt: m.withdrawnAt || '',
@@ -5015,7 +5042,7 @@ function adminMemberDetail(m) {
   const bd = { ...(m.bankDetail || defaultBankDetail()) };
   return {
     id: m.id, memberNumber: m.memberNumber || '', withdrawn: false,
-    name: m.name, email: m.email, phone: m.phone, address: m.address || '', ...addressDetailOf(m), buybackMissing: buybackMissingRequirements(m, null),
+    name: m.name, email: m.email, phone: m.phone, address: m.address || '', ...addressDetailOf(m), buybackMissing: buybackMissingRequirements(m, null, 'store'), buybackMissingMail: buybackMissingRequirements(m, null, 'mail'),
     bank: m.bank || '', bankDetail: bd, occupation: m.occupation || '', birthDate: m.birthDate || '',
     bankRegistered: !!(bd.name || bd.branch || bd.type || bd.number || bd.holder || m.bank),
     idVerify: { status: iv.status || 'none', docType: iv.docType || '', submittedAt: iv.submittedAt || '', verifiedAt: iv.verifiedAt || '', method: iv.method || '', rejectNote: iv.rejectNote || '' },
@@ -5084,8 +5111,9 @@ route('POST', '/api/admin/members/:memberId/applications', async (req, res, p) =
   if (ledger.occupation !== (m.occupation || '') || ledger.birthDate !== (m.birthDate || '')) {
     m.occupation = ledger.occupation; m.birthDate = ledger.birthDate; saveDB();
   }
-  // 店頭受付も同じ必須条件（§121）。不足分は管理画面でそのまま案内できるよう一覧で返す
-  const reqErr = buybackRequirementError(m, null);
+  // 店頭受付の必須条件（§121・§171）：本人確認書類の画像提出は不要（原本の目視確認で進める）。
+  // 氏名・住所・職業・生年月日の不足分は管理画面でそのまま案内できるよう一覧で返す
+  const reqErr = buybackRequirementError(m, null, 'store');
   if (reqErr) return send(res, 400, { ok: false, error: reqErr.error, missing: reqErr.missing, code: 'buyback-requirements' });
   const { app, error } = buildApplication({
     method: 'store',
@@ -5180,6 +5208,27 @@ route('POST', '/api/admin/members/:memberId/ledger', async (req, res, p) => {
   saveDB();
   req.adminLogNote = '会員の職業・生年月日を記録（' + (m.memberNumber || '') + '）';
   send(res, 200, { ok: true, occupation: m.occupation, birthDate: m.birthDate, age: ageAtDate(m.birthDate, null), filledApplications: filled, member: adminMemberDetail(m) });
+});
+/* 店頭の本人確認・目視確認の記録（§171）：画像提出の代わりに、スタッフが身分証の
+   原本を見て確認したことを書類種別・日時・担当者で記録する。店頭申込のみ。
+   取り消し（checked=false）もできる。取引記録に「店頭で目視確認（書類種別）」と出る */
+route('POST', '/api/admin/applications/:id/id-visual-check', async (req, res, p) => {
+  if (!needAdmin(req, res)) return;
+  const app = db.applications.find((a) => a.id === p.id);
+  if (!app) return send(res, 404, { ok: false, error: '申込が見つかりません' });
+  if (app.method !== 'store') return send(res, 400, { ok: false, error: '目視確認の記録は店頭買取のみです。郵送買取は本人確認書類の画像提出が必要です' });
+  const b = await readBody(req);
+  if (b.checked === true) {
+    if (!ID_DOC_TYPES.includes(b.docType)) return send(res, 400, { ok: false, error: '確認した書類の種類を選んでください' });
+    app.idVisualCheck = { docType: b.docType, checkedAt: new Date().toISOString(),
+      checkedBy: (req.adminActor && req.adminActor.name) || '' };
+    req.adminLogNote = '本人確認を目視で確認（' + b.docType + '／' + app.number + '）';
+  } else {
+    app.idVisualCheck = null;
+    req.adminLogNote = '本人確認の目視確認記録を取り消し（' + app.number + '）';
+  }
+  saveDB();
+  send(res, 200, { ok: true, idVisualCheck: app.idVisualCheck });
 });
 /* 保護者同意書の確認記録（§158・未成年の申込のみ）。確認済みにしないと完了に進めない */
 route('POST', '/api/admin/applications/:id/guardian-consent', async (req, res, p) => {
@@ -5341,6 +5390,8 @@ route('POST', '/api/admin/applications/:id/complete-return', async (req, res, p)
     return send(res, 409, { ok: false, code: 'conflict', error: '他のスタッフが先に処理しました（状態：' + app.status + '）。画面を更新して確認してください' });
   if (b.idChecked !== true)
     return send(res, 400, { ok: false, error: '身分証を見て本人であることを確認し、チェックを付けてください' });
+  if (b.idDocType !== undefined && b.idDocType !== '' && !ID_DOC_TYPES.includes(b.idDocType))
+    return send(res, 400, { ok: false, error: '確認した書類の種類を選んでください' });
   const confirmed = new Set((Array.isArray(b.returnedIndexes) ? b.returnedIndexes : []).map((x) => parseInt(x, 10)));
   const declined = (app.assessmentItems || []).map((x, i) => ({ x, i })).filter(({ x }) => x.returnStatus);
   const unconfirmed = declined.filter(({ x, i }) => x.returnStatus !== '返送済み' && !confirmed.has(i));
@@ -5348,6 +5399,11 @@ route('POST', '/api/admin/applications/:id/complete-return', async (req, res, p)
   for (const { x } of declined) x.returnStatus = '返送済み';
   const now = new Date().toISOString();
   app.idCheckedAt = now;
+  // 買取なし返却の目視確認も取引記録に残す（§171。書類種別が来ていれば記録する）
+  if (ID_DOC_TYPES.includes(b.idDocType)) {
+    app.idVisualCheck = { docType: b.idDocType, checkedAt: now,
+      checkedBy: (req.adminActor && req.adminActor.name) || '' };
+  }
   app.returnedCompletedAt = now;
   app.status = '返送済み';
   assessLocks.delete(app.id);
@@ -5841,7 +5897,9 @@ route('POST', '/api/admin/applications/:id/return-item', async (req, res, p) => 
   // 辞退（全返送）の申込は、全明細の辞める分が返送済みになったら申込ステータスも「返送済み」に進める
   const allDeclinedReturned = app.assessmentItems.length
     && app.assessmentItems.every((y) => assessItemAllDeclined(y) && y.returnStatus === '返送済み');
-  if (app.status === '辞退（返送）' && allDeclinedReturned) app.status = '返送済み';
+  /* 店頭は身分証確認＋返却完了（complete-return）でだけ完了にする（§172）。
+     返送一覧や明細ボタンから返却済みにしただけでは完了扱いにしない */
+  if (app.status === '辞退（返送）' && allDeclinedReturned && app.method !== 'store') app.status = '返送済み';
   else if (app.status === '返送済み' && !allDeclinedReturned) app.status = '辞退（返送）';
   refreshAppTax(app); // 辞める分の増減で課税対象額が変わるため税額も合わせる
   /* 振込待ちでも、返却確認後に振込額が0円／全て辞める分になったら
@@ -6430,7 +6488,7 @@ function buildAssessmentSlip(app) {
     const kind = it && it.cardId ? `（${kindDef(it.kind).label}）` : '';
     const q = assessQty(x);
     parts.push({ lines: cpWrap(`${name}${kind}${q > 1 ? ` × ${q}枚` : ''}`, 48) });
-    const priceText = assessBuyQty(x) <= 0 ? '返送対象'
+    const priceText = assessBuyQty(x) <= 0 ? (app.method === 'store' ? '返却対象' : '返送対象')
       : x.price != null ? cpYen(assessBuyTotal(x)) + (itemTaxModeOf(app, x) === 'excl' ? '（税別）' : '') : '-';
     parts.push({ lines: cpLineLR(`  状態：${x.grade || '-'}${q > 1 && x.price != null ? `／1枚分 ${cpYen(x.price)}` : ''}`, priceText, 48) });
     if (x.note) parts.push({ lines: cpWrap(`  備考：${x.note}`, 48) });
@@ -6438,8 +6496,10 @@ function buildAssessmentSlip(app) {
   parts.push({ text: '-'.repeat(48) });
   parts.push({ lines: cpLineLR('査定合計', cpYen(app.totalAmount) + (app.taxMode === 'excl' ? '（税別）' : ''), 48) });
   const bd = payableBreakdown(app);
-  if (hasRet) parts.push({ lines: cpLineLR('返送分を除く小計', cpYen(bd.base) + (app.taxMode === 'excl' ? '（税別）' : ''), 48) });
+  if (hasRet) parts.push({ lines: cpLineLR(app.method === 'store' ? '返却分を除く小計' : '返送分を除く小計', cpYen(bd.base) + (app.taxMode === 'excl' ? '（税別）' : ''), 48) });
   if (bd.uplift > 0) parts.push({ lines: cpLineLR(`ランクアップ（${app.rankTierName || ''} +${rankBonusPercentOf(app)}%）`, cpYen(bd.uplift), 48) });
+  // クーポンアップ（§163・§172）：お支払い額に含まれるため明細行を必ず出す（合計が合わなくならないように）
+  if (app.coupon && bd.couponUplift > 0) parts.push({ lines: cpLineLR(`クーポン「${app.coupon.name}」アップ`, cpYen(bd.couponUplift), 48) });
   if (app.taxMode === 'mixed') parts.push({ lines: cpLineLR('うち税別カード分（課税対象）', cpYen(taxableBaseAmount(app)) + '（税別）', 48) });
   if (hasTax) parts.push({ lines: cpLineLR('消費税（10%）', cpYen(tax), 48) });
   // 税率区分の内訳（§144）：10%対象の税込合計とうち消費税額（税込価格でも内税で出す）
@@ -6528,12 +6588,14 @@ function buildAssessmentSheetSlip(app) {
   const bd = payableBreakdown(app);
   if (retItems.length) parts.push({ lines: cpLineLR('返却分を除く小計', cpYen(bd.base) + (app.taxMode === 'excl' ? '（税別）' : ''), 48) });
   if (bd.uplift > 0) parts.push({ lines: cpLineLR(`ランクアップ（${app.rankTierName || ''} +${rankBonusPercentOf(app)}%）`, cpYen(bd.uplift), 48) });
+  if (app.coupon && bd.couponUplift > 0) parts.push({ lines: cpLineLR(`クーポン「${app.coupon.name}」アップ`, cpYen(bd.couponUplift), 48) });
   if (app.taxMode === 'mixed') parts.push({ lines: cpLineLR('うち税別カード分（課税対象）', cpYen(taxableBaseAmount(app)) + '（税別）', 48) });
   if (hasTax) parts.push({ lines: cpLineLR('消費税（10%）', cpYen(tax), 48) });
   // 税率区分の内訳（§144）：10%対象の税込合計とうち消費税額（税込価格でも内税で出す）
   if (payable > 0) { const tb = taxBreakdown10(app); parts.push({ lines: cpLineLR('10%対象（税込）', cpYen(tb.taxIncluded), 48) }); parts.push({ lines: cpLineLR('うち消費税（10%）', cpYen(tb.taxAmount), 48) }); }
   parts.push({ bold: true });
   parts.push({ lines: cpLineLR(paid ? 'お支払い額' : 'お支払い予定額', cpYen(payable) + (hasTax ? '（税込）' : ''), 48) });
+  if (app.method !== 'store' && retItems.length) parts.push({ text: '返却・辞退分は着払いで返送いたします（返送料はお客様のご負担です。お支払い額から差し引いてはおりません）。' });
   parts.push({ bold: false });
   if (paid && app.paidAt) parts.push({ text: `支払い完了日時：${cpJstDateTime(new Date(app.paidAt))}` });
   parts.push({ text: '査定額はカードの状態により変わります。返却・辞退分はお支払い額に含まれません。' });
