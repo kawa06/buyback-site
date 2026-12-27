@@ -332,7 +332,7 @@ function customerQueueInfo(app, queue) {
 function defaultDB() {
   return {
     settings: {
-      shopName: 'カードショップ', shopIcon: '', shopIconSquare: '', shopIconSquareAdmin: '', headerDisplay: 'logo', /* ヘッダー表示 logo/logoName/name、初期値ロゴのみ */ taxMode: 'incl', address: '', hours: '', permitNumber: '', shippingAddress: '',
+      shopName: 'カードショップ', shopIcon: '', shopIconSquare: '', shopIconSquareAdmin: '', headerDisplay: 'logo', /* ヘッダー表示 logo/logoName/name、初期値ロゴのみ */ taxMode: 'incl', address: '', hours: '', permitNumber: '', shippingAddress: '', invoiceNumber: '', // 店舗のインボイス登録番号（§182・任意。設定時のみ査定明細・査定結果票に「店舗登録番号」として表示。お客様側の適格事業者申告§144とは別）
       adminPassHash: null, appSeq: 0, inquirySeq: 0, memberSeq: 0, cardBarcodeSeq: 0, couponBarcodeSeq: 0, // クーポンバーコード（K…）連番（§163）
       storeTicketDaily: { date: '', seq: 0 }, // 店頭番号札の日次連番（日本時間の日付ごとに1番から）
       adminEmail: '', mailAuthEnabled: false,
@@ -4580,7 +4580,7 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   db.mailCodes = [];
   deleteUploadFile(db.settings.shopIcon); db.settings.shopIcon = ''; deleteUploadFile(db.settings.shopIconSquare); db.settings.shopIconSquare = ''; deleteUploadFile(db.settings.shopIconSquareAdmin); db.settings.shopIconSquareAdmin = '';
   db.settings.shopName = 'カードショップ';
-  db.settings.address = ''; db.settings.hours = ''; db.settings.permitNumber = ''; db.settings.shippingAddress = '';
+  db.settings.address = ''; db.settings.hours = ''; db.settings.permitNumber = ''; db.settings.shippingAddress = ''; db.settings.invoiceNumber = '';
   db.settings.taxMode = 'incl'; // 価格表示もデフォルト（消費税込み）に戻す
   db.settings.headerDisplay = 'logo'; // ヘッダー表示も初期値（ロゴのみ）に戻す（複製用リセットでは設定として残す）
   db.settings.rankingEnabled = true; // ランキング表示も初期値（表示する）に戻す。会員のニックネーム・非表示設定は会員データと一緒に扱う（全消去で消え、データ保持では残る）
@@ -4694,7 +4694,7 @@ route('POST', '/api/admin/duplicate-reset', async (req, res) => {
   db.mailCodes = [];
   deleteUploadFile(db.settings.shopIcon); db.settings.shopIcon = ''; deleteUploadFile(db.settings.shopIconSquare); db.settings.shopIconSquare = ''; deleteUploadFile(db.settings.shopIconSquareAdmin); db.settings.shopIconSquareAdmin = '';
   db.settings.shopName = 'カードショップ';
-  db.settings.address = ''; db.settings.hours = ''; db.settings.permitNumber = ''; db.settings.shippingAddress = '';
+  db.settings.address = ''; db.settings.hours = ''; db.settings.permitNumber = ''; db.settings.shippingAddress = ''; db.settings.invoiceNumber = '';
   resetCloudPrnt(); // CloudPRNT登録・トークン・印刷ジョブ・連番を初期化
   db.emailLog = []; emailQueue.length = 0;
   db.linkOutbox = []; db.linkInboxIds = []; db.linkSentIds = [];
@@ -5049,7 +5049,7 @@ route('GET', '/api/admin/overview', async (req, res) => {
         rankCarryCount: st.carryCount, rankCarryAmount: st.carryAmount,
       };
     }),
-    settings: { shopName: db.settings.shopName, shopIcon: imageUrlOrEmpty(db.settings.shopIcon), headerDisplay: headerDisplay(), taxMode: taxModeOf(db.settings.taxMode), address: db.settings.address, hours: db.settings.hours, permitNumber: db.settings.permitNumber, shippingAddress: db.settings.shippingAddress, label72295: normalizeLabel72295(db.settings.label72295), rankingEnabled: rankingEnabled() },
+    settings: { shopName: db.settings.shopName, shopIcon: imageUrlOrEmpty(db.settings.shopIcon), headerDisplay: headerDisplay(), taxMode: taxModeOf(db.settings.taxMode), address: db.settings.address, hours: db.settings.hours, permitNumber: db.settings.permitNumber, shippingAddress: db.settings.shippingAddress, invoiceNumber: db.settings.invoiceNumber || '', label72295: normalizeLabel72295(db.settings.label72295), rankingEnabled: rankingEnabled() },
     rankTiers: rankTiersView(), badges: BADGES, statuses: STATUSES,
   });
 });
@@ -6172,12 +6172,27 @@ route('DELETE', '/api/admin/shop-icon', async (req, res) => {
   saveDB();
   send(res, 200, { ok: true, url: '' });
 });
+/* §182 店舗のインボイス登録番号：空欄＝未登録（印字しない）。
+   入力は T＋13桁（13桁だけでも受け付けて T を補う。空白・ハイフンは除く） */
+function normalizeShopInvoiceNumber(v) {
+  const raw = String(v == null ? '' : v).replace(/[\s\-ー]/g, '').toUpperCase();
+  if (!raw) return '';
+  if (/^\d{13}$/.test(raw)) return 'T' + raw;
+  if (/^T\d{13}$/.test(raw)) return raw;
+  return null;
+}
 route('PUT', '/api/admin/settings', async (req, res) => {
   if (!needAdmin(req, res)) return;
   const b = await readBody(req);
+  let invoiceNumberNorm;
+  if (b.invoiceNumber !== undefined) {
+    invoiceNumberNorm = normalizeShopInvoiceNumber(b.invoiceNumber);
+    if (invoiceNumberNorm === null) return send(res, 400, { ok: false, error: 'インボイス登録番号は T＋13桁の数字で入力してください（未登録の場合は空欄）' });
+  }
   if (b.headerDisplay !== undefined && !['logo', 'logoName', 'name'].includes(b.headerDisplay)) return send(res, 400, { ok: false, error: 'ヘッダー表示の設定が不正です' });
   if (b.headerDisplay !== undefined) db.settings.headerDisplay = b.headerDisplay;
   for (const k of ['shopName', 'address', 'hours', 'permitNumber', 'shippingAddress']) if (b[k] !== undefined) db.settings[k] = b[k];
+  if (b.invoiceNumber !== undefined) db.settings.invoiceNumber = invoiceNumberNorm;
   if (typeof db.settings.shopName === 'string') db.settings.shopName = db.settings.shopName.trim();
   if (b.taxMode !== undefined) {
     if (!TAX_MODES.includes(b.taxMode)) return send(res, 400, { ok: false, error: '価格表示（消費税）の設定が不正です' });
@@ -6512,6 +6527,7 @@ function buildAssessmentSlip(app) {
   const hasRet = (app.assessmentItems || []).some((x) => x.returnStatus);
   const parts = [
     { align: 1 }, { bold: true }, { text: db.settings.shopName || 'カードショップ' },
+    ...(db.settings.invoiceNumber ? [{ bold: false }, { text: `店舗登録番号：${db.settings.invoiceNumber}` }, { bold: true }] : []),
     { text: '査定明細' }, { bold: false },
     { align: 0 }, { text: '-'.repeat(48) },
     { text: `日時：${cpJstDateTime(new Date())}` },
@@ -6588,6 +6604,7 @@ function buildAssessmentSheetSlip(app) {
   const paid = app.status === '支払い完了';
   const parts = [
     { align: 1 }, { bold: true }, { text: db.settings.shopName || 'カードショップ' },
+    ...(db.settings.invoiceNumber ? [{ bold: false }, { text: `店舗登録番号：${db.settings.invoiceNumber}` }, { bold: true }] : []),
     { text: '査定結果票' }, { bold: false },
     { align: 0 }, { text: '-'.repeat(48) },
     { text: `受付番号：${app.number}（${app.method === 'store' ? '店頭買取' : '郵送買取'}${app.channel === 'admin-store' ? '・店頭受付' : ''}）` },
