@@ -845,6 +845,145 @@ tr.memberHit td{background:var(--acc-soft)}
 .favItem .thumbWrap{flex:0 0 64px;margin:0}
 .favItem .likeBtn{min-width:34px;min-height:34px;top:4px;right:4px;font-size:16px;padding:2px 7px}
 .favMain{flex:1;min-width:0;cursor:pointer}
+
+/* §185 registerLandscape185：レジ作業系すべてをタブレット横画面（900px以上）で
+   手順と次の操作が同時に見える形にそろえる。縦画面・スマホは従来どおり。 */
+@media (orientation:landscape) and (min-width:900px){
+  body.adminMode main{max-width:1360px}
+  body.adminMode .adminHead{padding-top:8px;padding-bottom:8px}
+  body.adminMode .adminHead h2{font-size:20px}
+  body.adminMode .adminDrawerBtn,body.adminMode .adminRefreshBtn{min-height:56px;padding:14px 18px;font-size:17px}
+  body.adminMode .burger{width:56px;height:56px}
+  #adminDrawer{width:min(430px,44vw);padding:20px}
+  #adminDrawer nav button{min-height:56px;padding:14px 16px;font-size:16px}
+  #adminDrawer .drawerClose{width:52px;height:52px}
+  #scanNextGuide{top:76px!important;padding:16px!important;border-radius:14px!important}
+  #scanNextGuide .scanGuideTitle{font-size:19px!important}
+  #scanNextGuide .scanGuideSteps{overflow-x:visible!important;gap:6px!important;margin:10px 0!important}
+  #scanNextGuide .scanGuideSteps>span{min-width:0!important;padding:11px 4px!important;font-size:14px!important}
+  #scanNextGuide .scanGuideNext{font-size:19px!important;line-height:1.45}
+  #scanNextGuide #scanGuideClose{min-height:52px;padding:12px 18px}
+  .cashDenomOverlay{align-items:center;padding:18px;box-sizing:border-box}
+  .cashDenomBox{width:min(1020px,96vw);max-height:94dvh;border-radius:16px;padding:22px 24px}
+  .cashDenomGrid{display:grid;grid-template-columns:1fr 1fr;column-gap:30px}
+  .cashDenomRow{min-height:64px;padding:8px 0}
+  .cashDenomRow .cdLabel{width:86px;font-size:18px}
+  .cashDenomRow button{width:52px;height:56px}
+  .cashDenomRow input{height:56px;font-size:24px}
+  .cashDenomRow .cdSub{width:78px;font-size:15px}
+  #cashRegisterBody table{font-size:15px}
+  #cashRegisterBody .btn{min-height:56px;padding:14px 18px;font-size:17px}
+  #cashRegisterBody select,#cashRegisterBody>input{min-height:56px;font-size:17px}
+  #couponConfirmOverlay{padding:24px!important}
+  .couponConfirmBox{max-width:980px!important;padding:26px!important;display:grid;grid-template-columns:minmax(0,1.08fr) minmax(320px,.92fr);grid-template-areas:"shop shop" "name note" "discount countbar" "barcode count" "barcode actions";column-gap:30px;align-items:center;text-align:left!important}
+  .couponConfirmShop{grid-area:shop;font-size:17px!important}
+  .couponConfirmName{grid-area:name;font-size:30px!important;line-height:1.3}
+  .couponConfirmDiscount{grid-area:discount;font-size:44px!important;line-height:1.15}
+  .couponConfirmBarcode{grid-area:barcode;max-width:500px!important;margin:16px 0 0!important;text-align:center}
+  .couponConfirmNote{grid-area:note;font-size:16px!important;line-height:1.55}
+  .couponConfirmCountBar{grid-area:countbar;height:18px!important;margin:18px 0 8px!important}
+  .couponConfirmCount{grid-area:count;font-size:40px!important;text-align:center}
+  .couponConfirmActions{grid-area:actions}
+  .couponConfirmActions #cpnUsedBtn{min-height:78px;font-size:28px!important}
+  .couponConfirmActions #cpnCancelBtn{min-height:56px;font-size:17px}
+}
+
+@media (orientation:landscape) and (min-width:900px){
+  /* 店頭受付・査定：手順＋現在のお客様を左、読み取り＋店頭進行中を右に置く */
+  body.adminMode:has(#aSecMembers:not(.hidden)) #adminBody{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(340px,.55fr);column-gap:18px;align-items:start}
+  body.adminMode:has(#aSecMembers:not(.hidden)) #adminDeviceAlertBanner{grid-column:1/-1}
+  body.adminMode:has(#aSecMembers:not(.hidden)) #aStoreWizard{grid-column:1;grid-row:2}
+  body.adminMode:has(#aSecMembers:not(.hidden)) #aScanPanel{grid-column:2;grid-row:2}
+  body.adminMode:has(#aSecMembers:not(.hidden)) #aSecMembers{grid-column:1;grid-row:3;min-width:0}
+  body.adminMode:has(#aSecMembers:not(.hidden)) #aAssessQueue{grid-column:2;grid-row:3;position:sticky;top:76px;max-height:calc(100dvh - 92px);overflow-y:auto}
+  /* 申込一覧：店頭進行中を左に固定し、申込詳細・査定を右で進める */
+  body.adminMode:has(#aSecApps:not(.hidden)) #adminBody{display:grid;grid-template-columns:minmax(370px,.62fr) minmax(0,1.38fr);column-gap:18px;align-items:start}
+  body.adminMode:has(#aSecApps:not(.hidden)) #adminDeviceAlertBanner{grid-column:1/-1}
+  body.adminMode:has(#aSecApps:not(.hidden)) #aAssessQueue{grid-column:1;position:sticky;top:76px;max-height:calc(100dvh - 92px);overflow-y:auto}
+  body.adminMode:has(#aSecApps:not(.hidden)) #aSecApps{grid-column:2;min-width:0}
+  #aStoreWizard{padding:18px}
+  #aStoreWizard .wizardProgress{overflow-x:visible!important}
+  #aStoreWizard .wizardProgress>span{min-width:0!important;padding:11px 3px!important;font-size:14px!important}
+  #aStoreWizard .wizardTitle{font-size:24px!important}
+  #aStoreWizard .wizardDesc{font-size:17px!important;line-height:1.55}
+  #wizardMainBtn{min-height:78px;font-size:24px!important}
+  #aStoreWizard .btn:not(#wizardMainBtn){min-height:56px;padding:13px 16px;font-size:16px}
+  #aScanPanel{padding:16px}
+  #aScanPanel label{font-size:17px}
+  #aScanInput{height:62px;font-size:20px}
+  #aScanPanel .btn{min-height:62px;padding:14px 18px;font-size:17px}
+  #aCameraScan video{width:100%;max-height:52dvh;object-fit:contain;background:#000}
+  #aAssessQueue{padding:16px}
+  #aQueueScanInput{height:60px;font-size:19px!important;padding:12px!important}
+  #aAssessQueue .btn{min-height:56px;padding:13px 16px;font-size:16px}
+  #aAssessQueue .queueRow{padding:14px}
+  #aAssessQueue .queueTicket{font-size:36px}
+  #aAssessQueue .queueSub,#aAssessQueue .queueItems,#aAssessQueue .queueNote{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.45}
+  #aAssessQueue .queueAction{font-size:16px}
+  /* 会員詳細は進行中の申込・査定を、会員情報やメッセージより前に出す */
+  #aSecMembers .card input,#aSecMembers .card select{min-height:56px;font-size:17px}
+  #aSecMembers .card .btn{min-height:56px;padding:13px 17px;font-size:16px}
+  #aMemberSearch{height:60px;font-size:20px}
+  .scanMemberCard{display:flex;flex-direction:column}
+  .scanMemberHead{order:1}
+  .scanMemberReception{order:2}
+  .scanMemberApps{order:3}
+  .scanDetailTable{order:4}
+  .scanMemberMessage{order:5}
+  .scanMemberApps>h4{font-size:20px;margin:16px 0 8px}
+  .scanAppCard{padding:16px;font-size:16px;line-height:1.55}
+  .scanAppCard .btn{min-height:56px;padding:13px 16px;font-size:16px}
+  .scanAppCard .sigpad{height:min(48dvh,420px)!important}
+  #aMembers{overflow-x:auto}
+  #aMembers table{min-width:920px;font-size:15px}
+  #aMembers .btn{min-height:52px;padding:12px 15px}
+  /* 査定入力：状態・査定額・辞める枚数を大きくし、合計と次ボタンを下に固定 */
+  .assessBulkBar{padding:14px!important}
+  .assessBulkBar .btn{min-height:56px;padding:13px 16px!important;font-size:16px}
+  .assessBulkBar input{height:56px;font-size:19px}
+  .assessTableWrap{overflow-x:auto!important}
+  .assessTableWrap table{width:100%;font-size:16px}
+  .assessTableWrap th,.assessTableWrap td{padding:12px 5px;vertical-align:top}
+  .assessTableWrap td:nth-child(2) .btn{min-width:48px;min-height:58px;padding:12px 8px!important;font-size:18px}
+  .assessTableWrap td:nth-child(3) input[type=number]{width:122px!important;height:58px;font-size:23px!important}
+  .assessTableWrap td:nth-child(1) input{height:54px;font-size:17px}
+  .assessTableWrap td:nth-child(1) label.btn{min-height:54px;padding:13px 15px!important}
+  .assessTableWrap td:nth-child(4) .btn{min-height:56px;padding:12px 15px!important;font-size:16px}
+  .assessTableWrap [data-decline-stepper] .btn{min-width:54px;min-height:62px;font-size:24px!important}
+  .assessTableWrap [data-decline-qty-input]{width:66px!important;height:60px;font-size:24px!important}
+  .assessStickyBar{padding:14px 8px!important}
+  .assessStickyBar b{font-size:20px!important}
+  .assessStickyBar .btn{min-height:64px;padding:15px 20px!important;font-size:19px!important}
+  .assessStickyBar .btn.primary,.assessStickyBar .btn.green{min-height:76px}
+  /* 申込・履歴・カード／ラベル */
+  #aSecApps .compactTabs button,#aSecHistory .btn,#aSecCards .btn{min-height:54px;padding:13px 16px;font-size:16px}
+  #aAppSearch,#aHistorySearch{height:58px;font-size:18px}
+  #aApps .compactRow,#aHistory .compactRow,#aCards .compactRow{padding:14px 16px;font-size:16px}
+  #aApps .compactDetail .btn,#aHistory .compactDetail .btn,#aCards .compactDetail .btn{min-height:54px;padding:13px 16px;font-size:16px}
+  #aApps .compactDetail input:not([type=checkbox]):not([type=file]),#aApps .compactDetail select,#aCards .compactDetail input:not([type=checkbox]):not([type=file]),#aCards .compactDetail select{min-height:54px;font-size:17px}
+  /* 振込・返送・本人確認は2列で確認する */
+  #aPayments,#aReturns,#aIdvPending{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}
+  #aPayments>.card,#aReturns>.card,#aIdvPending>.card{margin:0;padding:16px;font-size:16px;line-height:1.55}
+  #aPayments .btn,#aReturns .btn,#aIdvPending .btn,#aIdvVerified .btn{min-height:56px;padding:13px 17px;font-size:16px}
+  #aPayments input,#aReturns input{min-height:56px;font-size:17px}
+  #aIdvVerified{overflow-x:auto}
+  #aIdvVerified table{min-width:900px;font-size:15px}
+  /* クーポン作成と一覧 */
+  #aSecCoupons:not(.hidden){display:grid;grid-template-columns:minmax(0,1fr) clamp(380px,38vw,438px);column-gap:20px;align-items:start}
+  #aSecCoupons>h3{grid-column:1;grid-row:1}
+  #aSecCoupons>p{grid-column:1;grid-row:2}
+  #aSecCoupons>.card{grid-column:1;grid-row:3}
+  #aCoupons{grid-column:2;grid-row:1/span 3;position:sticky;top:76px;max-height:calc(100dvh - 92px);overflow-y:auto;min-width:0}
+  #aSecCoupons input,#aSecCoupons select{min-height:54px;font-size:17px}
+  #aSecCoupons .btn{min-height:54px;padding:13px 16px;font-size:16px}
+  /* タブレット完結フローは既存の横画面を維持し、900px以上で余白だけそろえる */
+  .tfPanel{padding-left:22px;padding-right:22px}
+  .tfFooter{padding-bottom:calc(8px + env(safe-area-inset-bottom))}
+  /* カード／ラベル・買取表・問い合わせも横画面で押しやすくする */
+  #aSecCards input:not([type=checkbox]):not([type=radio]):not([type=file]),#aSecCards select,#aSecPriceSheet input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=range]),#aSecPriceSheet select,#aSecInquiries input:not([type=checkbox]):not([type=radio]):not([type=file]),#aSecInquiries select{min-height:54px;font-size:17px}
+  #aSecCards .btn,#aSecPriceSheet .btn,#aSecInquiries .btn{min-height:54px;padding:13px 16px;font-size:16px}
+  #aSecInquiries .compactRow{padding:14px 16px;font-size:16px}
+}
 </style>
 </head>
 <body>
@@ -2008,9 +2147,10 @@ function show(view){
   if(view==='terms'||view==='privacy')renderLegal();
   if(isAdmin)window.scrollTo(0,0);
   closeCardDetail();
-  if(view==='cart')renderCart(); if(view==='mypage')loadMypage(); if(view==='admin')initAdmin(); if(view==='contact')initContact(); if(view==='ranking')loadRanking(); if(view==='favorites')renderFavorites();
+  if(view==='cart')renderCart(); if(view==='mypage')loadMypage(); const adminReady=view==='admin'?initAdmin():null; if(view==='contact')initContact(); if(view==='ranking')loadRanking(); if(view==='favorites')renderFavorites();
   syncBottomNav(view);
   if(typeof renderCustomerNotices==='function')renderCustomerNotices();
+  return adminReady; /* §183 読み取り振り分けが管理画面の読み込み完了を待てるように */
 }
 const fmtDate=s=>s?new Date(s).toLocaleString('ja-JP'):'';
 document.querySelectorAll('#custNav button[data-view]').forEach(b=>b.onclick=()=>show(b.dataset.view));
@@ -4309,14 +4449,46 @@ function printError(t){
   const m=document.getElementById('msg');
   if(m)m.scrollIntoView({behavior:'smooth',block:'start'});
 }
-/* ---- バーコードリーダーの拾い読み（§96）----
-   何もないところ（入力欄にフォーカスがない状態）で読んでも反応する。
-   リーダーは短時間に連続入力＋Enterを送るので、通常のタイピング（間隔が空く）と
-   区別できる。入力欄の中では従来どおりその欄の処理に任せる */
-/* SCAN-CAPTURE-START */
-const SCAN_GAP_MS=50;      /* これより間隔が空いたら通常入力とみなして区切る */
-const SCAN_MIN_LEN=5;      /* 会員M+6桁／受付KB-6桁／商品C+7桁より短いものは拾わない */
-const SCAN_ENTER_MS=150;   /* 最後の文字からEnterまでの許容 */
+/* ---- §183 全画面バーコード＋手順ガイド ----
+   どの画面（管理の全セクション・お客様画面）でバーコードリーダーを読み取っても、
+   種類に応じた画面が開き、上部に手順の順番と「次にやること」が出る。
+   リーダーは短時間の連続入力＋Enter。通常のタイピング（間隔が空く・形式が違う）は
+   一切邪魔しない。入力欄の中で読み取った場合も、高速入力が既知のバーコード形式の
+   ときだけ欄の内容を読み取り前に戻して振り分ける（打っていた文字は消えない）。
+   専用の読み取り欄（共通欄・番号札欄・会員検索・査定クーポン欄）は従来どおり
+   その欄の処理に任せる。全画面サイン・タブレット手順・クーポン確認・金種入力・
+   バーコード拡大・メンテナンス表示の間は拾わない（いまの手順を壊さない） */
+/* GLOBAL-SCAN-START */
+function globalScanNormalize(raw){
+  return String(raw==null?'':raw).trim().toUpperCase().replace(/[\s-]/g,'');
+}
+function globalScanKind(raw){
+  const s=globalScanNormalize(raw);
+  if(/^KB\d+$/.test(s))return 'application';
+  if(/^TO\d+$/.test(s))return 'inquiry';
+  if(/^K\d{7,}$/.test(s))return 'coupon';
+  if(/^C\d{7,}$/.test(s))return 'card';
+  if(/^M\d{7,}$/.test(s))return 'member';
+  if(/^(POS|EC)\d+$/.test(s))return 'sisterReceipt';
+  if(/^P\d{7,}$/.test(s))return 'sisterProduct';
+  if(/^W\d{7,}$/.test(s))return 'sisterPrize';
+  if(/^LT[A-Z0-9]{8}$/.test(s))return 'sisterTicket';
+  if(/^EN[A-Z0-9]{8}$/.test(s))return 'sisterEntry';
+  return null;
+}
+function globalScanFormat(raw){
+  const s=globalScanNormalize(raw);
+  const m=s.match(/^(KB|TO)(\d+)$/);
+  if(m)return m[1]+'-'+m[2].padStart(6,'0');
+  const lt=s.match(/^LT([A-Z0-9]{8})$/);
+  if(lt)return 'LT-'+lt[1].slice(0,4)+'-'+lt[1].slice(4);
+  const en=s.match(/^EN([A-Z0-9]{8})$/);
+  if(en)return 'EN-'+en[1];
+  return s;
+}
+const SCAN_GAP_MS=60;      /* これより間隔が空いたら通常入力とみなして区切る */
+const SCAN_MIN_LEN=5;      /* 会員M+7桁／受付KB-6桁／商品C+7桁より短いものは拾わない */
+const SCAN_ENTER_MS=200;   /* 最後の文字からEnterまでの許容 */
 function scannerBufferStep(state,key,now){
   const st=state||{buf:'',last:0};
   if(key==='Enter'){
@@ -4325,28 +4497,239 @@ function scannerBufferStep(state,key,now){
   }
   if(!key||key.length!==1)return {state:st,submit:null};
   const buf=(now-st.last)>SCAN_GAP_MS?key:st.buf+key;
-  return {state:{buf:buf.length>32?key:buf,last:now},submit:null};
+  return {state:{buf:buf.length>40?key:buf,last:now},submit:null};
 }
-/* SCAN-CAPTURE-END */
-let scannerState={buf:'',last:0};
+function scanGuideEsc(t){
+  return String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+function scanNextGuideHtml(title,steps,current,nextText){
+  const chips=(steps||[]).map((label,i)=>{
+    const n=i+1,done=n<current,now=n===current;
+    return '<span style="flex:1;min-width:64px;text-align:center;padding:8px 2px;border-radius:8px;font-size:13px;font-weight:'+(now?'800':'400')
+      +';background:'+(now?'#c8102e':done?'#e6f4ea':'#f1f1f1')+';color:'+(now?'#fff':done?'#137333':'#666')+'">'
+      +(done?'✓ ':'')+n+' '+scanGuideEsc(label)+'</span>';
+  }).join('<span style="align-self:center;color:#999">›</span>');
+  return '<div style="display:flex;align-items:flex-start;gap:8px"><div style="flex:1;min-width:0">'
+    +'<b class="scanGuideTitle" style="font-size:16px">'+scanGuideEsc(title)+'</b>'
+    +(chips?'<div class="scanGuideSteps" style="display:flex;gap:4px;flex-wrap:nowrap;overflow-x:auto;margin:8px 0">'+chips+'</div>':'')
+    +(nextText?'<div class="scanGuideNext" style="font-size:16px;font-weight:700">次：'+scanGuideEsc(nextText)+'</div>':'')
+    +'</div><button type="button" class="btn" id="scanGuideClose" aria-label="手順ガイドを閉じる" style="flex:none">閉じる</button></div>';
+}
+/* GLOBAL-SCAN-END */
+function showScanGuide(title,steps,current,nextText,actionHtml){
+  let el=document.getElementById('scanNextGuide');
+  if(!el){
+    el=document.createElement('div');
+    el.id='scanNextGuide';
+    el.setAttribute('role','status');
+    el.style.cssText='position:sticky;top:8px;z-index:950;background:#fff8e1;border:2px solid #c8102e;border-radius:12px;padding:12px;margin:10px 0;box-shadow:0 2px 10px rgba(0,0,0,.15)';
+    const anchor=document.getElementById('msg');
+    if(anchor&&anchor.parentNode)anchor.parentNode.insertBefore(el,anchor.nextSibling);
+    else document.body.insertBefore(el,document.body.firstChild);
+    const st=document.createElement('style');
+    st.textContent='@media print{#scanNextGuide{display:none!important}}';
+    document.head.appendChild(st);
+  }
+  el.innerHTML=scanNextGuideHtml(title,steps,current,nextText)+(actionHtml||'');
+  const close=document.getElementById('scanGuideClose');
+  if(close)close.onclick=()=>{el.remove();};
+  return el;
+}
+function clearScanGuide(){
+  const el=document.getElementById('scanNextGuide');
+  if(el)el.remove();
+}
+function scanOverlayOpen(){
+  if(document.getElementById('couponConfirmOverlay'))return true;
+  if(document.getElementById('barcodeZoomOverlay'))return true;
+  if(document.getElementById('photoZoomOverlay'))return true;
+  if(document.getElementById('couponImageOverlay'))return true;
+  if(document.getElementById('tabletFlowWrap'))return true;
+  if(document.querySelector('.cashDenomOverlay'))return true;
+  const maint=document.getElementById('maintenanceOverlay');
+  if(maint&&!maint.classList.contains('hidden')&&maint.getClientRects().length)return true;
+  if(typeof sigFs!=='undefined'&&sigFs)return true;
+  return false;
+}
+function scanDedicatedInput(el){
+  if(!el||!el.id)return false;
+  return ['aScanInput','aQueueScanInput','aMemberSearch'].includes(el.id)||el.id.startsWith('cpnScan-');
+}
+function currentViewName(){
+  const sec=document.querySelector('main>section:not(.hidden)');
+  return sec?sec.id.replace(/^view-/,''):'';
+}
+function sisterScanGuide(kind){
+  const labels={sisterReceipt:'レシート',sisterProduct:'商品',sisterPrize:'当選',sisterTicket:'抽選番号',sisterEntry:'応募受付番号'};
+  const url=(typeof sisterSiteUrl==='function'&&typeof pub!=='undefined')?sisterSiteUrl(pub):'';
+  const href=url?(adminToken?url+'#shop-admin':url):'';
+  const text='これは販売サイトの'+(labels[kind]||'')+'バーコードです。買取サイトでは開けません。販売サイトで読み取ってください';
+  msg(text);
+  showScanGuide('販売サイトのバーコード',['サイトを確認','販売サイトへ','もう一度読み取る'],2,
+    '販売サイトを開いて、同じバーコードをもう一度読み取ってください',
+    href?'<div style="margin-top:8px"><a class="btn primary" style="display:inline-block;text-decoration:none" href="'+escAttr(href)+'">販売サイトを開く</a></div>':'');
+  return false;
+}
+async function ensureAdminForScan(){
+  if(!adminToken)return false;
+  if(currentViewName()!=='admin')await show('admin');
+  if(!adminToken)return false;
+  const body=document.getElementById('adminBody');
+  if(!adminData||!body||body.classList.contains('hidden')){
+    try{await loadAdmin();}catch(e){return false;}
+  }
+  return !!adminToken&&!!adminData;
+}
+function scanLoginGuide(){
+  showScanGuide('管理ログインが先です',['管理ログイン','バーコードを読み取る','手順どおり進める'],1,
+    '管理ログインをしてから、同じバーコードをもう一度読み取ってください');
+  msg('先に管理ログインしてください。ログイン後に同じバーコードをもう一度読み取ると、その画面が開きます');
+  const pw=document.getElementById('adminPw');
+  if(pw)pw.focus();
+  return false;
+}
+/* お客様画面での読み取り：読み込めるものは対応画面へ。管理専用（商品C…）は開けない */
+async function customerScanRoute(raw){
+  const kind=globalScanKind(raw);
+  const code=globalScanFormat(raw);
+  if(kind&&kind.startsWith('sister'))return sisterScanGuide(kind);
+  if(kind==='card'){
+    msg('商品バーコードは店舗用です。お客様画面では開けません');
+    showScanGuide('店舗用バーコード',['バーコード確認','店員へ渡す'],2,'店員にこのバーコードを読み取ってもらってください');
+    return false;
+  }
+  if(kind==='member'){
+    if(memberToken){
+      if(!myMember){try{const r=await api('/api/member/me',{headers:mHead()});myMember=r.member;}catch(e){/* 下の案内へ */}}
+      if(myMember&&myMember.memberNumber===code){
+        show('mypage');
+        showScanGuide('マイページ',['会員証','マイページ','店頭で提示'],2,'会員証・クーポン・申込状況はこの画面で確認できます。店頭では会員証バーコードを店員に見せてください');
+        msg('マイページを開きました',1);
+        return true;
+      }
+      msg('この会員証はログイン中の会員とは違うため開けません');
+      showScanGuide('会員証',['会員証確認','本人がログイン'],2,'ご本人のアカウントでログインしてからマイページを開いてください');
+      return false;
+    }
+    show('auth');
+    showScanGuide('会員証',['会員証','ログイン','マイページ'],2,'ログインするとマイページで会員証・申込状況を確認できます（バーコードだけではログインできません）');
+    msg('会員証だけではログインできません。ログインしてください');
+    return false;
+  }
+  if(kind==='application'){
+    show('lookup');
+    const input=document.getElementById('lkNumber'); if(input)input.value=code;
+    const phone=document.getElementById('lkPhone'); if(phone)phone.focus();
+    showScanGuide('申込状況の確認',['受付番号','電話番号を入れる','確認する'],2,'申込時の電話番号を入れて「確認する」を押してください');
+    msg('受付番号 '+code+' を入れました。電話番号を入れてください',1);
+    return true;
+  }
+  if(kind==='inquiry'){
+    show('contact');
+    const input=document.getElementById('qNumber'); if(input)input.value=code;
+    const phone=document.getElementById('qPhone2'); if(phone)phone.focus();
+    showScanGuide('お問い合わせの確認',['受付番号','電話番号を入れる','開く'],2,'送信時の電話番号を入れて「お問い合わせを開く」を押してください');
+    msg('受付番号 '+code+' を入れました。電話番号を入れてください',1);
+    return true;
+  }
+  if(kind==='coupon'){
+    const mine=(window._myCoupons||[]).find(c=>c.barcode===code);
+    if(mine&&memberToken&&currentViewName()==='mypage'){
+      showScanGuide('クーポン',['クーポンを開く','店頭で見せる／郵送で使う'],1,'「クーポンを開く」でバーコードを店員に見せるか、「郵送申込で使う」を押してください');
+      window.showMyCoupon(code);
+      return true;
+    }
+    if(method!=='mail'){
+      show('cart');
+      showScanGuide('クーポン（店頭）',['申込・受付','査定','クーポンを店員が読み取る','「使った」2回'],3,
+        '店頭買取のクーポンは、査定のときに店員が読み取ります。申込を進めて、クーポンを店員に渡してください');
+      msg('店頭買取のクーポンは査定時に店員が読み取ります');
+      return false;
+    }
+    show('cart');
+    const box=document.getElementById('appCouponBox'); if(box)box.classList.remove('hidden');
+    const input=document.getElementById('cCouponBarcode'); if(input)input.value=code;
+    if(!memberToken){
+      showScanGuide('クーポン（郵送申込）',['ログイン','申込内容','クーポン読み取り','「使った」2回','申込を送信'],1,
+        '郵送申込はログインが必要です。ログインしてから申込画面で「確認する」を押してください（番号は欄に残ります）');
+      msg('クーポン番号を入れました。郵送申込はログインが必要です');
+      return false;
+    }
+    showScanGuide('クーポン（郵送申込）',['申込内容','クーポン読み取り','「使った」2回','申込を送信'],3,
+      '表示された「使った」を2回押すと適用されます。申込を送信した時点で使用として数えます');
+    await window.applyMailCoupon();
+    return true;
+  }
+  msg('バーコードの形式が分かりません（会員証M…／受付票KB-…／クーポンK…）');
+  return false;
+}
+function customerScanContext(view,kind){
+  if(view==='cart'&&kind==='coupon')return true;
+  if(view==='lookup'&&kind==='application')return true;
+  if(view==='contact'&&kind==='inquiry')return true;
+  if(view==='mypage'&&(kind==='member'||kind==='coupon'))return true;
+  return false;
+}
+async function globalScanRoute(raw){
+  const kind=globalScanKind(raw);
+  if(!kind){msg('バーコードの形式が分かりません（会員証M…／商品C…／受付票KB-…／クーポンK…）');return false;}
+  const view=currentViewName();
+  if(view==='admin'){
+    if(!adminToken)return scanLoginGuide();
+    if(!await ensureAdminForScan())return scanLoginGuide();
+    return routeScanInput(raw);
+  }
+  if(customerScanContext(view,kind))return customerScanRoute(raw);
+  if(adminToken){
+    if(await ensureAdminForScan())return routeScanInput(raw);
+    return scanLoginGuide();
+  }
+  return customerScanRoute(raw);
+}
+window.globalScanRoute=globalScanRoute;
+let globalScanState={buf:'',last:0};
+let globalScanSnapshot=null;
 document.addEventListener('keydown',e=>{
-  if(e.ctrlKey||e.metaKey||e.altKey||e.isComposing)return;
+  if(e.ctrlKey||e.metaKey||e.altKey||e.isComposing||e.keyCode===229)return;
+  if(scanOverlayOpen()){globalScanState={buf:'',last:0};globalScanSnapshot=null;return;}
   const t=e.target;
   const tag=t&&t.tagName;
-  /* 文字を入れる欄の中では拾わない（チェックボックス等にフォーカスがある場合は拾う） */
-  const textInput=tag==='TEXTAREA'||tag==='SELECT'||(t&&t.isContentEditable)
-    ||(tag==='INPUT'&&!['checkbox','radio','button','submit','file','range','color'].includes(t.type));
-  if(textInput)return;
-  if(typeof sigFs!=='undefined'&&sigFs)return; /* 全画面サイン中は拾わない */
-  const admin=document.getElementById('view-admin');
-  const body=document.getElementById('adminBody');
-  if(!admin||admin.classList.contains('hidden')||!body||body.classList.contains('hidden'))return;
-  const r=scannerBufferStep(scannerState,e.key,Date.now());
-  scannerState=r.state;
-  if(r.submit){
-    e.preventDefault(); /* フォーカス中のボタンをEnterで押してしまわない */
-    routeScanInput(r.submit);
+  if(scanDedicatedInput(t)){globalScanState={buf:'',last:0};globalScanSnapshot=null;return;}
+  const textInput=tag==='TEXTAREA'||(t&&t.isContentEditable)
+    ||(tag==='INPUT'&&['','text','search','tel','email','url'].includes(t.type||''));
+  const otherInput=tag==='INPUT'&&!textInput&&!['checkbox','radio','button','submit','reset'].includes(t.type||'');
+  if(otherInput)return; /* パスワード・数字・日付等の欄では拾わない */
+  if(e.key==='Enter'){
+    const r=scannerBufferStep(globalScanState,'Enter',Date.now());
+    const code=r.submit;
+    globalScanState=r.state;
+    const snap=globalScanSnapshot;
+    globalScanSnapshot=null;
+    if(code&&globalScanKind(code)){
+      e.preventDefault(); /* フォーカス中のボタンをEnterで押してしまわない */
+      e.stopPropagation();
+      if(snap&&snap.el&&snap.el.isConnected){
+        if(snap.html!=null)snap.el.innerHTML=snap.html;
+        else{
+          snap.el.value=snap.value;
+          try{snap.el.setSelectionRange(snap.selStart,snap.selEnd);}catch(_){}
+          snap.el.dispatchEvent(new Event(snap.el.tagName==='SELECT'?'change':'input',{bubbles:true}));
+        }
+      }
+      globalScanRoute(code);
+    }
+    return;
   }
+  if(!e.key||e.key.length!==1)return;
+  const now=Date.now();
+  if(now-globalScanState.last>SCAN_GAP_MS||(globalScanSnapshot&&globalScanSnapshot.el!==t)){
+    globalScanSnapshot=(textInput||tag==='SELECT')
+      ?(t.isContentEditable?{el:t,html:t.innerHTML}:{el:t,value:t.value,selStart:t.selectionStart,selEnd:t.selectionEnd})
+      :null;
+    if(globalScanSnapshot&&globalScanSnapshot.el!==t)globalScanSnapshot=null;
+  }
+  const r=scannerBufferStep(globalScanState,e.key,now);
+  globalScanState=r.state;
 },true);
 
 /* 店頭進行中の行に出す明細要約（§113）：名前×枚数は1行（省略）、写真は小さい
@@ -4542,7 +4925,7 @@ function renderStoreWizard(){
   const step=wizardStepFor(app,app?wizardStage[app.id]:null,hasMember);
   const queue=storeInProgressList();
   const waiting=assessQueueList().length;
-  const progress=`<div class="row" style="gap:4px;flex-wrap:nowrap;overflow-x:auto;margin:8px 0">`+
+  const progress=`<div class="row wizardProgress" style="gap:4px;flex-wrap:nowrap;overflow-x:auto;margin:8px 0">`+
     WIZARD_LABELS.map((label,i)=>{const n=i+1,done=n<step,now=n===step;
       return `<span style="flex:1;min-width:70px;text-align:center;padding:9px 2px;border-radius:8px;font-size:13px;font-weight:${now?'800':'400'};background:${now?'#c8102e':done?'#e6f4ea':'#f1f1f1'};color:${now?'#fff':done?'#137333':'#666'}">${done?'✓ ':''}${n} ${label}</span>`;}).join('<span style="align-self:center;color:#999">›</span>')+`</div>`;
   let title='',desc='',action='',extra='';
@@ -4603,8 +4986,8 @@ function renderStoreWizard(){
   const back=app&&step>=4&&step<=5&&!app.acceptedAt&&!app.paperSignedAt&&!['成立・振込待ち','振込手続き中','承諾済み'].includes(app.status)?`<button type="button" class="btn" style="margin-top:8px" onclick="wizardSetStage('${app.id}',${step-1})">← 前の手順に戻る</button>`:'';
   const queueNote=queue.length&&step!==1?`<p class="mut" style="margin:8px 0 0">店頭進行中 ${queue.length}件（うち査定待ち ${waiting}件・完了になるまで消えません）</p>`:'';
   panel.innerHTML=`<b style="font-size:15px;color:var(--acc)">店頭の手順</b>${progress}
-    <div style="font-size:21px;font-weight:800;margin:6px 0">${title}</div>
-    <p class="mut" style="margin:0 0 12px;font-size:16px">${desc}</p>${action}${extra}${back}${queueNote}`;
+    <div class="wizardTitle" style="font-size:21px;font-weight:800;margin:6px 0">${title}</div>
+    <p class="mut wizardDesc" style="margin:0 0 12px;font-size:16px">${desc}</p>${action}${extra}${back}${queueNote}`;
 }
 window.wizardFocusScan=()=>scrollToScanInput();
 window.wizardSetStage=(aid,stage)=>{wizardStage[aid]=stage;currentAssessAppId=aid;scrollToWizardAction(false);};
@@ -5260,10 +5643,11 @@ function renderAdminMembers(){
 function scanRouteKind(raw){
   const s=String(raw==null?'':raw).trim().toUpperCase().replace(/[\s-]/g,'');
   if(/^KB\d+$/.test(s))return 'application';
+  if(/^TO\d+$/.test(s))return 'inquiry';
   if(/^K\d+$/.test(s))return 'coupon';
   if(/^C\d+$/.test(s))return 'card';
   if(/^M\d+$/.test(s)||/^\d+$/.test(s))return 'member';
-  return null;
+  return globalScanKind(raw);
 }
 /* 受付番号の表記ゆれをそろえる（KB-000001／KB000001／kb-1 → KB-000001）。形式が違えば null */
 function normalizeAppNumber(raw){
@@ -5279,20 +5663,108 @@ function scanMsg(t,ok){
   const el=$('#aScanMsg');
   if(el)el.innerHTML=t?`<div class="${ok?'ok':'err'}">${esc(t)}</div>`:'';
 }
+function scanPermGate(kind){
+  const map={
+    member:[['assess','受付・査定']],
+    application:[['assess','受付・査定']],
+    coupon:[['assess','受付・査定'],['coupons','クーポン管理']],
+    card:[['cards','カード登録・編集'],['assess','受付・査定'],['pricesheet','買取表作成']],
+    inquiry:[['messages','メッセージ・問い合わせ対応']],
+  };
+  const need=map[kind];
+  if(!need)return true;
+  if(need.some(([key])=>hasPerm(key)))return true;
+  const label=need.map(([,l])=>l).join('／');
+  scanMsg('このバーコードの画面を開くには「'+label+'」の権限が必要です。オーナーに確認してください');
+  msg('このバーコードの画面を開くには「'+label+'」の権限が必要です。オーナーに確認してください');
+  showScanGuide('権限が必要です',['バーコード読み取り','権限のある人が開く'],2,'「'+label+'」の権限のあるスタッフかオーナーが読み取ってください');
+  return false;
+}
+function buybackAppGuide(app){
+  if(!app)return;
+  if(app.method==='store'&&!appIsFinished(app)){
+    const step=wizardStepFor(app,wizardStage[app.id],false);
+    const next={1:'会員証を読み取って受付してください',2:'カードを追加して査定額を入れ、「査定を保存して提示する」を押してください',
+      3:'タブレットで査定結果を見せて、辞める分を選んでもらってください',4:'辞める分を確定して次へ進んでください',
+      5:'確認・サイン／返却確認を進めてください',6:'完了しています。次のお客様へ進んでください'}[step]||'画面の大きなボタンから順に進めてください';
+    showScanGuide('店頭の手順：'+(app.customer?app.customer.name+' 様':app.number),WIZARD_LABELS,step,next);
+    return;
+  }
+  const finished=appIsFinished(app);
+  const current=finished?5:(app.totalAmount==null?3:4);
+  const next=finished?'終わった申込です。履歴で内容を確認できます'
+    :app.totalAmount==null?'査定額を入れて保存し、お客様へ提示してください'
+    :'お客様の承諾・サインを確認して、支払い／返送へ進んでください';
+  showScanGuide('申込 '+app.number+' の手順',['受付','到着確認','査定','提示・承諾','支払い・返送'],current,next);
+}
+async function lookupInquiryByScan(raw){
+  const number=globalScanFormat(raw);
+  showAdminSec('aSecInquiries');
+  await loadAdminInquiries();
+  inqTab='all'; inqSearch=number;
+  const input=document.getElementById('aInqSearch'); if(input)input.value=number;
+  renderAdminInquiries();
+  const t=(adminInquiries||[]).find(x=>x.number===number);
+  if(t)await openAdminInquiry(t.id);
+  showScanGuide('お問い合わせ '+number,['受付番号','お問い合わせを開く','内容確認','返信・ステータス'],t?3:2,
+    t?'内容を確認して、返信するかステータスを保存してください':'この受付番号のお問い合わせは見つかりませんでした。番号を確認してください');
+  scanMsg(t?'お問い合わせ '+number+' を開きました':'お問い合わせ '+number+' は見つかりませんでした',!!t);
+  return !!t;
+}
 async function routeScanInput(raw,opts){
   const kind=scanRouteKind(raw);
-  if(kind==='application')return lookupApplicationByNumber(raw);
+  if(kind&&kind.startsWith('sister'))return sisterScanGuide(kind);
+  if(!kind){
+    scanMsg('バーコード番号の形式が正しくありません（会員証はM始まり、商品ラベルはC始まり、受付票はKB始まり、クーポンはK始まりです）');
+    return false;
+  }
+  if(!scanPermGate(kind))return false;
+  if(kind==='inquiry')return lookupInquiryByScan(raw);
+  if(kind==='application'){
+    const ok=await lookupApplicationByNumber(raw);
+    if(ok){
+      const number=normalizeAppNumber(raw);
+      const app=adminData&&(adminData.applications||[]).find(x=>x.number===number);
+      buybackAppGuide(app);
+    }
+    return ok;
+  }
   if(kind==='coupon'){
-    const targetId=currentAssessAppId||(currentStoreApp()&&currentStoreApp().id);
-    if(!targetId){scanMsg('クーポンを適用する申込が開いていません。先に会員証・受付票を読み取って査定画面を開いてから、クーポンを読み取ってください');return false;}
+    const candidates=[currentAssessAppId,currentStoreApp()&&currentStoreApp().id].filter(Boolean);
+    const targetId=candidates.find(id=>{
+      const a=adminData&&(adminData.applications||[]).find(x=>x.id===id);
+      return a&&['受付済み','査定中','査定額提示済み'].includes(a.status);
+    });
+    if(!targetId){
+      showAdminSec('aSecMembers');
+      renderStoreWizard(); renderAssessQueue();
+      const text='クーポンは先に申込を開いてから読み取ってください。会員証か番号札（KB-…）を読み取って受付・査定画面を開き、その後にクーポンを読み取ります';
+      scanMsg(text); msg(text);
+      showScanGuide('クーポンの手順',['会員証／番号札','受付・査定','クーポン読み取り','「使った」2回','査定保存・提示'],1,
+        '先に会員証か番号札を読み取ってください。クーポンは査定画面が開いてから読み取ります');
+      scrollToWizardAction(false);
+      return false;
+    }
+    showScanGuide('クーポンの手順',['受付・査定','クーポン読み取り','「使った」2回','査定保存・提示'],3,
+      '表示された「使った」を2回押すと適用されます。その後、査定を保存して提示してください');
     return applyAppCoupon(targetId,raw).then(()=>true);
   }
   if(kind==='card')return lookupCardByBarcode(raw);
   /* 会員証の読み取り（共通欄・査定待ち欄・カメラ・フォーカスなし読み取り）は
      そのまま店頭受付して番号札を自動で出す（§99）。会員検索欄・一覧からの
      手動オープン（opts.autoReception===false）は従来どおり開くだけ */
-  if(kind==='member')return lookupMemberByNumber(raw,null,{autoReception:!(opts&&opts.autoReception===false)});
-  scanMsg('バーコード番号の形式が正しくありません（会員証はM始まり、商品ラベルはC始まり、受付票はKB始まり、クーポンはK始まりです）');
+  if(kind==='member'){
+    const ok=await lookupMemberByNumber(raw,null,{autoReception:!(opts&&opts.autoReception===false)});
+    if(ok){
+      const app=currentStoreApp();
+      if(app&&scanMember&&app.memberId===scanMember.id)buybackAppGuide(app);
+      else if(scanMember&&scanMember.withdrawn)
+        showScanGuide('退会済みの会員',['会員証確認','新規登録の案内'],2,'この会員番号は廃番です。再度ご利用の場合は新規会員登録をご案内ください');
+      else
+        showScanGuide('店頭の手順',WIZARD_LABELS,1,'「店頭受付する」を押すと番号札が出て、査定に進みます');
+    }
+    return ok;
+  }
   return false;
 }
 /* 受付票バーコード／受付番号で申込のいまの手順へ直接ジャンプする。
@@ -5367,17 +5839,46 @@ async function lookupMemberByNumber(raw,focusAppId,opts){
   }
 }
 window.lookupMemberByNumber=lookupMemberByNumber;
-/* 商品バーコードでカードを開く（カード管理へ移動して編集フォームを開く） */
+/* 商品バーコードの行き先は今の手順で決める（§183）：
+   査定画面ではその申込へ追加、買取表画面では買取表へ選択、それ以外はカード編集 */
 async function lookupCardByBarcode(raw){
   try{
     const r=await api('/api/admin/cards/lookup?number='+encodeURIComponent(String(raw||'').trim()),{headers:aHead()});
     if(!adminData||!(adminData.cards||[]).some(c=>c.id===r.card.id))await loadAdmin();
+    if(adminSec==='aSecPriceSheet'){
+      const already=psSelected.has(r.card.id);
+      if(!already){psSelected.set(r.card.id,{kind:'raw',override:null});psOrder.push('c:'+r.card.id);}
+      renderPriceSheetPicker();
+      const text='「'+r.card.name+'」を買取表に'+(already?'選択済みです':'入れました');
+      scanMsg(text,true); msg(text,1);
+      showScanGuide('買取表の手順',['カード読み取り','載せるカードを選ぶ','編集・並び順','ダウンロード／印刷'],2,
+        '続けてカードを読み取るか、選択済みリストで名前・価格・順番を直して、ダウンロード／印刷してください');
+      return true;
+    }
+    const assessIds=[currentAssessAppId,currentStoreApp()&&currentStoreApp().id].filter(Boolean);
+    const assessApp=(adminSec==='aSecMembers'||adminSec==='aSecApps')
+      ?assessIds.map(id=>(adminData.applications||[]).find(x=>x.id===id))
+        .find(a=>a&&!['支払い完了','キャンセル','成立・振込待ち','振込手続き中','承諾済み','辞退（返送）','返送済み'].includes(a.status))
+      :null;
+    if(assessApp){
+      const p=document.getElementById('addCardSearch-scan-'+assessApp.id)?'scan-':'';
+      captureAssessDrafts();
+      await window.addAppSearchedCard(assessApp.id,p,r.card.id);
+      const text='「'+r.card.name+'」を査定明細に追加しました';
+      scanMsg(text,true); msg(text,1);
+      showScanGuide('査定の手順',['受付','カード読み取り・追加','状態・査定額','査定保存・提示'],2,
+        '続けてカードを読み取るか、状態・査定額を直して「査定を保存して提示する」を押してください');
+      return true;
+    }
     showAdminSec('aSecCards');
     editCard(r.card.id);
     scanMsg(`商品「${r.card.name}」（${r.card.barcodeNumber}）を開きました`,true);
+    showScanGuide('カード編集の手順',['商品バーコード','カード編集','価格・上限を確認','保存'],2,
+      '価格・買取上限などを確認して、直したら保存してください。査定へ入れる場合は先に申込を開いてから読み取ります');
     return true;
   }catch(e){
     scanMsg(e.message);
+    msg(e.message);
     return false;
   }
 }
@@ -5429,9 +5930,9 @@ function renderScanMemberDetail(m,focusAppId){
   const rk=m.rank||{};
   const iv=m.idVerify||{status:'none'};
   const activeCards=(adminData&&adminData.cards||[]).filter(c=>c.active);
-  el.innerHTML=`<div class="card">
-    <h3 style="margin-top:0">${esc(m.name)} さん <span class="memberNumberCell">${esc(m.memberNumber)}</span> ${idvBadge(iv.status)}</h3>
-    <div style="margin:14px 0">
+  el.innerHTML=`<div class="card scanMemberCard">
+    <h3 class="scanMemberHead" style="margin-top:0">${esc(m.name)} さん <span class="memberNumberCell">${esc(m.memberNumber)}</span> ${idvBadge(iv.status)}</h3>
+    <div class="scanMemberReception" style="margin:14px 0">
       <p class="mut" style="margin:0">会員証を読み取ると自動で受付して番号札が出ます。手動で開いた場合は上の手順のボタンから受付してください。</p>
       <label>備考（店頭受付用・任意）</label><input id="scanNote" placeholder="店頭受付の備考">
       <div id="scanStartMsg"></div>
@@ -5446,7 +5947,7 @@ function renderScanMemberDetail(m,focusAppId){
       <tr><th>登録日</th><td colspan="3">${m.createdAt?fmtDate(m.createdAt):'-'} ｜ 申込履歴 ${m.appCount} 件（進行中の申込だけ下に表示。終わった申込は「履歴」にあります）</td></tr>
       <tr><th>メール認証</th><td colspan="3">${m.emailVerified?'<span class="badge">メール認証済み</span>'+(m.emailVerifiedAt?' ｜ '+fmtDate(m.emailVerifiedAt):''):'<span class="badge stop">メール未認証</span>'}</td></tr>
     </table>
-    <h4>店舗からメッセージを送る</h4>
+    <div class="scanMemberMessage"><h4>店舗からメッセージを送る</h4>
     <p class="mut">この会員宛てにサイト内メッセージを送ります。お客様がサイトを見た時に表示されます（メールは送信されません）。マイページの「メッセージ・お問い合わせ履歴」に表示され、申込に紐付けた場合はその申込詳細にも表示されます。お客様の返信は「お問い合わせ」画面に届きます。</p>
     <label>紐付ける申込（任意）</label>
     <select id="admMsgApp"><option value="">紐付けない</option>${(m.applications||[]).filter(a=>!appIsFinished(a)).map(a=>`<option value="${a.id}">${esc(a.number)} ｜ ${esc(a.status)} ｜ ${fmtDate(a.createdAt)}</option>`).join('')}</select>
@@ -5455,9 +5956,9 @@ function renderScanMemberDetail(m,focusAppId){
     <label>本文 *（2000文字まで）</label><textarea id="admMsgBody" rows="4" maxlength="2000"></textarea>
     <div class="row"><button type="button" class="btn primary" onclick="sendAdminMemberMessage()">この会員へ送信</button></div>
     <div id="admMsgResult"></div>
-    ${(m.messages&&m.messages.length)?'<h4>この会員とのメッセージ・お問い合わせ（直近）</h4>'+m.messages.map(adminThreadSummaryHtml).join(''):''}
-    <h4>進行中の申込</h4>
-    ${(()=>{const act=(m.applications||[]).filter(a=>!appIsFinished(a));const fin=(m.applications||[]).length-act.length;return (act.length?act.map(a=>scanAppHtml(a)).join(''):'<p class="mut">進行中の申込はありません。</p>')+(fin?`<p class="mut">終わった申込 ${fin} 件は「履歴」にあります。</p>`:'');})()}
+    ${(m.messages&&m.messages.length)?'<h4>この会員とのメッセージ・お問い合わせ（直近）</h4>'+m.messages.map(adminThreadSummaryHtml).join(''):''}</div>
+    <div class="scanMemberApps"><h4>進行中の申込</h4>
+    ${(()=>{const act=(m.applications||[]).filter(a=>!appIsFinished(a));const fin=(m.applications||[]).length-act.length;return (act.length?act.map(a=>scanAppHtml(a)).join(''):'<p class="mut">進行中の申込はありません。</p>')+(fin?`<p class="mut">終わった申込 ${fin} 件は「履歴」にあります。</p>`:'');})()}</div>
   </div>`;
   initSigPads();
   renderStoreWizard();
@@ -5467,7 +5968,7 @@ function renderScanMemberDetail(m,focusAppId){
 function scanAppHtml(a){
   const canAssess=!appIsFinished(a);
   const isCurrentStore=a.method==='store'&&a.id===(currentStoreApp()&&currentStoreApp().id); /* 手順ウィザードが主ボタンを持つ申込（未選択時は進行中の先頭） */
-  return `<div class="card"><b>${esc(a.number)}</b> ｜ ${a.method==='store'?'店頭':'郵送'}${a.channel==='admin-store'?'（店頭受付）':''} ｜ 状態：${esc(a.status)} ｜ ${fmtDate(a.createdAt)}
+  return `<div class="card scanAppCard"><b>${esc(a.number)}</b> ｜ ${a.method==='store'?'店頭':'郵送'}${a.channel==='admin-store'?'（店頭受付）':''} ｜ 状態：${esc(a.status)} ｜ ${fmtDate(a.createdAt)}
     <br>${(a.items||[]).map(i=>`${esc(i.name)}${kindLabel(i)} × ${i.qty}`).join('、')}${a.returnCount?` <span class="badge stop">${a.method==='store'?'返却':'返送'}対象 ${a.returnCount} 枚</span>`:''}${assessPhotoNoteHtml(a)}
     ${a.totalAmount!=null?`<br>査定合計：<b>${yen(a.totalAmount)}</b>${a.rankBonusPercent?` ｜ ランクアップ（${esc(a.rankTierName||'')} +${a.rankBonusPercent}%）適用`:''}${a.taxMode!=='incl'?` ｜ 消費税：${yen(a.taxAmount||0)}`:''} ｜ お支払い額：<b>${yen(a.payableAmount)}</b>`:''}
     ${a.hasSignature?`<br><span class="mut">承諾サイン済み（${fmtDate(a.acceptedAt)}）</span>`:''}${a.paperSignedAt?`<br><span class="mut">紙サイン済み（${fmtDate(a.paperSignedAt)}）</span>`:''}${a.idCheckedAt?`<br><span class="mut">身分証確認済み（${fmtDate(a.idCheckedAt)}）${a.returnedCompletedAt?`／返却完了（${fmtDate(a.returnedCompletedAt)}）`:''}</span>`:''}
@@ -7462,12 +7963,12 @@ bindAone72295Adj('labelSize');
 const CASH_DENOMS=[10000,5000,1000,500,100,50,10,5,1];
 let cashRegisterState=null;
 function cashDenomInputsHtml(prefix,initial){
-  return CASH_DENOMS.map(d=>`<div class="cashDenomRow">
+  return '<div class="cashDenomGrid">'+CASH_DENOMS.map(d=>`<div class="cashDenomRow">
     <span class="cdLabel">${d.toLocaleString('ja-JP')}円</span>
     <button type="button" onclick="cashDenomStep('${prefix}',${d},-1)" aria-label="${d}円を減らす">−</button>
     <input id="${prefix}-${d}" type="number" inputmode="numeric" min="0" max="9999" value="${(initial&&initial[d])||0}" oninput="cashDenomTotalUpdate('${prefix}')">
     <button type="button" onclick="cashDenomStep('${prefix}',${d},1)" aria-label="${d}円を増やす">＋</button>
-    <span class="cdSub" id="${prefix}Sub-${d}"></span></div>`).join('');
+    <span class="cdSub" id="${prefix}Sub-${d}"></span></div>`).join('')+'</div>';
 }
 function cashDenomValues(prefix){
   const out={};let total=0;
@@ -8610,7 +9111,7 @@ function assessForm(a,prefix){
   /* 空の下書きでサーバーの値（査定額・備考）を消して表示しない（§110：古いフォーム対策） */
   const priceOf=(x,i)=>assessDrafts[a.id]&&assessDrafts[a.id][i]&&assessDrafts[a.id][i].price?assessDrafts[a.id][i].price:(x.price??'');
   const noteOf=(x,i)=>assessDrafts[a.id]&&assessDrafts[a.id][i]&&assessDrafts[a.id][i].note?assessDrafts[a.id][i].note:(x.note||'');
-  const bulkBar=`<div class="card" style="padding:10px"><div class="row" style="align-items:center">
+  const bulkBar=`<div class="card assessBulkBar" style="padding:10px"><div class="row" style="align-items:center">
     <b>一括入力</b>
     <span>状態</span>${['A','B','C','D'].map(g=>`<button type="button" class="btn" style="padding:8px 12px" onclick="bulkGrade('${a.id}','${p}','${g}')">全て${g}</button>`).join('')}
     <input id="bulkPrice-${p}${a.id}" type="number" min="0" placeholder="一括査定額（1枚分）" style="width:140px;margin:0" aria-label="一括査定額（1枚分）" onkeydown="if(event.key==='Enter'&&!event.isComposing){event.preventDefault();bulkPrice('${a.id}','${p}',true);}">
@@ -8647,14 +9148,14 @@ function assessForm(a,prefix){
   const declQty0=a.assessmentItems.reduce((n,x)=>n+assessDeclineQty(x),0);
   const declAmt0=a.assessmentItems.reduce((n,x)=>n+assessDeclineTotal(x),0);
   const inDeclineStep=a.totalAmount!=null&&!a.acceptedAt&&!a.paperSignedAt&&!['支払い完了','返送済み','キャンセル'].includes(a.status);
-  const sticky=`<div style="position:sticky;bottom:0;z-index:6;background:#fff;border-top:2px solid #c8102e;padding:10px 4px;margin-top:8px">
+  const sticky=`<div class="assessStickyBar" style="position:sticky;bottom:0;z-index:6;background:#fff;border-top:2px solid #c8102e;padding:10px 4px;margin-top:8px">
     <div class="row" style="align-items:center"><b style="font-size:17px">査定合計（辞める分を除く）<span id="assessTotal-${p}${a.id}">${yen(total0)}</span></b>
     <button type="button" class="btn primary" id="saveAssessBtn-${p}${a.id}" style="font-size:17px;padding:12px 20px" onclick="saveAssess('${a.id}','${p}')">査定を保存して提示する</button>
     ${a.totalAmount!=null?'<span class="mut">結果票は上のボタン／手順から印刷できます</span>':'<span class="mut">保存すると結果票を印刷できます</span>'}
     </div>${inDeclineStep&&a.method==='store'?`<button type="button" class="btn primary" style="width:100%;font-size:22px;padding:18px;font-weight:800;margin-top:10px" onclick="openTabletFlow('${a.id}')">タブレットで見せる（結果・辞める選択・確認・サイン）</button>`:''}${inDeclineStep?`<button type="button" data-decline-confirm="${a.id}" class="btn green" style="width:100%;font-size:22px;padding:18px;font-weight:800;margin-top:10px" onclick="confirmDeclineSelection('${a.id}')">${declQty0?`辞める分を確定して次へ（辞める ${declQty0}枚・−${yen(declAmt0)}）`:'辞める分なしで確定して次へ'} ▶</button><p class="mut" style="margin:6px 0 0;text-align:center">辞める分を選んだら、このボタンを押してください。次は${appNothingToBuy(a)?'身分証確認・返却':'タブレットで確認・サイン'}です。</p>`:''}</div>`;
   return storeStepsHtml(a)+addItemsHtml+rankNote+flowNote+bulkBar+
     couponBoxHtml(a)+
-    `<div id="assessTableWrap-${p}${a.id}" style="overflow-x:auto"><table><thead><tr><th>カード</th><th>状態</th><th>査定額（1枚分・円）</th><th>辞める／返却</th></tr></thead><tbody>${rows}</tbody></table></div>`+sticky;
+    `<div class="assessTableWrap" id="assessTableWrap-${p}${a.id}" style="overflow-x:auto"><table><thead><tr><th>カード</th><th>状態</th><th>査定額（1枚分・円）</th><th>辞める／返却</th></tr></thead><tbody>${rows}</tbody></table></div>`+sticky;
 }
 /* 査定額・備考でEnter→次の行の査定額へ（最後の行は保存ボタンへ） */
 window.assessKey=(ev,aid,p,i)=>{
@@ -10407,16 +10908,16 @@ function openCouponConfirm(opts){
   const wrap=document.createElement('div');
   wrap.id='couponConfirmOverlay';
   wrap.style.cssText='position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.72);display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box';
-  wrap.innerHTML=`<div style="background:#fff;border-radius:16px;max-width:420px;width:100%;padding:20px;text-align:center;box-sizing:border-box">
-    <div style="font-weight:800;font-size:15px;color:#555">${esc(couponShopName())} クーポン</div>
-    <div style="font-weight:900;font-size:24px;margin:6px 0">${esc(c.name)}</div>
-    <div style="font-weight:900;font-size:34px;color:#1d3557">${esc(c.discountLabel||'')}</div>
-    <div style="margin:14px auto;max-width:320px">${code128Svg(c.barcode)}<div style="font-size:18px;font-weight:700;letter-spacing:2px">${esc(c.barcode)}</div></div>
-    <div class="mut" style="font-size:13px">${esc(opts.note||'店員が「使った」を2回押すと確定します')}</div>
-    <div style="height:14px;background:#eee;border-radius:7px;overflow:hidden;margin:14px 0 6px"><div id="cpnCountBar" style="height:100%;width:100%;background:#c8102e;transition:width .2s linear"></div></div>
-    <div style="font-weight:900;font-size:28px"><span id="cpnCountSec">60</span>秒</div>
-    <button type="button" id="cpnUsedBtn" style="width:100%;font-size:24px;font-weight:900;padding:18px;border:0;border-radius:12px;background:#c8102e;color:#fff;margin-top:10px">使った</button>
-    <button type="button" id="cpnCancelBtn" class="btn" style="width:100%;margin-top:10px;padding:12px">やめる</button>
+  wrap.innerHTML=`<div class="couponConfirmBox" style="background:#fff;border-radius:16px;max-width:420px;width:100%;padding:20px;text-align:center;box-sizing:border-box">
+    <div class="couponConfirmShop" style="font-weight:800;font-size:15px;color:#555">${esc(couponShopName())} クーポン</div>
+    <div class="couponConfirmName" style="font-weight:900;font-size:24px;margin:6px 0">${esc(c.name)}</div>
+    <div class="couponConfirmDiscount" style="font-weight:900;font-size:34px;color:#1d3557">${esc(c.discountLabel||'')}</div>
+    <div class="couponConfirmBarcode" style="margin:14px auto;max-width:320px">${code128Svg(c.barcode)}<div style="font-size:18px;font-weight:700;letter-spacing:2px">${esc(c.barcode)}</div></div>
+    <div class="mut couponConfirmNote" style="font-size:13px">${esc(opts.note||'店員が「使った」を2回押すと確定します')}</div>
+    <div class="couponConfirmCountBar" style="height:14px;background:#eee;border-radius:7px;overflow:hidden;margin:14px 0 6px"><div id="cpnCountBar" style="height:100%;width:100%;background:#c8102e;transition:width .2s linear"></div></div>
+    <div class="couponConfirmCount" style="font-weight:900;font-size:28px"><span id="cpnCountSec">60</span>秒</div>
+    <div class="couponConfirmActions"><button type="button" id="cpnUsedBtn" style="width:100%;font-size:24px;font-weight:900;padding:18px;border:0;border-radius:12px;background:#c8102e;color:#fff;margin-top:10px">使った</button>
+    <button type="button" id="cpnCancelBtn" class="btn" style="width:100%;margin-top:10px;padding:12px">やめる</button></div>
   </div>`;
   document.body.appendChild(wrap);
   let presses=0, done=false;
