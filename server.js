@@ -815,6 +815,51 @@ function verifyPassword(pw, stored) {
 }
 const newToken = () => crypto.randomBytes(32).toString('hex');
 const uid = () => crypto.randomBytes(8).toString('hex');
+/* ---- 認証失敗のレート制限（セキュリティ点検） ----
+   管理・会員ログイン、受付番号＋電話番号の照会、クーポン番号の事前確認は
+   総当たりされると個人情報・管理権限に直結するため、失敗回数で止める。
+   識別子（メール／スタッフID／受付番号）ごとに10分で20回、IPごとに10分で100回。
+   成功したら識別子側の記録は消す（正しい利用者を締め出さない）。
+   IPはプロキシ（Render）が末尾に付ける X-Forwarded-For の最後の値を優先する
+   （先頭はクライアントが偽装できるため使わない） */
+function clientIpOf(req) {
+  const fwd = String((req && req.headers && req.headers['x-forwarded-for']) || '')
+    .split(',').map((x) => x.trim()).filter(Boolean);
+  if (fwd.length) return fwd[fwd.length - 1];
+  return String((req && req.socket && req.socket.remoteAddress) || 'unknown');
+}
+const AUTH_FAIL_WINDOW_MS = 10 * 60 * 1000;
+const authFailLog = new Map();
+function authFailKeys(req, scope, identifier) {
+  return ['id:' + scope + ':' + String(identifier || '').slice(0, 200),
+    'ip:' + scope + ':' + clientIpOf(req)];
+}
+function authRateLimited(req, res, scope, identifier) {
+  const now = Date.now();
+  const [idKey, ipKey] = authFailKeys(req, scope, identifier);
+  const count = (k) => (authFailLog.get(k) || []).filter((t) => now - t < AUTH_FAIL_WINDOW_MS).length;
+  if (count(idKey) >= 20 || count(ipKey) >= 100) {
+    send(res, 429, { ok: false, error: '試行回数が上限に達しました。10分ほど待ってから再度お試しください' });
+    return true;
+  }
+  return false;
+}
+function authFailRecord(req, scope, identifier) {
+  const now = Date.now();
+  for (const k of authFailKeys(req, scope, identifier)) {
+    const arr = (authFailLog.get(k) || []).filter((t) => now - t < AUTH_FAIL_WINDOW_MS);
+    arr.push(now);
+    authFailLog.set(k, arr);
+  }
+  if (authFailLog.size > 10000) {
+    for (const [k, v] of authFailLog) {
+      if (!v.some((t) => now - t < AUTH_FAIL_WINDOW_MS)) authFailLog.delete(k);
+    }
+  }
+}
+function authFailClear(req, scope, identifier) {
+  authFailLog.delete(authFailKeys(req, scope, identifier)[0]);
+}
 
 function createSession(kind, ownerId) {
   const token = newToken();
@@ -881,6 +926,12 @@ function permissionForAdminApi(method,path){
   if(method==='GET'){
     if(/^\/api\/admin\/analytics(\/|$)/.test(path)) return 'analytics';
     if(/^\/api\/admin\/id-verifications(\/|$)/.test(path)) return 'idcheck';
+    /* 閲覧系も権限に合わせる（セキュリティ点検）：画面で隠れている一覧が
+       API直接では読めてしまう状態をなくす。overview は管理画面の土台のため対象外 */
+    if(/^\/api\/admin\/inquiries(\/|$)/.test(path)) return 'messages';
+    if(/^\/api\/admin\/coupons(\/|$)/.test(path)) return 'coupons';
+    if(/^\/api\/admin\/notices(\/|$)/.test(path)) return 'notices';
+    if(/^\/api\/admin\/cash-register(\/|$)/.test(path)) return 'register';
     return null;
   }
   if(/^\/api\/admin\/link\/stock-reduce$/.test(path)) return 'stockReduce';
@@ -900,7 +951,7 @@ function permissionForAdminApi(method,path){
   if(/^\/api\/admin\/(applications|members)(\/|$)/.test(path)) return 'assess';
   return null;
 }
-function staffView(s){return {id:s.id,name:s.name,enabled:s.enabled!==false,createdAt:s.createdAt||'',lastLoginAt:s.lastLoginAt||null,permissions:staffPermissionsOf(s)};}
+function staffView(s){return {id:s.id,name:s.name,enabled:s.enabled!==false,createdAt:s.createdAt||'',lastLoginAt:s.lastLoginAt||null,permissions:staffPermissionsOf(s),barcodeIssued:!!s.barcodeCode,barcodeCode:s.barcodeCode||null,barcodeIssuedAt:s.barcodeIssuedAt||null};}
 function adminActorOf(req){
   const s=getSession(req,'admin'); if(!s) return null;
   if(!s.ownerId||s.ownerId==='admin'||s.ownerId==='owner') return {role:'owner',id:'owner',name:'オーナー'};
@@ -908,6 +959,79 @@ function adminActorOf(req){
   if(!st||st.enabled===false) return null;
   return {role:'staff',id:st.id,name:st.name,permissions:staffPermissionsOf(st)};
 }
+/* ---- 店員バーコード（§204） ----
+   スタッフ・オーナーごとに推測困難なバーコード（STF-XXXX-XXXX-XXXX-XXXX）を発行し、
+   管理ログイン済みの端末で読み取ると、その人の権限へ切り替わる。バーコードだけでは
+   新規ログインできない（写真を撮られても管理画面には入れない）。コードは名札・ラベルを
+   再印刷できるよう保存するが、APIではオーナーにだけ返す（スタッフ・公開APIには出さない）。切り替え時にパスワード入力を
+   必須にする設定も選べる（初期はバーコードのみ）。無効化・削除したスタッフの
+   バーコードは使えない。譲渡・複製リセットではオーナーのバーコードも消す */
+const STAFF_BARCODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; /* 紛らわしい I・O・0・1 を除く32文字 */
+function normalizeStaffBarcode(raw) {
+  const s = String(raw == null ? '' : raw).trim().toUpperCase().replace(/[\s-]/g, '');
+  return /^STF[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{16}$/.test(s) ? s : null;
+}
+function newStaffBarcode() {
+  for (;;) {
+    const bytes = crypto.randomBytes(16);
+    let body = '';
+    for (let i = 0; i < 16; i++) body += STAFF_BARCODE_ALPHABET[bytes[i] % 32];
+    const code = 'STF' + body;
+    const taken = (db.settings && normalizeStaffBarcode(db.settings.ownerBarcodeCode) === code)
+      || ensureStaffAccounts().some((x) => normalizeStaffBarcode(x.barcodeCode) === code);
+    if (!taken) return 'STF-' + body.slice(0, 4) + '-' + body.slice(4, 8) + '-' + body.slice(8, 12) + '-' + body.slice(12, 16);
+  }
+}
+function staffBarcodePasswordRequired() {
+  return !!(db.settings && db.settings.staffBarcodePasswordRequired === true);
+}
+function staffBarcodeStateView() {
+  return {
+    ownerBarcodeIssued: !!(db.settings && db.settings.ownerBarcodeCode),
+    ownerBarcodeCode: (db.settings && db.settings.ownerBarcodeCode) || null,
+    ownerBarcodeIssuedAt: (db.settings && db.settings.ownerBarcodeIssuedAt) || null,
+    staffBarcodePasswordRequired: staffBarcodePasswordRequired(),
+  };
+}
+function findStaffBarcodeTarget(code) {
+  if (db.settings && db.settings.ownerBarcodeCode && normalizeStaffBarcode(db.settings.ownerBarcodeCode) === code) {
+    return { role: 'owner', id: 'owner', name: 'オーナー', passHash: db.settings.adminPassHash || null, staff: null };
+  }
+  const st = ensureStaffAccounts().find((x) => x.barcodeCode && normalizeStaffBarcode(x.barcodeCode) === code);
+  if (!st) return null;
+  return { role: 'staff', id: st.id, name: st.name, passHash: st.passHash || null, staff: st };
+}
+/* レジ担当の確認トークン：店員バーコードを読み取った端末・その人だけが、
+   その後の会計1回分を「担当」として記録できる。名前はクライアントから受け取らず、
+   サーバーが認証済みの担当者から決める。読み取り忘れ（トークンなし）は
+   会計を止めず「担当者未記録」になる。メモリ上のみ・60分で失効 */
+const staffBarcodeHandlerTokens = new Map();
+function issueStaffBarcodeHandlerToken(actor, sessionTokenHash) {
+  const now = Date.now();
+  for (const [k, v] of staffBarcodeHandlerTokens) if (v.expiresAt <= now) staffBarcodeHandlerTokens.delete(k);
+  const token = newToken();
+  staffBarcodeHandlerTokens.set(sha256('staff-handler:' + token), {
+    role: actor.role, id: actor.id, name: actor.name,
+    sessionTokenHash: sessionTokenHash || '', issuedAt: new Date(now).toISOString(),
+    expiresAt: now + 60 * 60 * 1000,
+  });
+  return token;
+}
+function staffBarcodeHandlerFromToken(raw, actor, req) {
+  const token = String(raw || '').trim();
+  if (!token || !actor) return null;
+  const key = sha256('staff-handler:' + token);
+  const rec = staffBarcodeHandlerTokens.get(key);
+  if (!rec || rec.expiresAt <= Date.now()) { staffBarcodeHandlerTokens.delete(key); return null; }
+  const session = getSession(req, 'admin');
+  if (!session || session.tokenHash !== rec.sessionTokenHash) return null;
+  if (rec.role !== actor.role || rec.id !== actor.id) return null;
+  return { role: rec.role, id: rec.id, name: rec.name, confirmedAt: rec.issuedAt, _tokenKey: key };
+}
+function consumeStaffBarcodeHandler(handler) {
+  if (handler && handler._tokenKey) staffBarcodeHandlerTokens.delete(handler._tokenKey);
+}
+
 function logAdminOperation(actor,method,path,status,note){
   try{
     ensureStaffAccounts();
@@ -1003,12 +1127,19 @@ function adminKnownDevicesView(){
 }
 /* スタッフに禁止する操作：設定変更・キー・データ削除・スタッフ管理・リセット類 */
 function staffForbidden(method,path,actor){
-  if(method==='DELETE') return true; /* 削除系はすべてオーナーのみ */
+  if(method==='DELETE') return true;
+  if(/^\/api\/admin\/(owner-barcode|staff-barcode\/settings)$/.test(path)) return true; /* §204 発行・設定はオーナーのみ（切替だけ全員可） */ /* 削除系はすべてオーナーのみ */
   if(/^\/api\/admin\/(staff|change-password|transfer-reset|duplicate-reset|clone-reset|selective-delete|maintenance|security)(\/|$)/.test(path)) return true;
   if(/^\/(api\/admin)\/(settings|rank-tiers|shop-icon)(\/|$)/.test(path)&&method!=='GET') return true;
   if(/^\/api\/admin\/(email|link|stripe|cloudprnt|cash-register)(\/|$)/.test(path)){
     /* 日常業務（印刷・レジ開く・金種記録・連携在庫の公開切替）は可、設定・キーは不可 */
-    if(method==='GET') return /^\/api\/admin\/(email|link|stripe)(\/|$)/.test(path);
+    if(method==='GET'){
+      if(/^\/api\/admin\/(email|link|stripe)(\/|$)/.test(path)) return true;
+      /* レジ残高・金種記録の閲覧はレジ権限があるスタッフだけ（セキュリティ点検）。
+         CloudPRNT状態はトークンを伏せた形で返すため閲覧可 */
+      if(/^\/api\/admin\/cash-register(\/|$)/.test(path)) return !actorHasPerm(actor,'register');
+      return false;
+    }
     /* §170 バグ点検：日常業務でもスタッフ権限（印刷／レジ）が無ければ止める。
        以前はここで無条件に通していたため、権限を外したスタッフでも
        API直接で印刷・ドロワー開放・金種記録ができてしまった */
@@ -1022,6 +1153,10 @@ function staffForbidden(method,path,actor){
   if(/^\/api\/admin\/(delivery-methods)(\/|$)/.test(path)&&method!=='GET') return true;
   if(/bulk-delete$/.test(path)) return true;
   if(/^\/api\/admin\/labels\/reset$/.test(path)) return true;
+  /* 会員番号照会は振込先・職業・生年月日まで返すため査定（受付）権限が要る。
+     商品バーコード照会は査定かカード管理のどちらか（セキュリティ点検） */
+  if(method==='GET'&&path==='/api/admin/members/lookup') return !actorHasPerm(actor,'assess');
+  if(method==='GET'&&path==='/api/admin/cards/lookup') return !(actorHasPerm(actor,'assess')||actorHasPerm(actor,'cards'));
   /* スタッフごとの権限（§160）：必要な権限が無ければ止める */
   const needPerm=permissionForAdminApi(method,path);
   if(needPerm&&!actorHasPerm(actor,needPerm)) return true;
@@ -1414,7 +1549,7 @@ function customerApplicationView(app) {
     payableAmount: null,
     /* 品名も出さない（§110）：査定待ちのお客様には番号札・受付番号だけ。
        提示したら名前・枚数・状態・査定額・備考・写真の全部が見える */
-    items: (app.items || []).map((it) => ({ ...it, name: '', image: '' })),
+    items: (app.items || []).map((it) => ({ ...it, cardId: null, name: '', image: '', category: '', badge: '', bonusPercent: 0, unitListPrice: 0 })),
     assessmentItems: (app.assessmentItems || []).map((x) => ({
       itemIndex: x.itemIndex, unitIndex: x.unitIndex, qty: assessQty(x), name: '',
       grade: '', price: null, note: '', photos: [], returnStatus: null, declineQty: 0,
@@ -1721,7 +1856,9 @@ function acceptsGzip(req) {
   });
 }
 function sendBody(req, res, code, headers, body) {
-  const outHeaders = { ...headers, Vary: 'Accept-Encoding' };
+  const outHeaders = { ...headers, Vary: 'Accept-Encoding',
+    'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin',
+    'X-Frame-Options': 'SAMEORIGIN' };
   let out = body;
   if (body.length >= GZIP_MIN_BYTES && acceptsGzip(req) && !outHeaders['Content-Encoding']) {
     out = zlib.gzipSync(body, { level: 6 });
@@ -1780,8 +1917,42 @@ const cardTaxModeOf = (v) => (CARD_TAX_MODES.includes(v) ? v : '');
 const effectiveCardTaxMode = (card) => cardTaxModeOf(card && card.taxMode) || taxModeOf(db.settings.taxMode);
 /* 種類別価格の解釈：未指定・null・空欄は「その種類は受付なし(null)」。数値が来たらその金額にする */
 const optPriceOrNull = (v) => (v === undefined || v === null || v === '') ? null : yen(v);
-/* アップロード済み画像URLだけを許可（それ以外は空文字） */
-const imageUrlOrEmpty = (v) => (typeof v === 'string' && v.startsWith('/uploads/')) ? v : '';
+/* アップロード済み画像URLだけを許可（それ以外は空文字）。
+   引用符等を含む値を許すと画面の src 属性を破ってスクリプトを注入できるため、
+   ファイル名の文字種まで厳密に絞る（セキュリティ点検） */
+const imageUrlOrEmpty = (v) => (typeof v === 'string' && /^\/uploads\/[A-Za-z0-9._-]+$/.test(v)) ? v : '';
+/* dataURL画像の検証（セキュリティ点検）：宣言された種類（JPEG/PNG）と
+   実際の先頭バイトが一致するものだけを受け付け、サイズ上限もかける。
+   以前は中身がHTMLでも .png として保存され、認証なしURLで配信されていた */
+function parseImageData(data, maxBytes) {
+  const m = /^data:image\/(jpeg|png);base64,([A-Za-z0-9+/=\s]+)$/.exec(String(data || ''));
+  if (!m) return null;
+  let buf;
+  try { buf = Buffer.from(m[2], 'base64'); } catch { return null; }
+  if (!buf.length || buf.length > maxBytes) return null;
+  const isPng = buf.length > 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47
+    && buf[4] === 0x0d && buf[5] === 0x0a && buf[6] === 0x1a && buf[7] === 0x0a;
+  const isJpeg = buf.length > 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+  if (m[1] === 'png' && !isPng) return null;
+  if (m[1] === 'jpeg' && !isJpeg) return null;
+  return { buf, ext: m[1] === 'jpeg' ? 'jpg' : 'png' };
+}
+/* 画像URL取得のSSRF対策（セキュリティ点検）：localhost・プライベートIP・
+   リンクローカル等、サーバー自身や内部ネットワークへの取得を止める。
+   公開ホスト名が内部IPへ解決される場合（DNSリバインディング）は防げないため、
+   取得先は画像として返るものだけに限る既存の制限と併用する */
+function isPrivateHost(hostname) {
+  const h = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '');
+  if (!h || h === 'localhost' || h.endsWith('.local') || h.endsWith('.internal')) return true;
+  if (h === '::1' || h.startsWith('fe80:') || h.startsWith('fc') && h.includes(':') || h.startsWith('fd') && h.includes(':')) return true;
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
+  if (m) {
+    const [a, b] = [Number(m[1]), Number(m[2])];
+    if (a === 0 || a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31)
+      || (a === 192 && b === 168) || (a === 169 && b === 254) || (a === 100 && b >= 64 && b <= 127)) return true;
+  }
+  return false;
+}
 function deleteUploadFile(url) {
   if (!url || typeof url !== 'string' || !url.startsWith('/uploads/')) return;
   try { fs.unlinkSync(path.join(UPLOAD_DIR, path.basename(url))); } catch {}
@@ -1794,6 +1965,7 @@ function fetchImageToUploads(rawUrl, prefix, redirects = 0) {
     let url;
     try { url = new URL(String(rawUrl || '').trim()); } catch { return reject(new Error('画像URLの形式が不正です')); }
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return reject(new Error('画像URLは http/https のみ対応しています'));
+    if (isPrivateHost(url.hostname)) return reject(new Error('その画像URLは取得できません'));
     const lib = url.protocol === 'https:' ? https : http;
     const req = lib.get(url, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; buyback-site/1.0)' }, timeout: 10000 }, (resp) => {
       if ([301, 302, 303, 307, 308].includes(resp.statusCode)) {
@@ -1817,8 +1989,15 @@ function fetchImageToUploads(rawUrl, prefix, redirects = 0) {
       resp.on('end', () => {
         if (settled) return;
         settled = true;
-        const fname = `${prefix}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}.${ext}`;
-        try { fs.writeFileSync(path.join(UPLOAD_DIR, fname), Buffer.concat(chunks)); } catch { return reject(new Error('画像の保存に失敗しました')); }
+        const bufAll = Buffer.concat(chunks);
+        const magicOk = ext === 'png'
+          ? (bufAll.length > 8 && bufAll[0] === 0x89 && bufAll[1] === 0x50 && bufAll[2] === 0x4e && bufAll[3] === 0x47)
+          : ext === 'jpg'
+            ? (bufAll.length > 3 && bufAll[0] === 0xff && bufAll[1] === 0xd8 && bufAll[2] === 0xff)
+            : (bufAll.length > 12 && bufAll.toString('ascii', 0, 4) === 'RIFF' && bufAll.toString('ascii', 8, 12) === 'WEBP');
+        if (!magicOk) return reject(new Error('画像ではないURLです（JPEG/PNG/WebPのみ対応）'));
+        const fname = `${prefix}-${Date.now()}-${crypto.randomBytes(8).toString('hex')}.${ext}`;
+        try { fs.writeFileSync(path.join(UPLOAD_DIR, fname), bufAll); } catch { return reject(new Error('画像の保存に失敗しました')); }
         resolve('/uploads/' + fname);
       });
       resp.on('error', () => { if (!settled) { settled = true; reject(new Error('画像の取得に失敗しました')); } });
@@ -2139,12 +2318,12 @@ function hasNothingToBuy(app) {
     || (!(app.items || []).length && !(app.assessmentItems || []).length);
 }
 function applySignatureAccept(app, signature, paymentMethod) {
-  const m2 = /^data:image\/(jpeg|png);base64,(.+)$/.exec(signature || '');
-  if (!m2) return '承諾にはサインが必要です。サイン欄にサインを描いてから承諾してください';
-  const buf = Buffer.from(m2[2], 'base64');
-  if (!buf.length || buf.length > 5 * 1024 * 1024) return 'サイン画像が正しくありません。サインを描き直してから承諾してください';
-  const ext = m2[1] === 'jpeg' ? 'jpg' : 'png';
-  const fname = `sign-${app.id}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}.${ext}`;
+  const parsedSig = parseImageData(signature, 5 * 1024 * 1024);
+  if (!parsedSig) return '承諾にはサインが必要です。サイン欄にサインを描いてから承諾してください';
+  const buf = parsedSig.buf;
+  const ext = parsedSig.ext;
+  /* サイン画像はURLを知る者だけが開ける形のため、推測できない名前にする */
+  const fname = `sign-${app.id}-${crypto.randomBytes(16).toString('hex')}.${ext}`;
   try {
     fs.writeFileSync(path.join(UPLOAD_DIR, fname), buf);
     if (fs.statSync(path.join(UPLOAD_DIR, fname)).size !== buf.length) throw new Error('size mismatch');
@@ -3491,7 +3670,7 @@ route('POST', '/api/admin/link/import-ranks', async (req, res) => {
       try {
         if (!iconCache.has(t.icon)) iconCache.set(t.icon, await linkDownloadRankIcon(base, t.icon));
         const dl = iconCache.get(t.icon);
-        const fname = `rank-icon-${t.id.replace(/[^A-Za-z0-9_-]/g, '_')}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}.${dl.ext}`;
+        const fname = `rank-icon-${t.id.replace(/[^A-Za-z0-9_-]/g, '_')}-${Date.now()}-${crypto.randomBytes(8).toString('hex')}.${dl.ext}`;
         fs.writeFileSync(path.join(UPLOAD_DIR, fname), dl.buf);
         icon = '/uploads/' + fname;
       } catch (e) {
@@ -3684,7 +3863,7 @@ function completeRegistration(profile, emailVerifiedAt) {
 }
 route('POST', '/api/member/register', async (req, res) => {
   const b = await readBody(req);
-  if (!b.name || !b.email || !b.phone || !b.password || String(b.password).length < 4) return send(res, 400, { ok: false, error: '名前・メール・電話・4文字以上のパスワードが必要です' });
+  if (!b.name || !b.email || !b.phone || !b.password || String(b.password).length < 8) return send(res, 400, { ok: false, error: '名前・メール・電話・8文字以上のパスワードが必要です' });
   // 利用規約・プライバシーポリシーへの同意は必須（クライアント側のチェックだけに頼らずサーバーでも検証する）
   if (b.agreed !== true) return send(res, 400, { ok: false, error: '利用規約とプライバシーポリシーへの同意が必要です' });
   const email = String(b.email).trim();
@@ -3698,7 +3877,7 @@ route('POST', '/api/member/register', async (req, res) => {
   // 住所・振込先は登録時は任意（買取申込時に必須。登録後マイページから登録・変更できる）。
   // パスワードは仮登録の時点ですぐハッシュ化し、平文は保持・送信・記録しない
   const profile = {
-    name: b.name, nickname: nick.value || '', email, phone: b.phone,
+    name: String(b.name).trim().slice(0, 100), nickname: nick.value || '', email, phone: String(b.phone).trim().slice(0, 30),
     address: typeof b.address === 'string' ? b.address.trim() : '',
     ...addressDetailOf(b),
     bank: typeof b.bank === 'string' ? b.bank.trim() : '',
@@ -3716,28 +3895,31 @@ route('PUT', '/api/member/profile', async (req, res) => {
   const nick = validateNickname(b.nickname);
   if (nick.error) return send(res, 400, { ok: false, error: nick.error });
   if (b.rankingOptOut !== undefined && typeof b.rankingOptOut !== 'boolean') return send(res, 400, { ok: false, error: 'ランキング表示設定が不正です' });
-  if (nick.value !== undefined) m.nickname = nick.value;
-  if (b.rankingOptOut !== undefined) m.rankingOptOut = b.rankingOptOut;
+  /* 全項目を先に検証してから反映する（セキュリティ点検：途中でエラーになると
+     先に書き換えた項目だけが残り、次の保存で確定してしまうため） */
+  let newName, newPhone, newLedger = null;
   if (b.name !== undefined) {
-    const v = String(b.name).trim();
-    if (!v) return send(res, 400, { ok: false, error: '氏名は必須です' });
-    m.name = v;
+    newName = String(b.name).trim().slice(0, 100);
+    if (!newName) return send(res, 400, { ok: false, error: '氏名は必須です' });
   }
   if (b.phone !== undefined) {
-    const v = String(b.phone).trim();
-    if (!v) return send(res, 400, { ok: false, error: '電話番号は必須です' });
-    m.phone = v;
+    newPhone = String(b.phone).trim().slice(0, 30);
+    if (!newPhone) return send(res, 400, { ok: false, error: '電話番号は必須です' });
   }
   // 職業・生年月日（§158）：送られたら検証して保存する（空欄に戻すことも可。
   // 空欄のままでは買取申込・店頭受付に進めない）
   if (b.occupation !== undefined || b.birthDate !== undefined) {
-    const ledger = parseLedgerInfo({
+    newLedger = parseLedgerInfo({
       occupation: b.occupation !== undefined ? b.occupation : m.occupation,
       birthDate: b.birthDate !== undefined ? b.birthDate : m.birthDate,
     }, false);
-    if (ledger.error) return send(res, 400, { ok: false, error: ledger.error });
-    m.occupation = ledger.occupation; m.birthDate = ledger.birthDate;
+    if (newLedger.error) return send(res, 400, { ok: false, error: newLedger.error });
   }
+  if (nick.value !== undefined) m.nickname = nick.value;
+  if (b.rankingOptOut !== undefined) m.rankingOptOut = b.rankingOptOut;
+  if (newName !== undefined) m.name = newName;
+  if (newPhone !== undefined) m.phone = newPhone;
+  if (newLedger) { m.occupation = newLedger.occupation; m.birthDate = newLedger.birthDate; }
   if (b.address !== undefined || ADDRESS_FIELDS.some((k) => b[k] !== undefined)) applyAddressInput(m, b);
   // 項目別の口座情報が送られたらそちらを正とし、従来の bank 文字列も合成して同期する
   if (b.bankDetail !== undefined) {
@@ -3761,13 +3943,12 @@ route('POST', '/api/member/id-verify', async (req, res) => {
   if (!m) return;
   const b = await readBody(req);
   if (!ID_DOC_TYPES.includes(b.docType)) return send(res, 400, { ok: false, error: '書類の種類を選んでください' });
-  const mm = /^data:image\/(jpeg|png);base64,(.+)$/.exec(b.data || '');
-  if (!mm) return send(res, 400, { ok: false, error: 'JPEG/PNG画像が必要です' });
-  const ext = mm[1] === 'jpeg' ? 'jpg' : 'png';
-  const fname = `id-${m.id}-${crypto.randomBytes(16).toString('hex')}.${ext}`;
+  const parsedId = parseImageData(b.data, 10 * 1024 * 1024);
+  if (!parsedId) return send(res, 400, { ok: false, error: 'JPEG/PNG画像が必要です（10MBまで）' });
+  const fname = `id-${m.id}-${crypto.randomBytes(16).toString('hex')}.${parsedId.ext}`;
   // 旧画像がある場合は削除して差し替える（確認待ちの再提出・確認済みからの再提出のどちらでも）
   deleteIdImage(m);
-  fs.writeFileSync(path.join(ID_DOC_DIR, fname), Buffer.from(mm[2], 'base64'));
+  fs.writeFileSync(path.join(ID_DOC_DIR, fname), parsedId.buf);
   m.idImage = fname;
   // 再提出の場合は確認済み状態をリセットし、店舗の再確認待ちに戻す
   m.idVerify = { status: 'pending', docType: b.docType, submittedAt: new Date().toISOString(), verifiedAt: '', method: '', rejectNote: '' };
@@ -3842,8 +4023,13 @@ route('POST', '/api/member/withdraw', async (req, res) => {
 });
 route('POST', '/api/member/login', async (req, res) => {
   const b = await readBody(req);
+  if (authRateLimited(req, res, 'member-login', String(b.email || '').trim().toLowerCase())) return;
   const m = db.members.find((x) => x.email === b.email && !x.withdrawn);
-  if (!m || !verifyPassword(b.password || '', m.passHash)) return send(res, 401, { ok: false, error: 'メールアドレスまたはパスワードが違います' });
+  if (!m || !verifyPassword(b.password || '', m.passHash)) {
+    authFailRecord(req, 'member-login', String(b.email || '').trim().toLowerCase());
+    return send(res, 401, { ok: false, error: 'メールアドレスまたはパスワードが違います' });
+  }
+  authFailClear(req, 'member-login', String(b.email || '').trim().toLowerCase());
   // 会員統合：連携開始前の会員・相手とパスワードが違う会員は、最後にログイン成功した側へ寄せる
   if (m.linkSyncHash !== m.passHash) linkEnqueueMemberUpsert(m, 'login');
   // 2段階認証は廃止済み。ログインはパスワードのみで完了する
@@ -3987,8 +4173,10 @@ route('POST', '/api/coupons/preview', async (req, res) => {
   const m = needMember(req, res);
   if (!m) return;
   const b = await readBody(req);
+  /* クーポン番号は連番のため、会員による番号の総当たり確認を止める */
+  if (authRateLimited(req, res, 'coupon-preview', m.id)) return;
   const cpn = findCouponByBarcode(b.couponBarcode || '');
-  if (!cpn) return send(res, 400, { ok: false, error: 'このクーポンバーコードは見つかりませんでした。番号をご確認ください' });
+  if (!cpn) { authFailRecord(req, 'coupon-preview', m.id); return send(res, 400, { ok: false, error: 'このクーポンバーコードは見つかりませんでした。番号をご確認ください' }); }
   const channel = b.method === 'store' ? 'store' : 'online';
   const err = couponAttachError(cpn, { member: m, channel });
   if (err) return send(res, 400, { ok: false, error: err });
@@ -4047,10 +4235,12 @@ emailApplicationReceived(app); // メール通知（申込受付。失敗して�
 });
 route('POST', '/api/lookup', async (req, res) => {
   const b = await readBody(req);
+  if (authRateLimited(req, res, 'lookup', String(b.number || ''))) return;
   // 電話番号が空の照会は受け付けない（退会で匿名化された申込が番号だけで引けてしまうのを防ぐ）
   if (!b.number || !String(b.phone || '').trim()) return send(res, 404, { ok: false, error: '申込が見つかりません' });
   const app = db.applications.find((a) => a.number === b.number && a.customer.phone === b.phone);
-  if (!app) return send(res, 404, { ok: false, error: '申込が見つかりません' });
+  if (!app) { authFailRecord(req, 'lookup', String(b.number || '')); return send(res, 404, { ok: false, error: '申込が見つかりません' }); }
+  authFailClear(req, 'lookup', String(b.number || ''));
   // 状況確認にはサイン画像・振込写真を含めない（サインは本人のマイページと管理画面でのみ、振込写真は管理画面でのみ表示）
   const pub = { ...customerApplicationView(app), ...customerQueueInfo(app) };
   delete pub.signature;
@@ -4068,10 +4258,11 @@ route('POST', '/api/lookup', async (req, res) => {
    申込とスレッドの紐付けが一致する場合のみ許可し、電話番号違い・他人の申込では返信できない */
 route('POST', '/api/lookup/messages/:id/reply', async (req, res, p) => {
   const b = await readBody(req);
+  if (authRateLimited(req, res, 'lookup', String(b.number || ''))) return;
   if (!b.number || !String(b.phone || '').trim()) return send(res, 404, { ok: false, error: '申込が見つかりません' });
   const app = db.applications.find((a) => a.number === b.number && a.customer.phone === b.phone);
   const t = app ? db.inquiries.find((x) => x.id === p.id && x.applicationId === app.id) : null;
-  if (!t) return send(res, 404, { ok: false, error: 'メッセージが見つかりません' });
+  if (!t) { authFailRecord(req, 'lookup', String(b.number || '')); return send(res, 404, { ok: false, error: 'メッセージが見つかりません' }); }
   const body = cleanMessageBody(b);
   if (!body) return send(res, 400, { ok: false, error: '返信内容を入力してください' });
   if (body.length > MESSAGE_BODY_MAX) return send(res, 400, { ok: false, error: `返信は${MESSAGE_BODY_MAX}文字以内で入力してください` });
@@ -4100,7 +4291,10 @@ route('POST', '/api/member/applications/:id/respond', async (req, res, p) => {
     applyDecline(app);
   }
   saveNow(); // サインが「届いていない」状態を避けるため、応答前にDBへ確実に書く
-  send(res, 200, { ok: true, application: { ...app, payableAmount: payableAmount(app) } });
+  /* お客様向け表示で返す（職業・生年月日・振込写真を含めない） */
+  const respondView = customerApplicationView(app);
+  delete respondView.paymentPhotos;
+  send(res, 200, { ok: true, application: respondView });
 });
 
 /* ---- お問い合わせ・店舗発信メッセージ（サイト内メッセージ。メールは使わない） ----
@@ -4278,6 +4472,10 @@ function customerPosted(t, body) {
 }
 route('POST', '/api/inquiries', async (req, res) => {
   const b = await readBody(req);
+  /* ゲスト送信の連投対策（セキュリティ点検）：同じ電話番号・IPからは
+     10分で20件まで（通常のお問い合わせでは届かない回数） */
+  if (authRateLimited(req, res, 'inquiry-create', String(b.phone || ''))) return;
+  authFailRecord(req, 'inquiry-create', String(b.phone || ''));
   // ログイン中なら会員に紐付ける（任意。ゲストでも送信できる）
   const s = getSession(req, 'member');
   const m = s ? db.members.find((x) => x.id === s.ownerId) : null;
@@ -4336,15 +4534,18 @@ route('POST', '/api/inquiries', async (req, res) => {
 /* 非ログインのお客様：受付番号＋電話番号で自分のスレッドを開く（申込の状況確認と同じ要領） */
 route('POST', '/api/inquiries/lookup', async (req, res) => {
   const b = await readBody(req);
+  if (authRateLimited(req, res, 'inquiry-lookup', String(b.number || ''))) return;
   const t = findInquiryByNumberPhone(b.number, b.phone);
-  if (!t) return send(res, 404, { ok: false, error: 'お問い合わせが見つかりません。受付番号と電話番号をご確認ください' });
+  if (!t) { authFailRecord(req, 'inquiry-lookup', String(b.number || '')); return send(res, 404, { ok: false, error: 'お問い合わせが見つかりません。受付番号と電話番号をご確認ください' }); }
+  authFailClear(req, 'inquiry-lookup', String(b.number || ''));
   t.customerUnread = false; saveDB();
   send(res, 200, { ok: true, inquiry: inquiryView(t) });
 });
 route('POST', '/api/inquiries/lookup/reply', async (req, res) => {
   const b = await readBody(req);
+  if (authRateLimited(req, res, 'inquiry-lookup', String(b.number || ''))) return;
   const t = findInquiryByNumberPhone(b.number, b.phone);
-  if (!t) return send(res, 404, { ok: false, error: 'お問い合わせが見つかりません' });
+  if (!t) { authFailRecord(req, 'inquiry-lookup', String(b.number || '')); return send(res, 404, { ok: false, error: 'お問い合わせが見つかりません' }); }
   const body = cleanMessageBody(b);
   if (!body) return send(res, 400, { ok: false, error: '返信内容を入力してください' });
   if (body.length > MESSAGE_BODY_MAX) return send(res, 400, { ok: false, error: `返信は${MESSAGE_BODY_MAX}文字以内で入力してください` });
@@ -4399,22 +4600,26 @@ route('GET', '/api/admin/state', async (req, res) => {
 route('POST', '/api/admin/setup', async (req, res) => {
   if (db.settings.adminPassHash) return send(res, 400, { ok: false, error: 'パスワードは設定済みです' });
   const b = await readBody(req);
-  if (!b.password || String(b.password).length < 4) return send(res, 400, { ok: false, error: '4文字以上のパスワードを設定してください' });
+  if (!b.password || String(b.password).length < 8) return send(res, 400, { ok: false, error: '8文字以上のパスワードを設定してください' });
   db.settings.adminPassHash = hashPassword(b.password); saveDB();
   checkAdminDeviceLogin(req, { role: 'owner', id: 'owner', name: 'オーナー' }, b.deviceId);
   send(res, 200, { ok: true, token: createSession('admin', 'owner') });
 });
 route('POST', '/api/admin/login', async (req, res) => {
   const b = await readBody(req);
+  const loginId = b.staffId ? 'staff:' + String(b.staffId) : 'owner';
+  if (authRateLimited(req, res, 'admin-login', loginId)) return;
   if (b.staffId && maintenanceState().enabled) {
     return send(res, 503, { ok: false, maintenance: true, error: 'メンテナンス中のため、スタッフはログインできません（オーナーのみ）' });
   }
   if (b.staffId) {
     const st = ensureStaffAccounts().find((x) => x.id === b.staffId);
     if (!st || st.enabled === false || !verifyPassword(b.password || '', st.passHash)) {
+      authFailRecord(req, 'admin-login', loginId);
       logAdminOperation(st ? { role: 'staff', id: st.id, name: st.name } : null, 'POST', '/api/admin/login', 401, 'スタッフログイン失敗');
       return send(res, 401, { ok: false, error: '名前かパスワードが違います' });
     }
+    authFailClear(req, 'admin-login', loginId);
     st.lastLoginAt = new Date().toISOString(); saveDB();
     const actor = { role: 'staff', id: st.id, name: st.name, permissions: staffPermissionsOf(st) };
     const dev = checkAdminDeviceLogin(req, actor, b.deviceId);
@@ -4422,9 +4627,11 @@ route('POST', '/api/admin/login', async (req, res) => {
     return send(res, 200, { ok: true, token: createSession('admin', st.id), actor });
   }
   if (!verifyPassword(b.password || '', db.settings.adminPassHash)) {
+    authFailRecord(req, 'admin-login', loginId);
     logAdminOperation({ role: 'owner', id: 'owner', name: 'オーナー' }, 'POST', '/api/admin/login', 401, 'ログイン失敗');
     return send(res, 401, { ok: false, error: 'パスワードが違います' });
   }
+  authFailClear(req, 'admin-login', loginId);
   const actor = { role: 'owner', id: 'owner', name: 'オーナー' };
   const dev = checkAdminDeviceLogin(req, actor, b.deviceId);
   logAdminOperation(actor, 'POST', '/api/admin/login', 200, dev.note);
@@ -4437,7 +4644,7 @@ route('GET', '/api/admin/staff', async (req, res) => {
   const logLimit = Math.min(500, Math.max(1, parseInt(q.get('logLimit'), 10) || 100));
   const log = db.adminOperationLog || [];
   send(res, 200, { ok: true, staff: ensureStaffAccounts().map(staffView), log: log.slice(0, logLimit), logTotal: log.length, logLimit,
-    deviceAlerts: adminDeviceAlertsView(), knownDevices: adminKnownDevicesView(), deviceNotify: deviceNotifyStatus(), permissionDefs: STAFF_PERMISSIONS });
+    deviceAlerts: adminDeviceAlertsView(), knownDevices: adminKnownDevicesView(), deviceNotify: deviceNotifyStatus(), permissionDefs: STAFF_PERMISSIONS, ...staffBarcodeStateView() });
 });
 /* 新しい端末ログインの未確認通知を確認済みにする／記録済み端末リセット（オーナーのみ、§151） */
 route('POST', '/api/admin/device-alerts/read', async (req, res) => {
@@ -4464,7 +4671,7 @@ route('POST', '/api/admin/staff', async (req, res) => {
   const b = await readBody(req);
   const name = String(b.name || '').trim().slice(0, 30);
   if (!name) return send(res, 400, { ok: false, error: 'スタッフ名を入力してください' });
-  if (!b.password || String(b.password).length < 4) return send(res, 400, { ok: false, error: 'パスワードは4文字以上で設定してください' });
+  if (!b.password || String(b.password).length < 8) return send(res, 400, { ok: false, error: 'パスワードは8文字以上で設定してください' });
   if (ensureStaffAccounts().some((x) => x.name === name)) return send(res, 400, { ok: false, error: '同じ名前のスタッフがいます' });
   const st = { id: uid(), name, passHash: hashPassword(b.password), enabled: true, createdAt: new Date().toISOString(), lastLoginAt: null,
     permissions: Array.isArray(b.permissions) ? staffPermissionsOf({ permissions: b.permissions }) : STAFF_DEFAULT_PERMISSIONS.slice() };
@@ -4481,7 +4688,7 @@ route('POST', '/api/admin/staff/:id', async (req, res, p) => {
     if (!st.enabled) db.sessions = db.sessions.filter((x) => !(x.kind === 'admin' && x.ownerId === st.id));
   }
   if (b.password !== undefined) {
-    if (!b.password || String(b.password).length < 4) return send(res, 400, { ok: false, error: 'パスワードは4文字以上で設定してください' });
+    if (!b.password || String(b.password).length < 8) return send(res, 400, { ok: false, error: 'パスワードは8文字以上で設定してください' });
     st.passHash = hashPassword(b.password);
     db.sessions = db.sessions.filter((x) => !(x.kind === 'admin' && x.ownerId === st.id));
   }
@@ -4499,6 +4706,115 @@ route('POST', '/api/admin/staff/:id', async (req, res, p) => {
   }
   saveDB();
   send(res, 200, { ok: true, staff: staffView(st) });
+});
+
+/* 店員バーコード（§204）：発行・再発行・無効化はオーナーのみ。
+   コードはオーナーにだけ返し、名札・ラベルはいつでも再印刷できる。
+   名札・ラベルの印刷は画面側でこのコードを使って行う */
+route('POST', '/api/admin/staff/:id/barcode', async (req, res, p) => {
+  if (!needOwner(req, res)) return;
+  const st = ensureStaffAccounts().find((x) => x.id === p.id);
+  if (!st) return send(res, 404, { ok: false, error: 'スタッフが見つかりません' });
+  const b = await readBody(req);
+  if (b.action === 'disable') {
+    st.barcodeCode = null; st.barcodeIssuedAt = null; saveDB();
+    req.adminLogNote = '店員バーコード無効化「' + st.name + '」';
+    return send(res, 200, { ok: true, staff: staffView(st) });
+  }
+  if (b.action !== 'issue') return send(res, 400, { ok: false, error: '操作を指定してください' });
+  if (st.enabled === false) return send(res, 400, { ok: false, error: '無効になっているスタッフには発行できません。先に有効にしてください' });
+  const reissue = !!st.barcodeCode;
+  const code = newStaffBarcode();
+  st.barcodeCode = code;
+  st.barcodeIssuedAt = new Date().toISOString();
+  saveDB();
+  req.adminLogNote = '店員バーコード' + (reissue ? '再発行' : '発行') + '「' + st.name + '」' + (reissue ? '（前のバーコードは使えなくなります）' : '');
+  send(res, 200, { ok: true, code, staff: staffView(st) });
+});
+route('POST', '/api/admin/owner-barcode', async (req, res) => {
+  if (!needOwner(req, res)) return;
+  const b = await readBody(req);
+  if (b.action === 'disable') {
+    db.settings.ownerBarcodeCode = null; db.settings.ownerBarcodeIssuedAt = null; saveDB();
+    req.adminLogNote = 'オーナーの店員バーコード無効化';
+    return send(res, 200, { ok: true, ...staffBarcodeStateView() });
+  }
+  if (b.action !== 'issue') return send(res, 400, { ok: false, error: '操作を指定してください' });
+  const reissue = !!db.settings.ownerBarcodeCode;
+  const code = newStaffBarcode();
+  db.settings.ownerBarcodeCode = code;
+  db.settings.ownerBarcodeIssuedAt = new Date().toISOString();
+  saveDB();
+  req.adminLogNote = 'オーナーの店員バーコード' + (reissue ? '再発行' : '発行') + (reissue ? '（前のバーコードは使えなくなります）' : '');
+  send(res, 200, { ok: true, code, ...staffBarcodeStateView() });
+});
+route('POST', '/api/admin/staff-barcode/settings', async (req, res) => {
+  if (!needOwner(req, res)) return;
+  const b = await readBody(req);
+  if (typeof b.passwordRequired !== 'boolean') return send(res, 400, { ok: false, error: '設定を指定してください' });
+  db.settings.staffBarcodePasswordRequired = b.passwordRequired;
+  saveDB();
+  req.adminLogNote = '店員バーコード切り替えのパスワード入力を' + (b.passwordRequired ? '必須に変更' : '不要に変更');
+  send(res, 200, { ok: true, ...staffBarcodeStateView() });
+});
+/* 店員バーコードで担当を切り替える（§204）。管理ログイン済みの端末でのみ使える。
+   未ログインでは管理画面に入れない。切り替えると新しいセッションを発行し、
+   前のセッションは無効にする（権限がその人のものに切り替わる）。
+   同じ人のバーコードは切り替えなしで担当確認として扱う（レジ担当の記録用） */
+route('POST', '/api/admin/staff-barcode/switch', async (req, res) => {
+  const current = adminActorOf(req);
+  if (!current) {
+    logAdminOperation(null, 'POST', '/api/admin/staff-barcode/switch', 401, '店員バーコード切替を拒否（管理ログインなし）');
+    return send(res, 401, { ok: false, code: 'admin-login-required', error: '店員バーコードだけでは管理画面に入れません。先に管理ログインしてください' });
+  }
+  req.adminActor = current;
+  const b = await readBody(req);
+  const identifier = 'switch:' + current.id;
+  if (authRateLimited(req, res, 'staff-barcode-switch', identifier)) return;
+  const code = normalizeStaffBarcode(b.code);
+  const target = code ? findStaffBarcodeTarget(code) : null;
+  if (!target || (target.role === 'staff' && target.staff.enabled === false)) {
+    authFailRecord(req, 'staff-barcode-switch', identifier);
+    req.adminLogNote = '店員バーコード切替を拒否（使えないバーコード）';
+    return send(res, 403, { ok: false, code: 'staff-barcode-unusable', error: 'この店員バーコードは使えません（無効化・再発行・削除済みの可能性があります）' });
+  }
+  if (maintenanceState().enabled && target.role === 'staff') {
+    req.adminLogNote = '店員バーコード切替を拒否（メンテナンス中）';
+    return send(res, 503, { ok: false, error: 'メンテナンス停止中はスタッフへ切り替えできません。解除はオーナーが行います' });
+  }
+  if (staffBarcodePasswordRequired()) {
+    if (!b.password) {
+      return send(res, 401, { ok: false, code: 'staff-barcode-password-required', targetName: target.name, error: '「' + target.name + '」のパスワードを入力してください' });
+    }
+    if (!verifyPassword(b.password, target.passHash || DUMMY_PASS_HASH) || !target.passHash) {
+      authFailRecord(req, 'staff-barcode-switch', identifier);
+      req.adminLogNote = '店員バーコード切替を拒否（パスワード不一致・「' + target.name + '」）';
+      return send(res, 401, { ok: false, code: 'staff-barcode-password-invalid', targetName: target.name, error: 'パスワードが違います' });
+    }
+  }
+  authFailClear(req, 'staff-barcode-switch', identifier);
+  const actor = target.role === 'owner'
+    ? { role: 'owner', id: 'owner', name: 'オーナー' }
+    : { role: 'staff', id: target.id, name: target.name, permissions: staffPermissionsOf(target.staff) };
+  const same = current.role === actor.role && current.id === actor.id;
+  let token = null;
+  let sessionTokenHash = '';
+  if (same) {
+    const session = getSession(req, 'admin');
+    sessionTokenHash = session ? session.tokenHash : '';
+    req.adminLogNote = '店員バーコード確認「' + actor.name + '」（同じ担当）';
+  } else {
+    const old = getSession(req, 'admin');
+    token = createSession('admin', actor.role === 'owner' ? 'owner' : actor.id);
+    sessionTokenHash = sha256(token);
+    if (old) db.sessions = db.sessions.filter((x) => x.tokenHash !== old.tokenHash);
+    saveDB();
+    req.adminLogNote = '担当切替「' + current.name + '」→「' + actor.name + '」（店員バーコード）';
+  }
+  send(res, 200, {
+    ok: true, token, actor, previousActor: current, switched: !same,
+    handlerToken: issueStaffBarcodeHandlerToken(actor, sessionTokenHash),
+  });
 });
 
 /* メンテナンス停止・解除と緊急の強制ログアウト（オーナーのみ、§162） */
@@ -4554,8 +4870,13 @@ route('POST', '/api/admin/change-password', async (req, res) => {
   if (!needAdmin(req, res)) return;
   const b = await readBody(req);
   if (!verifyPassword(b.currentPassword || '', db.settings.adminPassHash)) return send(res, 401, { ok: false, error: '現在のパスワードが違います' });
-  if (!b.newPassword || String(b.newPassword).length < 4) return send(res, 400, { ok: false, error: '新しいパスワードは4文字以上で設定してください' });
-  db.settings.adminPassHash = hashPassword(b.newPassword); saveDB();
+  if (!b.newPassword || String(b.newPassword).length < 8) return send(res, 400, { ok: false, error: '新しいパスワードは8文字以上で設定してください' });
+  db.settings.adminPassHash = hashPassword(b.newPassword);
+  /* パスワード変更時は現在のセッション以外を無効化する（漏れたトークン対策） */
+  const curAuth = String(req.headers.authorization || '');
+  const curHash = curAuth.startsWith('Bearer ') ? sha256(curAuth.slice(7)) : '';
+  db.sessions = db.sessions.filter((x) => x.kind !== 'admin' || x.tokenHash === curHash);
+  saveDB();
   send(res, 200, { ok: true });
 });
 /* 壊れたDBの退避ファイル（db.json.corrupt-*）は全データの写しのため、
@@ -4575,7 +4896,7 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   const b = await readBody(req);
   if (!verifyPassword(b.currentPassword || '', db.settings.adminPassHash)) return send(res, 401, { ok: false, error: '現在のパスワードが違います' });
   const wipe = b.wipeData === true;
-  db.settings.adminPassHash = null; db.staffAccounts = []; if (db.settings) db.settings.maintenance = { enabled: false, message: '', since: null }; db.adminOperationLog = []; db.adminKnownDevices = []; db.adminDeviceAlerts = [];
+  db.settings.adminPassHash = null; db.settings.ownerBarcodeCode = null; db.settings.ownerBarcodeIssuedAt = null; db.settings.staffBarcodePasswordRequired = false; db.staffAccounts = []; if (db.settings) db.settings.maintenance = { enabled: false, message: '', since: null }; db.adminOperationLog = []; db.adminKnownDevices = []; db.adminDeviceAlerts = [];
   // 2段階認証設定と管理用メールアドレスも初期化する（買い手が一から設定できるように）
   db.settings.mailAuthEnabled = false;
   db.settings.adminEmail = '';
@@ -4690,7 +5011,7 @@ route('POST', '/api/admin/duplicate-reset', async (req, res) => {
     buybackPointEarnPoints: linkBefore.buybackPointEarnPoints,
   };
   // ---- 店舗固有情報・秘密情報の消去 ----
-  db.settings.adminPassHash = null; db.staffAccounts = []; if (db.settings) db.settings.maintenance = { enabled: false, message: '', since: null }; db.adminOperationLog = []; db.adminKnownDevices = []; db.adminDeviceAlerts = []; // 次に管理画面を開いた方が新規設定する（譲渡用リセットと同じ）
+  db.settings.adminPassHash = null; db.settings.ownerBarcodeCode = null; db.settings.ownerBarcodeIssuedAt = null; db.settings.staffBarcodePasswordRequired = false; db.staffAccounts = []; if (db.settings) db.settings.maintenance = { enabled: false, message: '', since: null }; db.adminOperationLog = []; db.adminKnownDevices = []; db.adminDeviceAlerts = []; // 次に管理画面を開いた方が新規設定する（譲渡用リセットと同じ）
   db.settings.mailAuthEnabled = false;
   db.settings.adminEmail = '';
   db.mailCodes = [];
@@ -5493,7 +5814,7 @@ route('GET', '/api/admin/id-verifications/:memberId/image', async (req, res, p) 
   if (!m || !m.idImage) return send(res, 404, { ok: false, error: '本人確認書類の画像がありません' });
   const f = path.join(ID_DOC_DIR, path.basename(m.idImage));
   if (!fs.existsSync(f)) return send(res, 404, { ok: false, error: '本人確認書類の画像がありません' });
-  res.writeHead(200, { 'Content-Type': path.extname(f).toLowerCase() === '.png' ? 'image/png' : 'image/jpeg', 'Cache-Control': 'no-store' });
+  res.writeHead(200, { 'Content-Type': path.extname(f).toLowerCase() === '.png' ? 'image/png' : 'image/jpeg', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox" });
   fs.createReadStream(f).pipe(res);
 });
 /* 本人確認の承認：確認記録（確認日時・確認方法）を保存する。書類画像は店舗の取引記録として保持し、削除しない */
@@ -5810,11 +6131,10 @@ route('POST', '/api/admin/cards/:id/image', async (req, res, p) => {
   const card = db.cards.find((c) => c.id === p.id);
   if (!card) return send(res, 404, { ok: false, error: 'カードが見つかりません' });
   const b = await readBody(req);
-  const m = /^data:image\/(jpeg|png);base64,(.+)$/.exec(b.data || '');
-  if (!m) return send(res, 400, { ok: false, error: 'JPEG/PNG画像が必要です' });
-  const ext = m[1] === 'jpeg' ? 'jpg' : 'png';
-  const fname = `card-${card.id}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}.${ext}`;
-  fs.writeFileSync(path.join(UPLOAD_DIR, fname), Buffer.from(m[2], 'base64'));
+  const parsedCard = parseImageData(b.data, 10 * 1024 * 1024);
+  if (!parsedCard) return send(res, 400, { ok: false, error: 'JPEG/PNG画像が必要です（10MBまで）' });
+  const fname = `card-${card.id}-${Date.now()}-${crypto.randomBytes(8).toString('hex')}.${parsedCard.ext}`;
+  fs.writeFileSync(path.join(UPLOAD_DIR, fname), parsedCard.buf);
   deleteUploadFile(card.image);
   card.image = '/uploads/' + fname;
   saveDB();
@@ -5967,11 +6287,12 @@ route('POST', '/api/admin/applications/:id/photo', async (req, res, p) => {
   const app = db.applications.find((a) => a.id === p.id);
   if (!app) return send(res, 404, { ok: false, error: '申込が見つかりません' });
   const b = await readBody(req);
-  const m = /^data:image\/(jpeg|png);base64,(.+)$/.exec(b.data || '');
-  if (!m) return send(res, 400, { ok: false, error: 'JPEG/PNG画像が必要です' });
-  const ext = m[1] === 'jpeg' ? 'jpg' : 'png';
-  const fname = `${app.id}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}.${ext}`;
-  fs.writeFileSync(path.join(UPLOAD_DIR, fname), Buffer.from(m[2], 'base64'));
+  const parsedPhoto = parseImageData(b.data, 10 * 1024 * 1024);
+  if (!parsedPhoto) return send(res, 400, { ok: false, error: 'JPEG/PNG画像が必要です（10MBまで）' });
+  /* 査定・振込写真はURLを知る者だけが開ける形のため、推測できない名前にする
+     （以前は日時＋3バイト乱数で、申込IDとおおよその時刻から総当たりできた） */
+  const fname = `${app.id}-${crypto.randomBytes(16).toString('hex')}.${parsedPhoto.ext}`;
+  fs.writeFileSync(path.join(UPLOAD_DIR, fname), parsedPhoto.buf);
   send(res, 200, { ok: true, url: '/uploads/' + fname });
 });
 /* 明細の後追加（店舗管理のみ）：明細0件で開始した店頭査定や査定途中に、リスト内カード／
@@ -6132,33 +6453,32 @@ route('POST', '/api/admin/applications/:id/assessment-item', async (req, res, p)
 route('POST', '/api/admin/shop-icon', async (req, res) => {
   if (!needAdmin(req, res)) return;
   const b = await readBody(req);
-  const m = /^data:image\/(jpeg|png);base64,(.+)$/.exec(b.data || '');
-  if (!m) return send(res, 400, { ok: false, error: 'JPEG/PNG画像が必要です' });
-  const buf = Buffer.from(m[2], 'base64');
-  if (!buf.length || buf.length > 5 * 1024 * 1024) return send(res, 400, { ok: false, error: '画像サイズが大きすぎます（5MBまで）' });
-  const ext = m[1] === 'jpeg' ? 'jpg' : 'png';
-  const fname = `shop-icon-${Date.now()}-${crypto.randomBytes(3).toString('hex')}.${ext}`;
+  const parsedIcon = parseImageData(b.data, 5 * 1024 * 1024);
+  if (!parsedIcon) return send(res, 400, { ok: false, error: 'JPEG/PNG画像が必要です（5MBまで）' });
+  const buf = parsedIcon.buf;
+  const ext = parsedIcon.ext;
+  const fname = `shop-icon-${Date.now()}-${crypto.randomBytes(8).toString('hex')}.${ext}`;
   fs.writeFileSync(path.join(UPLOAD_DIR, fname), buf);
   deleteUploadFile(db.settings.shopIcon);
   db.settings.shopIcon = '/uploads/' + fname;
   /* ホーム画面用正方形版（白背景512×512PNG、管理画面が生成）。不正・未送信なら正方形版なし */
   deleteUploadFile(db.settings.shopIconSquare); db.settings.shopIconSquare = '';
-  const sm = /^data:image\/png;base64,(.+)$/.exec(b.squareData || '');
-  if (sm) {
-    const sbuf = Buffer.from(sm[1], 'base64');
-    if (sbuf.length && sbuf.length <= 5 * 1024 * 1024) {
-      const sfname = `shop-icon-square-${Date.now()}-${crypto.randomBytes(3).toString('hex')}.png`;
+  const sm = parseImageData(b.squareData, 5 * 1024 * 1024);
+  if (sm && sm.ext === 'png') {
+    const sbuf = sm.buf;
+    {
+      const sfname = `shop-icon-square-${Date.now()}-${crypto.randomBytes(8).toString('hex')}.png`;
       fs.writeFileSync(path.join(UPLOAD_DIR, sfname), sbuf);
       db.settings.shopIconSquare = '/uploads/' + sfname;
     }
   }
   /* 管理画面ホーム画面用正方形版（ロゴ＋下部「管理」帯、管理画面が生成） */
   deleteUploadFile(db.settings.shopIconSquareAdmin); db.settings.shopIconSquareAdmin = '';
-  const am = /^data:image\/png;base64,(.+)$/.exec(b.squareAdminData || '');
-  if (am) {
-    const abuf = Buffer.from(am[1], 'base64');
-    if (abuf.length && abuf.length <= 5 * 1024 * 1024) {
-      const afname = `shop-icon-square-admin-${Date.now()}-${crypto.randomBytes(3).toString('hex')}.png`;
+  const am = parseImageData(b.squareAdminData, 5 * 1024 * 1024);
+  if (am && am.ext === 'png') {
+    const abuf = am.buf;
+    {
+      const afname = `shop-icon-square-admin-${Date.now()}-${crypto.randomBytes(8).toString('hex')}.png`;
       fs.writeFileSync(path.join(UPLOAD_DIR, afname), abuf);
       db.settings.shopIconSquareAdmin = '/uploads/' + afname;
     }
@@ -6285,12 +6605,11 @@ route('POST', '/api/admin/rank-tiers/:id/icon', async (req, res, p) => {
   const tier = db.rankTiers.find((t) => t.id === p.id);
   if (!tier) return send(res, 404, { ok: false, error: 'ランクが見つかりません' });
   const b = await readBody(req);
-  const m = /^data:image\/(jpeg|png);base64,(.+)$/.exec(b.data || '');
-  if (!m) return send(res, 400, { ok: false, error: 'JPEG/PNG画像が必要です' });
-  const buf = Buffer.from(m[2], 'base64');
-  if (!buf.length || buf.length > 5 * 1024 * 1024) return send(res, 400, { ok: false, error: '画像サイズが大きすぎます（5MBまで）' });
-  const ext = m[1] === 'jpeg' ? 'jpg' : 'png';
-  const fname = `rank-icon-${String(tier.id).replace(/[^A-Za-z0-9_-]/g, '_')}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}.${ext}`;
+  const parsedRank = parseImageData(b.data, 5 * 1024 * 1024);
+  if (!parsedRank) return send(res, 400, { ok: false, error: 'JPEG/PNG画像が必要です（5MBまで）' });
+  const buf = parsedRank.buf;
+  const ext = parsedRank.ext;
+  const fname = `rank-icon-${String(tier.id).replace(/[^A-Za-z0-9_-]/g, '_')}-${Date.now()}-${crypto.randomBytes(8).toString('hex')}.${ext}`;
   fs.writeFileSync(path.join(UPLOAD_DIR, fname), buf);
   deleteUploadFile(tier.icon);
   tier.icon = '/uploads/' + fname;
@@ -6377,7 +6696,7 @@ function expirePrintJobs(nowMs) {
 function publicPrintJob(j) {
   return {
     id: j.id, seq: j.seq, role: j.role, kind: j.kind, title: j.title, status: j.status,
-    textPreview: j.textPreview || '', createdAt: j.createdAt, sentAt: j.sentAt || null,
+    createdAt: j.createdAt, sentAt: j.sentAt || null,
     completedAt: j.completedAt || null, error: j.error || null,
   };
 }
@@ -6933,16 +7252,23 @@ route('POST', '/api/admin/cash-register/payout', async (req, res) => {
 });
 
 /* ---- CloudPRNT 店舗管理API（管理ログイン必須） ---- */
-function cloudPrntAdminState() {
+function cloudPrntAdminState(actor) {
   ensureCloudPrnt();
   if (expirePrintJobs()) saveDB();
+  /* プリンターURLのトークンはキーと同じ扱いでオーナーのみ表示する
+     （セキュリティ点検：以前は権限なしスタッフでも取得でき、印刷ジョブの
+     取得・完了偽装ができた）。スタッフには有効状態と待機件数だけ返す */
+  const ownerView = !actor || actor.role === 'owner';
   const roles = {};
   for (const role of CLOUDPRNT_ROLES) {
     const cfg = db.settings.cloudPrnt[role];
     roles[role] = {
-      enabled: !!cfg.enabled, token: cfg.token || '',
-      urlPath: cfg.token ? `/cloudprnt/${role}/${cfg.token}` : '',
-      lastPollAt: cfg.lastPollAt || null, mac: cfg.mac || '', model: cfg.model || '', statusCode: cfg.statusCode || '',
+      enabled: !!cfg.enabled,
+      token: ownerView ? (cfg.token || '') : '',
+      tokenSet: !!cfg.token,
+      urlPath: ownerView && cfg.token ? `/cloudprnt/${role}/${cfg.token}` : '',
+      lastPollAt: cfg.lastPollAt || null,
+      mac: ownerView ? (cfg.mac || '') : '', model: cfg.model || '', statusCode: cfg.statusCode || '',
       pending: db.printJobs.filter((j) => j.role === role && (j.status === 'queued' || j.status === 'sent')).length,
     };
   }
@@ -6951,7 +7277,7 @@ function cloudPrntAdminState() {
 }
 route('GET', '/api/admin/cloudprnt', async (req, res) => {
   if (!needAdmin(req, res)) return;
-  send(res, 200, { ok: true, ...cloudPrntAdminState() });
+  send(res, 200, { ok: true, ...cloudPrntAdminState(req.adminActor) });
 });
 route('PUT', '/api/admin/cloudprnt', async (req, res) => {
   if (!needAdmin(req, res)) return;
@@ -7361,6 +7687,9 @@ function serveIndex(req, res, admin) {
     'Cache-Control': 'no-cache',
     ETag: etag,
     Vary: 'Accept-Encoding',
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'same-origin',
+    'X-Frame-Options': 'SAMEORIGIN',
   };
   if (ifNoneMatch(req, etag)) { res.writeHead(304, headers); res.end(); return; }
   const gz = acceptsGzip(req);
@@ -7487,6 +7816,8 @@ const server = http.createServer(async (req, res) => {
         const headers = {
           'Content-Type': MIME[path.extname(f).toLowerCase()] || 'application/octet-stream',
           'Cache-Control': isPublic ? 'public, max-age=31536000, immutable' : 'private, no-store',
+          'X-Content-Type-Options': 'nosniff',
+          'Content-Security-Policy': "default-src 'none'; sandbox",
         };
         if (isPublic) {
           const etag = weakEtag(st.size, st.mtimeMs);
@@ -7502,9 +7833,9 @@ const server = http.createServer(async (req, res) => {
     }
     let rel = pathname === '/' ? 'index.html' : pathname.slice(1);
     const f = path.join(PUBLIC_DIR, rel);
-    if (f.startsWith(PUBLIC_DIR) && fs.existsSync(f) && fs.statSync(f).isFile()) {
+    if ((f === PUBLIC_DIR || f.startsWith(PUBLIC_DIR + path.sep)) && fs.existsSync(f) && fs.statSync(f).isFile()) {
       if (rel === 'index.html') { serveIndex(req, res); return; }
-      res.writeHead(200, { 'Content-Type': MIME[path.extname(f)] || 'application/octet-stream' });
+      res.writeHead(200, { 'Content-Type': MIME[path.extname(f)] || 'application/octet-stream', 'X-Content-Type-Options': 'nosniff' });
       fs.createReadStream(f).pipe(res); return;
     }
     // SPA フォールバック
