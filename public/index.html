@@ -2207,7 +2207,7 @@ $('#drawerClose').onclick=closeDrawer;
 $('#drawerOverlay').onclick=closeDrawer;
 $('#drawerLogout').onclick=()=>{closeDrawer();$('#logoutBtn').click();};
 /* お知らせは買取リスト（トップ）の先頭に表示されるため、リスト画面へ移動してからその位置へスクロールする */
-$('#drawerNotices').onclick=()=>{show('list');setTimeout(()=>{const el=$('#homeNotices');if(el&&el.innerHTML)el.scrollIntoView({behavior:'smooth'});},60);};
+$('#drawerNotices').onclick=()=>{show('list');renderNotices();setTimeout(()=>{const el=$('#homeNotices');if(el)el.scrollIntoView({behavior:'smooth'});},60);};
 
 /* 店舗管理用メニューのドロワー（店舗管理見出し右の3本線ボタンから右側にスライド表示。お客様用とは別物で干渉しない） */
 function openAdminDrawer(){
@@ -2305,8 +2305,8 @@ document.querySelectorAll('#rankingPeriodSeg button').forEach(b=>b.onclick=()=>{
 function renderNotices(){
   const wrap=$('#homeNotices'); if(!wrap)return;
   const ns=(pub&&pub.notices)||[];
-  if(!ns.length){wrap.innerHTML='';return;}
-  wrap.innerHTML='<h3>お知らせ</h3>'+ns.map(n=>`<div class="card"><div style="cursor:pointer" onclick="toggleNotice('${n.id}')"><span class="mut">${fmtDate(n.createdAt)}</span> <b>${esc(n.title)}</b></div><div id="notice-body-${n.id}" class="hidden" style="white-space:pre-wrap;margin-top:6px">${esc(n.body)}</div></div>`).join('');
+  if(!ns.length){wrap.innerHTML='<h3>お知らせ</h3><div class="card"><span class="mut">お知らせはありません。</span></div>';return;}
+  wrap.innerHTML='<h3>お知らせ</h3>'+ns.map(n=>`<div class="card"><button type="button" class="btn" style="width:100%;text-align:left" onclick="toggleNotice('${escAttr(n.id)}')"><span class="mut">${fmtDate(n.createdAt)}</span> <b>${esc(n.title)}</b> ▼</button><div id="notice-body-${escAttr(n.id)}" class="hidden" style="white-space:pre-wrap;margin-top:6px">${esc(n.body)}</div></div>`).join('');
 }
 window.toggleNotice=id=>{const el=document.getElementById('notice-body-'+id);if(el)el.classList.toggle('hidden');};
 function priceOf(c){return method==='store'?c.storePrice:c.mailPrice;}
