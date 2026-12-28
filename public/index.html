@@ -1106,7 +1106,7 @@ tr.memberHit td{background:var(--acc-soft)}
     <label>備考</label><textarea id="cNote" rows="2"></textarea>
     <p class="mut">お申し込みをもって、<a href="#" onclick="show('terms');return false;">利用規約</a>に同意したものとみなします。個人情報の取り扱いについては<a href="#" onclick="show('privacy');return false;">プライバシーポリシー</a>をご確認ください。</p>
     <div id="mailIdvNotice" class="err hidden"></div>
-    <label>職業 *（古物商の帳簿に必要な項目です。例：会社員・学生・自営業・無職）</label><input id="cOccupation" maxlength="50" placeholder="例：会社員">
+    <label>職業 *（古物商の帳簿に必要な項目です）</label><select id="cOccupation" onchange="occToggle('cOccupation')"><option value="">選択してください</option><option value="会社員">会社員</option><option value="公務員">公務員</option><option value="自営業">自営業</option><option value="学生">学生</option><option value="パート・アルバイト">パート・アルバイト</option><option value="主婦・主夫">主婦・主夫</option><option value="無職">無職</option><option value="その他">その他</option></select><input id="cOccupationOther" maxlength="50" placeholder="具体的な職業を入力してください" class="hidden" style="margin-top:6px">
     <label>生年月日 *（古物商の帳簿に必要な項目です）</label><input id="cBirthDate" type="date" onchange="syncMinorFromBirthDate()">
     <label>18歳未満ですか？ *</label>
     <select id="cMinor" onchange="updateMinorConsentNotice()">
@@ -1206,7 +1206,7 @@ tr.memberHit td{background:var(--acc-soft)}
     <label>市区町村（任意）</label><input id="rCity" autocomplete="address-level2" placeholder="例：姫路市">
     <label>番地（任意）</label><input id="rAddressLine" autocomplete="street-address" placeholder="例：〇〇町1-2-3">
     <label>建物名・部屋番号（任意）</label><input id="rBuilding" placeholder="例：〇〇マンション101号室">
-    <label>職業（任意・買取申込時に必須。古物商の帳簿に必要な項目です）</label><input id="rOccupation" maxlength="50" placeholder="例：会社員">
+    <label>職業（任意・買取申込時に必須。古物商の帳簿に必要な項目です）</label><select id="rOccupation" onchange="occToggle('rOccupation')"><option value="">選択してください</option><option value="会社員">会社員</option><option value="公務員">公務員</option><option value="自営業">自営業</option><option value="学生">学生</option><option value="パート・アルバイト">パート・アルバイト</option><option value="主婦・主夫">主婦・主夫</option><option value="無職">無職</option><option value="その他">その他</option></select><input id="rOccupationOther" maxlength="50" placeholder="具体的な職業を入力してください" class="hidden" style="margin-top:6px">
     <label>生年月日（任意・買取申込時に必須）</label><input id="rBirthDate" type="date">
     <label>振込先（任意・銀行・支店・口座番号・名義）</label><input id="rBank">
     <label>パスワード（4文字以上）</label><input id="rPass" type="password">
@@ -2066,6 +2066,19 @@ function ageAtDateClient(birthDate,dateLike){
   let age=oy-by; if(om<bm||(om===bm&&od<bd))age-=1;
   return age>=0?age:null;
 }
+/* 職業は選択方式（§199）：その他を選ぶと具体的な職業の入力欄が現れ、入力必須。
+   既存の自由入力値は「その他＋入力値」として保持する */
+const OCCUPATION_OPTIONS=['会社員','公務員','自営業','学生','パート・アルバイト','主婦・主夫','無職','その他'];
+function occFieldHtml(id,value,style){
+  const v=String(value||'').trim();
+  const sel=OCCUPATION_OPTIONS.includes(v)?v:(v?'その他':'');
+  const other=(sel==='その他'&&v!=='その他')?v:'';
+  const st=style?` style="${style}"`:'';
+  return `<select id="${id}" onchange="occToggle('${id}')"${st}><option value="">選択してください</option>${OCCUPATION_OPTIONS.map(o=>`<option value="${o}" ${o===sel?'selected':''}>${o}</option>`).join('')}</select><input id="${id}Other" maxlength="50" placeholder="具体的な職業を入力" value="${escAttr(other)}" class="${sel==='その他'?'':'hidden'}"${st}>`;
+}
+window.occToggle=id=>{const sel=document.getElementById(id),o=document.getElementById(id+'Other');if(sel&&o)o.classList.toggle('hidden',sel.value!=='その他');};
+function occValue(id){const sel=document.getElementById(id);if(!sel)return '';if(sel.value==='その他'){const o=document.getElementById(id+'Other');return o?o.value.trim():'';}return sel.value||'';}
+function occSet(id,value){const sel=document.getElementById(id);if(!sel)return;const v=String(value||'').trim();sel.value=OCCUPATION_OPTIONS.includes(v)?v:(v?'その他':'');const o=document.getElementById(id+'Other');if(o)o.value=(sel.value==='その他'&&v!=='その他')?v:'';occToggle(id);}
 function ledgerOfApp(a){
   const c=(a&&a.customer)||{};
   const mem=(adminData&&adminData.members||[]).find(m=>m.id===(a&&a.memberId))||null;
@@ -2076,7 +2089,7 @@ function ledgerOfApp(a){
 }
 function ledgerMissingClient(o){
   const missing=[];
-  if(!String((o&&o.occupation)||'').trim())missing.push('職業');
+  const _occ=String((o&&o.occupation)||'').trim(); if(!_occ||_occ==='その他')missing.push('職業');
   if(ageAtDateClient(o&&o.birthDate,null)==null)missing.push('生年月日');
   return missing;
 }
@@ -2773,7 +2786,7 @@ function buybackMissingClient(name,addr){
   if(!addr.city)missing.push('市区町村');
   if(!addr.addressLine)missing.push('番地');
   // 職業・生年月日（§158）：申込フォーム入力を優先し、無ければ会員情報で判定
-  const occ=(($('#cOccupation')&&$('#cOccupation').value)||'').trim()||(myMember&&myMember.occupation)||'';
+  const occ=occValue('cOccupation')||(myMember&&myMember.occupation)||'';
   const dob=(($('#cBirthDate')&&$('#cBirthDate').value)||'').trim()||(myMember&&myMember.birthDate)||'';
   for(const k of ledgerMissingClient({occupation:occ,birthDate:dob}))missing.push(k);
   return missing;
@@ -2795,7 +2808,7 @@ async function prefillCustomer(){
       if(!$('#cEmail').value)$('#cEmail').value=myMember.email||'';
       fillAddressFields('c',myMember);
       if(!$('#cBank').value)$('#cBank').value=myMember.bank||'';
-      if(!$('#cOccupation').value)$('#cOccupation').value=myMember.occupation||'';
+      if(!occValue('cOccupation'))occSet('cOccupation',myMember.occupation||'');
       if(!$('#cBirthDate').value)$('#cBirthDate').value=myMember.birthDate||'';
       if($('#cBirthDate').value&&!$('#cMinor').value)syncMinorFromBirthDate();
       updateMailIdvNotice();
@@ -2853,7 +2866,7 @@ $('#submitApp').onclick=async()=>{
     const invoiceRegNumber=invoiceIssuer?($('#cInvoiceRegNumber').value||'').trim():'';
     if(invoiceIssuer&&!/^T?\d{13}$/.test(invoiceRegNumber.replace(/[\s\-ー]/g,'').toUpperCase())){$('#appResult').innerHTML='<div class="err">適格請求書発行事業者の登録番号は T＋13桁の数字で入力してください</div>';return;}
     const addr=readAddressFields('c');
-    const occupation=($('#cOccupation').value||'').trim();
+    const occupation=occValue('cOccupation');
     const birthDate=($('#cBirthDate').value||'').trim();
     if(!occupation){$('#appResult').innerHTML='<div class="err">職業を入力してください（古物商の帳簿に必要な項目です）</div>';$('#cOccupation').scrollIntoView({behavior:'smooth',block:'center'});return;}
     if(ageAtDateClient(birthDate,null)==null){$('#appResult').innerHTML='<div class="err">生年月日を入力してください（古物商の帳簿に必要な項目です）</div>';$('#cBirthDate').scrollIntoView({behavior:'smooth',block:'center'});return;}
@@ -3430,7 +3443,7 @@ initStaticAddressFields();
 $('#regBtn').onclick=async()=>{
   if(!$('#rAgree').checked){msg('利用規約とプライバシーポリシーへの同意が必要です');return;}
   try{
-    const r=await api('/api/member/register',{method:'POST',body:JSON.stringify({name:$('#rName').value,nickname:$('#rNickname').value,email:$('#rEmail').value.trim(),phone:$('#rPhone').value,...readAddressFields('r'),bank:$('#rBank').value,occupation:$('#rOccupation').value,birthDate:$('#rBirthDate').value,password:$('#rPass').value,agreed:true})});
+    const r=await api('/api/member/register',{method:'POST',body:JSON.stringify({name:$('#rName').value,nickname:$('#rNickname').value,email:$('#rEmail').value.trim(),phone:$('#rPhone').value,...readAddressFields('r'),bank:$('#rBank').value,occupation:occValue('rOccupation'),birthDate:$('#rBirthDate').value,password:$('#rPass').value,agreed:true})});
     if(r.verificationRequired){msg('認証コードをメールで送りました',1);showRegVerify(r.email,r.resendAfterSeconds);return;}
     finishRegistration(r);
   }catch(e){msg(e.message); if(e.verificationRequired&&e.email)showRegVerify(e.email,e.retryAfterSeconds);}
@@ -3683,7 +3696,7 @@ function renderMemberProfile(m){
     <label>ニックネーム（任意・20文字まで。ランキング等に表示されます。空欄ならお名前の先頭1文字＋＊＊＊で表示されます）</label><input id="pNickname" maxlength="20" value="${escAttr(m.nickname||'')}">
     <label><input type="checkbox" id="pRankingOptOut" style="width:auto" ${m.rankingOptOut?'checked':''}> ランキングに表示しない</label>
     <label>電話番号</label><input id="pPhone" value="${escAttr(m.phone)}">
-    <label>職業 *（買取申込・店頭受付に必須。古物商の帳簿に必要な項目です）</label><input id="pOccupation" maxlength="50" placeholder="例：会社員" value="${escAttr(m.occupation||'')}">
+    <label>職業 *（買取申込・店頭受付に必須。古物商の帳簿に必要な項目です）</label>${occFieldHtml('pOccupation',m.occupation||'')}
     <label>生年月日 *（買取申込・店頭受付に必須）</label><input id="pBirthDate" type="date" value="${escAttr(m.birthDate||'')}">
     ${addressFieldsHtml('p',m,true)}
     ${bdEmpty&&m.bank?`<p class="mut">現在の振込先の登録内容：${esc(m.bank)}<br>下の項目別入力で保存すると、この内容に上書きされます。</p>`:''}
@@ -3694,7 +3707,7 @@ function renderMemberProfile(m){
     <label>口座名義</label><input id="pBankHolder" value="${escAttr(bd.holder)}">
     <button class="btn primary" id="pSave">登録情報を保存</button>`;
   bindPostalLookup('p');
-  $('#pSave').onclick=async()=>{try{const bankDetail={name:$('#pBankName').value,branch:$('#pBankBranch').value,type:$('#pBankType').value,number:$('#pBankNumber').value,holder:$('#pBankHolder').value};const r=await api('/api/member/profile',{method:'PUT',headers:mHead(),body:JSON.stringify({name:$('#pName').value,nickname:$('#pNickname').value,rankingOptOut:$('#pRankingOptOut').checked,phone:$('#pPhone').value,occupation:$('#pOccupation').value,birthDate:$('#pBirthDate').value,...readAddressFields('p'),bankDetail})});myMember=r.member;msg('登録情報を保存しました',1);loadMypage();}catch(e){msg(e.message);}};
+  $('#pSave').onclick=async()=>{try{const bankDetail={name:$('#pBankName').value,branch:$('#pBankBranch').value,type:$('#pBankType').value,number:$('#pBankNumber').value,holder:$('#pBankHolder').value};const r=await api('/api/member/profile',{method:'PUT',headers:mHead(),body:JSON.stringify({name:$('#pName').value,nickname:$('#pNickname').value,rankingOptOut:$('#pRankingOptOut').checked,phone:$('#pPhone').value,occupation:occValue('pOccupation'),birthDate:$('#pBirthDate').value,...readAddressFields('p'),bankDetail})});myMember=r.member;msg('登録情報を保存しました',1);loadMypage();}catch(e){msg(e.message);}};
 }
 /* 本人確認セクション：ステータスに応じて提出フォーム／確認中／確認済み／却下（再提出）を出し分ける。
    マイナンバーカードの裏面（個人番号）は絶対に扱わないため、表面のみと強く明記する */
@@ -5297,7 +5310,7 @@ function adminAppCardHtml(a,interactive){
   return `
     <div class="card"><b>${a.number}</b> ｜ ${a.method==='store'?'店頭':'郵送'}${a.channel==='admin-store'?'（店頭受付）':''} ｜ ${a.customer.name}（${a.customer.phone}）${a.memberNumber?` ｜ 会員番号：${esc(a.memberNumber)}`:''}${a.memberRank?` ｜ 会員ランク：${rankIconHtml(a.memberRankIcon||'')}${esc(a.memberRank)}（買取 +${a.memberRankBonusPercent||0}%）`:''}${a.memberIdVerifyStatus?` ｜ 本人確認：${a.memberIdVerifyStatus==='verified'?'済み':a.memberIdVerifyStatus==='pending'?'確認中':'未確認'}`:''}${a.minor?' ｜ <span class="badge stop">未成年（保護者同意書要確認）</span>':''}${invoiceIssuerBadgeHtml(a)}${ledgerBadgeHtml(a)}${a.recordPrintedAt?` ｜ <span class="mut">取引記録印刷済み（${fmtDate(a.recordPrintedAt)}）</span>`:' ｜ <span class="badge stWait">取引記録未印刷</span>'} ｜ 状態：${a.status}
     <br><span class="mut">メール：${a.customer.email||'-'} ｜ 住所：${a.customer.address||'-'} ｜ 振込先：${a.customer.bank||'-'} ｜ 備考：${a.customer.note||'-'} ｜ 申込日時：${fmtDate(a.createdAt)}</span>
-    ${(()=>{const lg=ledgerOfApp(a);const age=ageAtDateClient(lg.birthDate,a.paidAt||a.acceptedAt||a.createdAt);const mm=minorMismatchText(a);return `<div class="row" style="margin-top:6px;align-items:center"><span class="mut">職業・生年月日（帳簿）：</span><input id="ledOcc-${a.id}" maxlength="50" placeholder="職業（例：会社員）" style="width:150px" value="${escAttr(lg.occupation)}"><input id="ledDob-${a.id}" type="date" style="width:170px" value="${escAttr(lg.birthDate)}">${age!=null?`<span class="mut">満${age}歳（取引日時点）</span>`:''}<button type="button" class="btn" onclick="saveAppLedger('${a.id}')">職業・生年月日を記録</button><span id="ledResult-${a.id}"></span></div>${mm?`<div class="err" style="margin-top:6px">${esc(mm)}</div>`:''}${a.minor?`<div class="row" style="margin-top:6px;align-items:center"><label style="margin:0"><input type="checkbox" id="guardianConsent-${a.id}" style="width:auto" ${a.guardianConsentCheckedAt?'checked':''} onchange="saveGuardianConsent('${a.id}',this.checked)"> 保護者同意書を確認済み</label>${a.guardianConsentCheckedAt?`<span class="mut">確認日時：${fmtDate(a.guardianConsentCheckedAt)}</span>`:'<span class="badge stop">同意書未確認（完了に進めません）</span>'}</div>`:''}`;})()}
+    ${(()=>{const lg=ledgerOfApp(a);const age=ageAtDateClient(lg.birthDate,a.paidAt||a.acceptedAt||a.createdAt);const mm=minorMismatchText(a);return `<div class="row" style="margin-top:6px;align-items:center"><span class="mut">職業・生年月日（帳簿）：</span>${occFieldHtml('ledOcc-'+a.id,lg.occupation,'width:150px')}<input id="ledDob-${a.id}" type="date" style="width:170px" value="${escAttr(lg.birthDate)}">${age!=null?`<span class="mut">満${age}歳（取引日時点）</span>`:''}<button type="button" class="btn" onclick="saveAppLedger('${a.id}')">職業・生年月日を記録</button><span id="ledResult-${a.id}"></span></div>${mm?`<div class="err" style="margin-top:6px">${esc(mm)}</div>`:''}${a.minor?`<div class="row" style="margin-top:6px;align-items:center"><label style="margin:0"><input type="checkbox" id="guardianConsent-${a.id}" style="width:auto" ${a.guardianConsentCheckedAt?'checked':''} onchange="saveGuardianConsent('${a.id}',this.checked)"> 保護者同意書を確認済み</label>${a.guardianConsentCheckedAt?`<span class="mut">確認日時：${fmtDate(a.guardianConsentCheckedAt)}</span>`:'<span class="badge stop">同意書未確認（完了に進めません）</span>'}</div>`:''}`;})()}
     <div class="row" style="margin-top:6px;align-items:center"><span class="mut">${esc(invoiceIssuerText(a))}</span><select id="invSel-${a.id}" style="width:auto" onchange="document.getElementById('invReg-${a.id}').classList.toggle('hidden',this.value!=='yes')"><option value="" ${a.invoiceIssuer==null?'selected':''}>未確認</option><option value="no" ${a.invoiceIssuer===false?'selected':''}>適格事業者ではありません</option><option value="yes" ${a.invoiceIssuer===true?'selected':''}>適格事業者です</option></select><input id="invReg-${a.id}" class="${a.invoiceIssuer===true?'':'hidden'}" style="width:190px" placeholder="登録番号 T＋13桁" value="${escAttr(a.invoiceRegNumber||'')}"><button type="button" class="btn" onclick="saveInvoiceIssuer('${a.id}')">適格事業者を記録</button><span id="invResult-${a.id}"></span></div>
     <br>${a.items.map(i=>`${i.name}${kindLabel(i)} × ${i.qty}（掲載 ${yen(i.unitListPrice)}${itemTaxExcl(a,i)?'・税別':''}）`).join('、')}${returnBadgeHtml(a)}
     ${a.method==='store'?`<div class="row" style="margin-top:6px;align-items:center"><span class="mut">本人確認（店頭・目視）：</span><select id="idVisualDoc-${a.id}" style="width:170px">${['運転免許証','マイナンバーカード','パスポート','その他'].map(t=>`<option ${a.idVisualCheck&&a.idVisualCheck.docType===t?'selected':''}>${t}</option>`).join('')}</select><label style="margin:0"><input type="checkbox" id="idVisualCheck-${a.id}" style="width:auto" ${a.idVisualCheck?'checked':''} onchange="saveIdVisualCheck('${a.id}',this.checked)"> 目視で確認した</label>${a.idVisualCheck?`<span class="mut">${esc(a.idVisualCheck.docType)}／確認日時：${fmtDate(a.idVisualCheck.checkedAt)}${a.idVisualCheck.checkedBy?`／担当：${esc(a.idVisualCheck.checkedBy)}`:''}</span>`:'<span class="badge stop">目視確認 未記録（完了に進めません）</span>'}<span class="mut">画像提出は不要です</span></div>`:''}
@@ -5346,7 +5359,7 @@ window.saveInvoiceIssuer=async aid=>{
 };
 window.saveAppLedger=async aid=>{
   const box=$('#ledResult-'+aid);
-  const occupation=(($('#ledOcc-'+aid)||{}).value||'').trim();
+  const occupation=occValue('ledOcc-'+aid);
   const birthDate=(($('#ledDob-'+aid)||{}).value||'').trim();
   if(!occupation){if(box)box.innerHTML='<span class="err">職業を入力してください</span>';return;}
   if(ageAtDateClient(birthDate,null)==null){if(box)box.innerHTML='<span class="err">生年月日を入力してください</span>';return;}
@@ -5374,7 +5387,7 @@ window.saveIdVisualCheck=async(aid,checked)=>{
 window.saveMemberLedger=async()=>{
   if(!scanMember)return;
   const box=$('#scanLedgerResult');
-  const occupation=(($('#scanOccupation')||{}).value||'').trim();
+  const occupation=occValue('scanOccupation');
   const birthDate=(($('#scanBirthDate')||{}).value||'').trim();
   if(!occupation){if(box)box.innerHTML='<span class="err">職業を入力してください</span>';return;}
   if(ageAtDateClient(birthDate,null)==null){if(box)box.innerHTML='<span class="err">生年月日を入力してください</span>';return;}
@@ -5941,7 +5954,7 @@ function renderScanMemberDetail(m,focusAppId){
       <tr><th>電話番号</th><td>${esc(m.phone||'-')}</td><th>メール</th><td>${esc(m.email||'-')}</td></tr>
       <tr><th>住所</th><td colspan="3">${m.postal||m.prefecture||m.city||m.addressLine?`〒${esc(m.postal||'')} ${esc(m.prefecture||'')} ${esc(m.city||'')} ${esc(m.addressLine||'')} ${esc(m.building||'')}`:esc(m.address||'未登録')}${(m.buybackMissing&&m.buybackMissing.length)?`<br><span class="badge stop">買取申込に不足：${esc(m.buybackMissing.join('・'))}</span> <span class="mut">マイページでの登録をご案内ください（店頭は本人確認書類の画像提出は不要・原本の目視確認）</span>`:''}</td></tr>
       <tr><th>振込先</th><td colspan="3">${m.bankRegistered?esc(scanBankText(m)):'<span class="mut">未登録（マイページから登録をご案内ください）</span>'}</td></tr>
-      <tr><th>職業・生年月日</th><td colspan="3">${(()=>{const miss=ledgerMissingClient(m);const age=ageAtDateClient(m.birthDate,null);return `${miss.length?`<span class="badge stop">未記録（${esc(miss.join('・'))}）店頭受付に進めません。聞いて入力してください</span><br>`:''}<div class="row" style="align-items:center"><input id="scanOccupation" maxlength="50" placeholder="職業（例：会社員）" style="width:150px" value="${escAttr(m.occupation||'')}"><input id="scanBirthDate" type="date" style="width:170px" value="${escAttr(m.birthDate||'')}">${age!=null?`<span class="mut">満${age}歳</span>`:''}<button type="button" class="btn" onclick="saveMemberLedger()">職業・生年月日を記録</button><span id="scanLedgerResult"></span></div>`;})()}</td></tr>
+      <tr><th>職業・生年月日</th><td colspan="3">${(()=>{const miss=ledgerMissingClient(m);const age=ageAtDateClient(m.birthDate,null);return `${miss.length?`<span class="badge stop">未記録（${esc(miss.join('・'))}）店頭受付に進めません。聞いて入力してください</span><br>`:''}<div class="row" style="align-items:center">${occFieldHtml('scanOccupation',m.occupation||'','width:150px')}<input id="scanBirthDate" type="date" style="width:170px" value="${escAttr(m.birthDate||'')}">${age!=null?`<span class="mut">満${age}歳</span>`:''}<button type="button" class="btn" onclick="saveMemberLedger()">職業・生年月日を記録</button><span id="scanLedgerResult"></span></div>`;})()}</td></tr>
       <tr><th>本人確認</th><td colspan="3">${idvBadge(iv.status)}${iv.docType?` ｜ 書類：${esc(iv.docType)}`:''}${iv.submittedAt?` ｜ 提出：${fmtDate(iv.submittedAt)}`:''}${iv.verifiedAt?` ｜ 確認：${fmtDate(iv.verifiedAt)}`:''}${iv.status==='rejected'&&iv.rejectNote?` ｜ 却下理由：${esc(iv.rejectNote)}`:''}${m.hasIdImage?` <button type="button" class="btn" onclick="viewIdImage('${m.id}')">書類画像を見る</button>`:''}</td></tr>
       <tr><th>ランク</th><td colspan="3">${rk.tier?`<span class="rankDesignBadge ${rankCardClass(rankLevelOf(rk),rankTierCount())}">${rankIconHtml(rk.tier)}<b>${esc(rk.tier.name)}</b></span>（買取 +${rk.tier.bonusPercent}%）`:'-'} ｜ 支払い完了 ${rk.count||0} 件 ／ 累計 ${yen(rk.amount||0)}${(m.rankCarryCount||m.rankCarryAmount)?`（うち複製引き継ぎ分 ${m.rankCarryCount||0} 件・${yen(m.rankCarryAmount||0)}）`:''}${rk.nextTier?` ｜ 次のランク「${rankIconHtml(rk.nextTier,'rankIconSm')}${esc(rk.nextTier.name)}」まであと ${Math.max(0,rk.nextTier.minCount-(rk.count||0))} 件・${yen(Math.max(0,rk.nextTier.minAmount-(rk.amount||0)))}`:''}</td></tr>
       <tr><th>登録日</th><td colspan="3">${m.createdAt?fmtDate(m.createdAt):'-'} ｜ 申込履歴 ${m.appCount} 件（進行中の申込だけ下に表示。終わった申込は「履歴」にあります）</td></tr>
@@ -6130,7 +6143,7 @@ window.startStoreAssessment=async(opts)=>{
     }
     /* 職業・生年月日（§158）：未記録では店頭受付に進めない。会員詳細の入力欄で
        スタッフが聞いて記録してから受付する（入力済みの値はそのまま送る） */
-    const ledOcc=(($('#scanOccupation')||{}).value||member.occupation||'').trim();
+    const ledOcc=occValue('scanOccupation')||member.occupation||'';
     const ledDob=(($('#scanBirthDate')||{}).value||member.birthDate||'').trim();
     const ledMissing=ledgerMissingClient({occupation:ledOcc,birthDate:ledDob});
     if(ledMissing.length){
