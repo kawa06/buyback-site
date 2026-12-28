@@ -1897,14 +1897,16 @@ function parseLedgerInfo(src, required) {
     .replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, 50);
   const birthDate = normalizeBirthDate(o.birthDate);
   if (birthDate === null) return { error: '生年月日は正しい日付で入力してください（例：1990-01-01）' };
-  if (required && !occupation) return { error: '職業を入力してください（古物商の帳簿に必要な項目です）', missing: ['職業'] };
+  if (occupation === 'その他') return { error: '職業が「その他」の場合は、具体的な職業を入力してください（古物商の帳簿に必要な項目です）', missing: ['職業'] };
+  if (required && !occupation) return { error: '職業を選択してください（古物商の帳簿に必要な項目です）', missing: ['職業'] };
   if (required && !birthDate) return { error: '生年月日を入力してください（古物商の帳簿に必要な項目です）', missing: ['生年月日'] };
   return { occupation, birthDate };
 }
 function ledgerMissingOf(src) {
   const o = (src && typeof src === 'object') ? src : {};
   const missing = [];
-  if (!String(o.occupation || '').trim()) missing.push('職業');
+  const _occ = String(o.occupation || '').trim();
+  if (!_occ || _occ === 'その他') missing.push('職業');
   if (!normalizeBirthDate(o.birthDate)) missing.push('生年月日');
   return missing;
 }
