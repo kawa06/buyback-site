@@ -1698,7 +1698,7 @@ tr.memberHit td{background:var(--acc-soft)}
         <label>使える場所</label>
         <select id="cpnChannels"><option value="both">店頭・郵送どちらも</option><option value="store">店頭買取のみ</option><option value="online">郵送申込のみ</option></select>
         <label>全体の使用回数上限（0＝制限なし）</label><input id="cpnLimitTotal" type="number" min="0" value="0">
-        <label>1人何回まで（0＝制限なし）</label><input id="cpnLimitPer" type="number" min="0" value="1">
+        <label>1人何回まで（紙クーポンも会員コードで数えます）</label><select id="cpnLimitPerSel" onchange="couponLimitPerChanged()"><option value="0">無制限</option><option value="1" selected>1回まで</option><option value="2">2回まで</option><option value="3">3回まで</option><option value="4">4回まで</option><option value="5">5回まで</option><option value="10">10回まで</option><option value="custom">その他（数字で入力）</option></select><input id="cpnLimitPer" type="number" min="1" value="1" placeholder="回数を入力" class="hidden">
         <label>最低査定金額（対象カードの査定合計・0＝制限なし）</label><input id="cpnMin" type="number" min="0" value="0">
         <label>対象（ランク別など）</label>
         <select id="cpnAudience" onchange="couponAudienceChanged()"><option value="all">全員</option><option value="member">会員のみ</option><option value="rankMin">特定ランク以上</option><option value="rankOnly">特定ランクのみ</option></select>
@@ -11510,6 +11510,31 @@ async function loadAdminCoupons(){
     renderAdminCoupons();
   }catch(e){const el=$('#aCoupons'); if(el)el.innerHTML='<div class="err">クーポンを読み込めませんでした：'+esc(e.message)+'</div><button type="button" class="btn" onclick="loadAdminCoupons()">もう一度読み込む</button>';}
 }
+/* §219 1人何回まで：回数を選べる（無制限／1〜10回／その他は数字入力）。
+   紙・画像クーポンでも店頭で会員証を読み取ればその会員の回数で止まる */
+function couponLimitPerChanged(){
+  const sel=$('#cpnLimitPerSel'),inp=$('#cpnLimitPer'); if(!sel||!inp)return;
+  inp.classList.toggle('hidden',sel.value!=='custom');
+  if(sel.value==='custom')inp.focus();
+}
+function syncCouponLimitPer(value){
+  const sel=$('#cpnLimitPerSel'),inp=$('#cpnLimitPer'); if(!sel||!inp)return;
+  const v=Number(value)||0;
+  if([0,1,2,3,4,5,10].includes(v)){sel.value=String(v);inp.value='';}
+  else{sel.value='custom';inp.value=v;}
+  inp.classList.toggle('hidden',sel.value!=='custom');
+}
+function couponLimitPerValue(){
+  const sel=$('#cpnLimitPerSel');
+  if(sel&&sel.value!=='custom')return Number(sel.value)||0;
+  return Number($('#cpnLimitPer').value)||0;
+}
+function couponMemberSummaryHtml(c){
+  const list=c.memberUsageSummary||[];
+  if(!list.length)return '';
+  return `<p style="margin:8px 0 0"><b>会員別の使用回数</b>${c.usageLimitPerMember>0?'（1人'+c.usageLimitPerMember+'回まで）':''}：`
+    +list.map(m=>esc(m.customerName||'会員')+(m.memberNumber?'（'+esc(m.memberNumber)+'）':'')+' <b>'+m.count+'回</b>').join('／')+'</p>';
+}
 function renderAdminCoupons(){
   const r=adminCoupons; if(!r)return;
   $('#cpnRank').innerHTML=(r.rankTiers||[]).map(t=>`<option value="${escAttr(t.id)}">${esc(t.name)}</option>`).join('');
@@ -11536,7 +11561,8 @@ function renderAdminCoupons(){
       <button type="button" class="btn" onclick="toggleCoupon('${c.id}')">${c.active?'停止する':'有効にする'}</button>
       <button type="button" class="btn danger" onclick="deleteCoupon('${c.id}')">削除</button>
     </div>
-    ${(c.usages||[]).length?`<details style="margin-top:8px"><summary>使用履歴（${c.usages.length}件）</summary><table><tr><th>日時</th><th>申込</th><th>会員</th><th>アップ額</th><th>状態</th></tr>${c.usages.map(u=>`<tr><td>${esc(fmtDate(u.usedAt))}</td><td>${esc(u.applicationNumber||'')}</td><td>${esc(u.memberNumber||'')}</td><td>${u.uplift?yen(u.uplift):'―'}</td><td>${u.status==='used'?'使用中':'取消済み'}</td></tr>`).join('')}</table></details>`:'<p class="mut">使用履歴はまだありません</p>'}
+    ${couponMemberSummaryHtml(c)}
+    ${(c.usages||[]).length?`<details style="margin-top:8px"><summary>使用履歴（${c.usages.length}件）</summary><table><tr><th>日時</th><th>申込</th><th>会員</th><th>アップ額</th><th>状態</th></tr>${c.usages.map(u=>`<tr><td>${esc(fmtDate(u.usedAt))}</td><td>${esc(u.applicationNumber||'')}</td><td>${esc(u.customerName||u.memberName||'')}${u.memberNumber?'（'+esc(u.memberNumber)+'）':''}</td><td>${u.uplift?yen(u.uplift):'―'}</td><td>${u.status==='used'?'使用中':'取消済み'}</td></tr>`).join('')}</table></details>`:'<p class="mut">使用履歴はまだありません</p>'}
     </div>`;}).join('')
     :'<p class="mut">クーポンはまだありません。上の欄から作れます。</p>';
 }
@@ -11555,7 +11581,7 @@ function couponFormBody(){
     discountType:$('#cpnType').value,discountValue:Number($('#cpnValue').value)||0,
     maxDiscount:Number($('#cpnMax').value)||0,startsAt:$('#cpnStarts').value,expiresAt:$('#cpnExpires').value,
     channels:$('#cpnChannels').value,usageLimitTotal:Number($('#cpnLimitTotal').value)||0,
-    usageLimitPerMember:Number($('#cpnLimitPer').value)||0,minSubtotal:Number($('#cpnMin').value)||0,
+    usageLimitPerMember:couponLimitPerValue(),minSubtotal:Number($('#cpnMin').value)||0,
     audience:$('#cpnAudience').value,rankTierId:$('#cpnRank').value,
     targetType:$('#cpnTargetType').value,targetCategory:$('#cpnCategory').value.trim(),
     targetProductIds:[...$('#cpnProducts').selectedOptions].map(o=>o.value),
@@ -11578,7 +11604,7 @@ window.editCoupon=id=>{
   $('#cpnType').value=c.discountType; $('#cpnValue').value=c.discountValue; $('#cpnMax').value=c.maxDiscount||0;
   $('#cpnStarts').value=c.startsAt||''; $('#cpnExpires').value=c.expiresAt||'';
   $('#cpnChannels').value=c.channels||'both'; $('#cpnLimitTotal').value=c.usageLimitTotal||0;
-  $('#cpnLimitPer').value=c.usageLimitPerMember||0; $('#cpnMin').value=c.minSubtotal||0;
+  syncCouponLimitPer(c.usageLimitPerMember||0); $('#cpnMin').value=c.minSubtotal||0;
   $('#cpnAudience').value=c.audience||'all'; couponAudienceChanged();
   if(c.rankTierId)$('#cpnRank').value=c.rankTierId;
   $('#cpnTargetType').value=c.targetType||'all'; couponTargetChanged();
@@ -11589,7 +11615,7 @@ window.editCoupon=id=>{
   $('#cpnName').scrollIntoView({behavior:'smooth',block:'center'});
 };
 window.cancelCouponEdit=()=>{
-  $('#cpnEditId').value=''; $('#cpnName').value=''; $('#cpnValue').value='';
+  $('#cpnEditId').value=''; $('#cpnName').value=''; $('#cpnValue').value=''; syncCouponLimitPer(1);
   document.querySelectorAll('input[name="cpnDistribution"]').forEach(r=>{r.disabled=false;r.checked=r.value==='paper';});
   $('#cpnDistNote').textContent='紙・画像で配るクーポンは、マイページには配信されません。';
   $('#cpnSave').textContent='クーポンを作る'; $('#cpnCancel').classList.add('hidden');
@@ -11698,7 +11724,7 @@ function couponBoxHtml(a){
     <div class="row" style="margin-top:6px"><button type="button" class="btn" onclick="removeAppCoupon('${a.id}')">クーポンを外す</button></div></div>`;
   return `<div class="couponBox"><p class="couponBoxTitle">クーポンをお持ちの方</p>
     ${a.couponNote?`<p class="mut">${esc(a.couponNote)}</p>`:''}
-    <p class="mut" style="margin:4px 0">お客様のクーポンバーコードを読み取るか、番号（K…）を入れてください。60秒カウントダウンの間に「使った」を2回押すと適用されます。</p>
+    <p class="mut" style="margin:4px 0">お客様のクーポンバーコードを読み取るか、番号（K…）を入れてください。60秒カウントダウンの間に「使った」を2回押すと適用されます。${a.memberId?'紙クーポンでも、この会員の使用回数で1人上限を判定します。':'<b>この申込は会員が紐付いていないため、1人上限のあるクーポンは使えません</b>（会員証を読み取って受付してください）。'}</p>
     <div class="row"><input id="cpnScan-${a.id}" placeholder="クーポンバーコード（K…）" autocomplete="off" style="flex:1;text-transform:uppercase" onkeydown="if(event.key==='Enter'&&!event.isComposing){event.preventDefault();applyAppCoupon('${a.id}');}">
     <button type="button" class="btn primary" onclick="applyAppCoupon('${a.id}')">クーポンを適用</button></div></div>`;
 }
@@ -11710,6 +11736,9 @@ window.applyAppCoupon=async(aid,rawCode)=>{
   try{
     const r=await api('/api/admin/coupons/preview',{method:'POST',headers:aHead(),body:JSON.stringify({couponBarcode:code,applicationId:aid})});
     openCouponConfirm({coupon:r.coupon,
+      note:(r.coupon.usageLimitPerMember>0
+        ? 'お一人様'+r.coupon.usageLimitPerMember+'回まで'+(r.memberCouponUsage?'（この会員は'+r.memberCouponUsage.usedCount+'回使用済み）':'')+'。'
+        : '')+'店員が「使った」を2回押すと確定します',
       onConfirm:async()=>{
         try{
           await api('/api/admin/applications/'+aid+'/coupon',{method:'POST',headers:aHead(),body:JSON.stringify({couponBarcode:code})});

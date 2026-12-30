@@ -1317,10 +1317,31 @@ function couponTargetLabel(c) {
   }
   return '全カード';
 }
+/* §219 会員別の使用回数（紙クーポンでも会員コードで数える）。
+   取消・辞退・返送済み申込の使用は数えない（couponUsageCount と同じ判定） */
+function couponMemberUsageSummary(couponId) {
+  ensureCoupons();
+  const byMember = new Map();
+  for (const u of db.couponUsages) {
+    if (u.couponId !== couponId || u.status !== 'used' || !u.memberId) continue;
+    const app = db.applications.find((a) => a.id === u.applicationId);
+    if (app && INACTIVE.includes(app.status)) continue;
+    const cur = byMember.get(u.memberId) || { memberId: u.memberId, memberNumber: u.memberNumber || '',
+      customerName: u.customerName || u.memberName || '', count: 0, lastUsedAt: '' };
+    cur.count += 1;
+    if (!cur.customerName && (u.customerName || u.memberName)) cur.customerName = u.customerName || u.memberName;
+    if (!cur.memberNumber && u.memberNumber) cur.memberNumber = u.memberNumber;
+    if (String(u.usedAt || '') > cur.lastUsedAt) cur.lastUsedAt = u.usedAt || '';
+    byMember.set(u.memberId, cur);
+  }
+  return [...byMember.values()].sort((a, b) => b.count - a.count
+    || String(b.lastUsedAt).localeCompare(String(a.lastUsedAt)));
+}
 function couponAdminView(c) {
   ensureCoupons();
   return { ...c, usedCount: couponUsageCount(c.id),
     discountLabel: couponUpliftLabel(c), audienceLabel: couponAudienceLabel(c), targetLabel: couponTargetLabel(c),
+    memberUsageSummary: couponMemberUsageSummary(c.id),
     usages: db.couponUsages.filter((u) => u.couponId === c.id)
       .slice().sort((a, b) => String(b.usedAt).localeCompare(String(a.usedAt))).slice(0, 200) };
 }
@@ -1410,7 +1431,10 @@ function couponAttachError(c, ctx) {
     return 'このクーポンは使用上限（' + c.usageLimitTotal + '回）に達しています';
   }
   if (c.usageLimitPerMember > 0) {
-    if (!member) return 'このクーポンはお一人様 ' + c.usageLimitPerMember + ' 回までのため、会員が分かる場合だけ使えます';
+    if (!member) return 'このクーポンはお一人様 ' + c.usageLimitPerMember + ' 回までのため、'
+      + (ctx.channel === 'store'
+        ? '会員証を読み取って受付した申込でだけ使えます（誰が何回使ったか数えるため）'
+        : 'ログインしてからの申込でだけ使えます');
     const mine = couponUsageCount(c.id, member.id, ctx.excludeAppId);
     if (mine >= c.usageLimitPerMember) {
       return 'このクーポンはお一人様 ' + c.usageLimitPerMember + ' 回までです（すでに ' + mine + ' 回使っています）';
@@ -1429,7 +1453,8 @@ function recordCouponUsage(c, app, member, channel) {
   const u = { id: uid(), couponId: c.id, barcode: c.barcode, couponName: c.name,
     applicationId: app.id, applicationNumber: app.number,
     memberId: member ? member.id : null, memberNumber: member ? (member.memberNumber || '') : '',
-    customerName: (app.customer && app.customer.name) || '',
+    memberName: member ? (member.name || '') : '', distribution: c.distribution || 'paper',
+    customerName: (app.customer && app.customer.name) || (member ? (member.name || '') : ''),
     uplift: 0, channel, status: 'used', usedAt: new Date().toISOString(), cancelledAt: null };
   db.couponUsages.push(u);
   return u;
@@ -5884,7 +5909,11 @@ route('POST', '/api/admin/coupons/preview', async (req, res) => {
   const member = app && app.memberId ? db.members.find((m) => m.id === app.memberId) : null;
   const err = couponAttachError(cpn, { member, channel: app && app.method === 'store' ? 'store' : 'online', excludeAppId: app ? app.id : '' });
   if (err) return send(res, 400, { ok: false, error: err });
-  send(res, 200, { ok: true, coupon: couponAdminView(cpn) });
+  /* §219 この申込の会員の使用回数（紙クーポンでも会計前に分かるように） */
+  const memberCouponUsage = member ? { memberNumber: member.memberNumber || '',
+    usedCount: couponUsageCount(cpn.id, member.id, app ? app.id : ''),
+    limitPerMember: cpn.usageLimitPerMember || 0 } : null;
+  send(res, 200, { ok: true, coupon: couponAdminView(cpn), memberCouponUsage });
 });
 route('POST', '/api/admin/coupons', async (req, res) => {
   if (!needAdmin(req, res)) return;
