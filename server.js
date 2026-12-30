@@ -927,7 +927,8 @@ function permissionForAdminApi(method,path){
     if(/^\/api\/admin\/analytics(\/|$)/.test(path)) return 'analytics';
     if(/^\/api\/admin\/id-verifications(\/|$)/.test(path)) return 'idcheck';
     /* 閲覧系も権限に合わせる（セキュリティ点検）：画面で隠れている一覧が
-       API直接では読めてしまう状態をなくす。overview は管理画面の土台のため対象外 */
+       API直接では読めてしまう状態をなくす。overview は管理画面の土台のため
+       ここでは止めず、中身を権限別に絞る（§209） */
     if(/^\/api\/admin\/inquiries(\/|$)/.test(path)) return 'messages';
     if(/^\/api\/admin\/coupons(\/|$)/.test(path)) return 'coupons';
     if(/^\/api\/admin\/notices(\/|$)/.test(path)) return 'notices';
@@ -5337,11 +5338,27 @@ route('POST', '/api/admin/applications/:id/messages', async (req, res, p) => {
 route('GET', '/api/admin/overview', async (req, res) => {
   if (!needAdmin(req, res)) return;
   const adminActor = req.adminActor;
+  /* §209 申込・会員の個人情報は業務に必要な権限があるスタッフだけに返す
+     （販売サイトの overview 絞り込みと同じ考え方）。
+     assess=受付・査定／finalize=確定・支払い（振込先）／returns=返却・返送（住所）／
+     records=取引記録・履歴印刷（帳簿項目）。メッセージ・本人確認は専用APIが
+     権限別に必要分だけ返すため、ここでは渡さない。どれも無いスタッフには
+     空配列で返し、管理画面の土台（カード・設定・ランク等）は保つ */
+  const canSeeAppsMembers = ['assess', 'finalize', 'returns', 'records']
+    .some((k) => actorHasPerm(adminActor, k));
+  /* 商品バーコード番号・ラベル印刷記録は査定・カード管理・印刷のどれかがある
+     スタッフだけ（買取表作成・お知らせ等だけのスタッフには公開情報と同じ形） */
+  const canSeeCardBarcodes = ['assess', 'cards', 'print']
+    .some((k) => actorHasPerm(adminActor, k));
   send(res, 200, {
     ok: true, actor: adminActor, maintenance: maintenanceState(),
-    cards: db.cards.map(adminCard),
+    cards: db.cards.map((c) => {
+      const out = adminCard(c);
+      if (!canSeeCardBarcodes) { delete out.barcodeNumber; delete out.labelPrintedAt; delete out.labelPrintedPrice; }
+      return out;
+    }),
     labelUndo: labelUndoView(),
-    applications: [...db.applications].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    applications: !canSeeAppsMembers ? [] : [...db.applications].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       .map((a) => {
         const mem = a.memberId ? db.members.find((x) => x.id === a.memberId) : null;
         return {
@@ -5358,7 +5375,7 @@ route('GET', '/api/admin/overview', async (req, res) => {
           assessLock: assessLockView(a.id, adminActor),
         };
       }),
-    members: db.members.map((m) => {
+    members: !canSeeAppsMembers ? [] : db.members.map((m) => {
       const st = memberStats(m.id);
       return {
         // 会員番号は退会済みでも廃番として表示する（店頭で古い会員証を読み取ったときの照合用）
