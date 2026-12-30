@@ -3781,7 +3781,10 @@ function renderDeviceAlertBanner(alerts){
 }
 /* スタッフ管理ログイン（§140）：オーナーだけ追加・無効化・パスワード再設定・操作ログ */
 const STAFF_PERMISSION_DEFS=[['assess','受付・査定'],['finalize','確定・支払い'],['returns','返却・返送'],['cards','カード登録・編集・価格変更'],['pricesheet','買取表作成'],['records','取引記録・履歴印刷'],['messages','メッセージ・問い合わせ対応'],['idcheck','本人確認の承認・却下'],['register','レジ・現金'],['print','ラベル・プリンター印刷'],['notices','お知らせ編集'],['coupons','クーポン管理'],['analytics','買取集計の閲覧'],['stockReduce','連携在庫を減らす']];
-const PERM_SECTIONS={aSecPriceSheet:'pricesheet',aSecCards:'cards',aSecInquiries:'messages',aSecNotices:'notices',aSecIdVerify:'idcheck',aSecCoupons:'coupons',aSecReturns:'returns',aSecPayments:'finalize',aSecAnalytics:'analytics'};
+/* §209 店頭受付・申込一覧・履歴は申込/会員の個人情報を扱うため、
+   受付・査定／確定・支払い／返却・返送／取引記録のどれかがあるスタッフだけ
+   （サーバー overview の絞り込みと同じ条件。配列はどれか1つで可） */
+const PERM_SECTIONS={aSecPriceSheet:'pricesheet',aSecCards:'cards',aSecInquiries:'messages',aSecNotices:'notices',aSecIdVerify:'idcheck',aSecCoupons:'coupons',aSecReturns:'returns',aSecPayments:'finalize',aSecAnalytics:'analytics',aSecMembers:['assess','finalize','returns','records'],aSecApps:['assess','finalize','returns','records'],aSecHistory:['assess','finalize','returns','records']};
 
 /* スタッフごとの権限（§160）：オーナーは全可。権限がないセクションはメニューから隠し、
    サーバー側でも403で止める（画面だけの制限にしない） */
@@ -3793,8 +3796,18 @@ function hasPerm(key){
 function applyPermUI(){
   document.querySelectorAll('[data-t]').forEach(b=>{
     const need=PERM_SECTIONS[b.dataset.t];
-    b.classList.toggle('hidden',!!(need&&!hasPerm(need)));
+    const ok=!need||(Array.isArray(need)?need.some(k=>hasPerm(k)):hasPerm(need));
+    b.classList.toggle('hidden',!ok);
   });
+  /* §209 今開いている（開こうとしている）画面が権限で隠れる場合は、
+     見える最初の画面へ移す（空の店頭受付画面に着地しないように） */
+  try{
+    const cur=document.querySelector('[data-t="'+adminSec+'"]');
+    if(cur&&cur.classList.contains('hidden')){
+      const first=[...document.querySelectorAll('[data-t]')].find(b=>!b.classList.contains('hidden'));
+      if(first)adminSec=first.dataset.t;
+    }
+  }catch(e){}
 }
 window.saveStaffPerms=async(id,name)=>{
   const perms=[...document.querySelectorAll('input[data-staff-perm="'+id+'"]:checked')].map(x=>x.value);
