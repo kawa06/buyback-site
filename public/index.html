@@ -1327,7 +1327,7 @@ tr.memberHit td{background:var(--acc-soft)}
       <h3>第3条（買取申込の流れと契約の成立）</h3>
       <p>1. お客様は、本サイトの買取リストからカードを選んでカートに入れ、またはリストにないカードを自由記入して、買取申込を行います。</p>
       <p>2. 当店は、申込内容および実物（店頭買取の場合はお持ち込みいただいたカード、郵送買取の場合は到着したカード）を査定し、査定額をお客様に提示します。</p>
-      <p>3. 郵送買取では、お客様が提示された査定内容を確認し、本サイト上のサイン欄に手書きサインを入力して承諾ボタンを押した時点で、当店とお客様との間に買取契約が成立します。店頭買取では、店頭のタブレット画面への手書きサイン（または確定票（店用）への手書きサイン）をいただいた時点で成立します。買取する物が無い場合は、身分証明書で本人確認のうえ、お品物を返却します。</p>
+      <p>3. 郵送買取では、お客様が提示された査定内容を確認し、本サイト上のサイン欄に手書きサインを入力して承諾ボタンを押した時点で、当店とお客様との間に買取契約が成立します。店頭買取では、店頭のタブレット画面への手書きサインをいただいた時点で成立します。買取する物が無い場合は、身分証明書で本人確認のうえ、お品物を返却します。</p>
       <p>4. 郵送買取の場合、お客様にはお申込後、当店の宅配送付先へお品物をご発送いただきます。当店での到着確認および内容確認のうえ査定額を提示し、お客様に承諾いただいた時点で買取契約が成立して、代金のお支払い手続きに進みます。</p>
       <h3>第4条（査定と買取価格の確定）</h3>
       <p>1. 買取リストに表示される価格は参考価格（目安）であり、その金額での買取を保証するものではありません。買取上限枚数が設定されているカードは、受付状況により申込を締め切る場合があります。</p>
@@ -2953,31 +2953,44 @@ function fillAddressFields(prefix,v){
   const set=(id,val)=>{const el=document.getElementById(prefix+id);if(el&&!el.value&&val)el.value=val;};
   set('Postal',v.postal);set('Prefecture',v.prefecture);set('City',v.city);set('AddressLine',v.addressLine);set('Building',v.building);
 }
+function postalDigits(v){return String(v||'').replace(/[０-９]/g,ch=>String.fromCharCode(ch.charCodeAt(0)-0xFEE0)).replace(/[^0-9]/g,'');}
+/* §263 郵便番号を打ったら（7桁になったら）都道府県・市区町村・町名まで自動で入る。
+   番地の続きは手入力。町名を入れ替えても、入力済みの番地は消さない */
 async function lookupPostal(prefix){
   const inp=document.getElementById(prefix+'Postal'), msgEl=document.getElementById(prefix+'PostalMsg');
   if(!inp)return;
-  const digits=inp.value.replace(/[^0-9]/g,'');
+  const digits=postalDigits(inp.value);
   if(digits.length!==7){if(msgEl)msgEl.textContent='郵便番号を7桁で入力してください。';return;}
+  if(inp.dataset.postalLookupDigits===digits)return; /* 同じ郵便番号で何度も検索しない */
+  inp.dataset.postalLookupDigits=digits;
   inp.value=digits.slice(0,3)+'-'+digits.slice(3);
   if(msgEl)msgEl.textContent='住所を検索しています…';
   try{
     const r=await fetch('https://zipcloud.ibsnet.co.jp/api/search?zipcode='+digits);
     const j=await r.json();
+    if(postalDigits(inp.value)!==digits)return; /* 検索中に郵便番号が変わったら古い結果を入れない */
     const hit=j&&Array.isArray(j.results)&&j.results[0];
-    if(!hit){if(msgEl)msgEl.textContent='住所が見つかりませんでした。都道府県・市区町村・番地を手入力してください。';return;}
+    if(!hit){delete inp.dataset.postalLookupDigits;if(msgEl)msgEl.textContent='住所が見つかりませんでした。都道府県・市区町村・番地を手入力してください。';return;}
     const set=(id,val)=>{const el=document.getElementById(prefix+id);if(el)el.value=val||'';};
     set('Prefecture',hit.address1);set('City',hit.address2);
     const line=document.getElementById(prefix+'AddressLine');
-    if(line&&hit.address3&&!line.value.startsWith(hit.address3))line.value=hit.address3+(line.value?'':'');
+    if(line){
+      let rest=line.value.trim();
+      const prevTown=line.dataset.postalTown||'';
+      if(prevTown&&rest.startsWith(prevTown))rest=rest.slice(prevTown.length);
+      else if(hit.address3&&rest.startsWith(hit.address3))rest=rest.slice(hit.address3.length);
+      line.value=(hit.address3||'')+rest;
+      line.dataset.postalTown=hit.address3||'';
+    }
     if(msgEl)msgEl.textContent='住所を自動入力しました。番地（丁目・番地・号）の続きを入力してください。';
     if(line)line.focus();
-  }catch(e){if(msgEl)msgEl.textContent='住所検索ができませんでした。都道府県・市区町村・番地を手入力してください。';}
+  }catch(e){delete inp.dataset.postalLookupDigits;if(msgEl)msgEl.textContent='住所検索ができませんでした。都道府県・市区町村・番地を手入力してください。';}
 }
 function bindPostalLookup(prefix){
   const btn=document.querySelector(`[data-postal-lookup="${prefix}"]`);
   if(btn&&!btn.dataset.bound){btn.dataset.bound='1';btn.onclick=()=>lookupPostal(prefix);}
   const inp=document.getElementById(prefix+'Postal');
-  if(inp&&!inp.dataset.bound){inp.dataset.bound='1';inp.addEventListener('input',()=>{if(inp.value.replace(/[^0-9]/g,'').length===7)lookupPostal(prefix);});}
+  if(inp&&!inp.dataset.bound){inp.dataset.bound='1';inp.addEventListener('input',()=>{if(postalDigits(inp.value).length===7)lookupPostal(prefix);});}
 }
 function initStaticAddressFields(){
   document.querySelectorAll('select.prefSel').forEach(sel=>{const cur=sel.value;sel.innerHTML=prefOptionsHtml(cur);});
@@ -4071,7 +4084,7 @@ function renderMemberProfile(m){
   const bd=m.bankDetail||{name:'',branch:'',type:'',number:'',holder:''};
   const bdEmpty=!bd.code&&!bd.name&&!bd.branchCode&&!bd.branch&&!bd.type&&!bd.number&&!bd.holder;
   el.innerHTML=`<p class="mut"><b>買取申込には、氏名・住所（郵便番号〜番地）が必須です。郵送買取は本人確認書類の画像提出も必須、店頭買取は来店時に身分証の原本を目視確認します（画像提出は不要です）。</b>住所と振込先を登録しておくと、買取申込のたびに入力しなくても自動で入ります。郵便番号を入れると住所を自動入力できます。</p>
-    <label>氏名</label><input id="pName" value="${escAttr(m.name)}">
+    <label>氏名 *</label><input id="pName" value="${escAttr(m.name)}">
     <label>ニックネーム（任意・20文字まで。ランキング等に表示されます。空欄ならお名前の先頭1文字＋＊＊＊で表示されます）</label><input id="pNickname" maxlength="20" value="${escAttr(m.nickname||'')}">
     <label><input type="checkbox" id="pRankingOptOut" style="width:auto" ${m.rankingOptOut?'checked':''}> ランキングに表示しない</label>
     <label>電話番号</label><input id="pPhone" value="${escAttr(m.phone)}">
@@ -5844,7 +5857,7 @@ function renderStoreWizard(){
     title=`5 確認・サイン：番号札${esc(queueTicketNo(app))}（${esc(app.customer?app.customer.name:'')} 様）`;
     desc='タブレットで残りを確認し、明細の紙いる/いらないを選んで、タブレット画面にサインをもらってください。紙がいる場合は2枚、いらない場合は店用1枚だけ印刷します。';
     action=big('タブレットで確認・サインする',`openTabletFlow('${app.id}')`);
-    extra=`<button type="button" class="btn" style="width:100%;font-size:17px;padding:13px;margin-top:8px" onclick="printAssessmentSheetFinal('${app.id}')">紙サイン用に確定票を印刷する（A4・2枚）</button>`+adminFinalCheckHtml(app,'wiz');
+    extra=`<button type="button" class="btn" style="width:100%;font-size:17px;padding:13px;margin-top:8px" onclick="printAssessmentSheetFinal('${app.id}')">確定票を印刷する（A4・2枚）</button>`+adminFinalCheckHtml(app,'wiz');
   }else{
     title='6 完了';
     desc='このお客様は完了しています。次のお客様へ進みます。';
@@ -6175,7 +6188,7 @@ function adminAppCardHtml(a,interactive){
     ${a.signature?`<div class="row" style="margin-top:6px"><span class="mut">承諾サイン：</span>${itemPhotoImgHtml(a.signature,'承諾サイン')}<span class="mut">承諾日時：${fmtDate(a.acceptedAt)}</span></div>`:''}${a.paperSignedAt?`<div class="row" style="margin-top:6px"><span class="mut">紙サイン済み：${fmtDate(a.paperSignedAt)}</span></div>`:''}${a.tabletSignedAt?`<div class="row" style="margin-top:6px"><span class="mut">タブレットサイン済み：${fmtDate(a.tabletSignedAt)}${a.paperCopyChoice?`／明細の紙：${a.paperCopyChoice==='customer-and-shop'?'お客様用＋店用（2枚）':'店用のみ（1枚）'}`:''}</span></div>`:''}${a.idCheckedAt?`<div class="row" style="margin-top:6px"><span class="mut">身分証確認済み：${fmtDate(a.idCheckedAt)}${a.returnedCompletedAt?`／返却完了：${fmtDate(a.returnedCompletedAt)}`:''}</span></div>`:''}
     ${a.status==='支払い完了'?`<div style="margin-top:6px"><span class="mut">振込完了日時：${fmtDate(a.paidAt)}${a.paidAmount!=null?` ｜ お支払い額：${yen(a.paidAmount)}`:''}${a.paymentAmountMemo!=null?` ｜ 振込金額メモ：${yen(a.paymentAmountMemo)}`:''}</span><br>${(a.paymentPhotos||[]).map(p=>itemPhotoImgHtml(p,'振込証跡写真')).join('')}</div>`:''}
     ${appIsFinished(a)?'':slipButtonsHtml(a)}
-    <div class="row" style="margin-top:6px;align-items:center"><span class="mut">取引記録：</span><label style="margin:0"><input type="checkbox" id="recIdImg-${a.id}" style="width:auto"> 本人確認画像も含める</label><button type="button" class="btn primary" onclick="printTransactionRecord('${a.id}')">取引記録を一括印刷</button><span class="mut">申込・明細・査定・承諾サイン・振込証跡までA4でまとめて印刷（保存用）</span></div>
+    <div class="row" style="margin-top:6px;align-items:center"><span class="mut">取引記録：</span><label style="margin:0"><input type="checkbox" id="recIdImg-${a.id}" style="width:auto"> 本人確認画像も含める</label><button type="button" class="btn primary" onclick="printTransactionRecord('${a.id}')">取引記録を一括印刷</button><span class="mut">申込・明細・査定・承諾日時・振込証跡までA4でまとめて印刷（保存用）</span></div>
     ${adminAppMessageHtml(a)}
     ${interactive?`<div class="row"><select id="st-${a.id}" style="width:auto">${adminData.statuses.filter(s=>s!=='支払い完了'||s===a.status).map(s=>`<option ${s===a.status?'selected':''}>${s}</option>`).join('')}</select>
     <button class="btn" onclick="setStatus('${a.id}')">ステータス変更</button>
@@ -7314,19 +7327,18 @@ function receiptHtml(app,member,shopName,nowText){
     `<p class="rcNote">査定内容はマイページの申込履歴でもご確認いただけます。ありがとうございました。</p></div>`;
 }
 /* 査定結果票（管理画面のみ・A4。店頭査定後にお客様へ渡す紙）。
-   流れ（§84）：①査定結果票 A4 1枚（サイン欄なし）を渡す
+   流れ（§84）：①査定結果票 A4 1枚を渡す
    → 辞める分を査定入力で「辞める（返却する）」に選ぶ
-   → ②確定・サイン用 A4 2枚（お客様用＋店用、店用だけサイン欄あり）を印刷し、
-   店用にサインしてもらって終わり。
+   → ②確定票 A4 2枚（お客様用＋店用）を印刷する。
+   §262 印刷する紙にサイン欄・サイン画像は出さない（サインは画面だけ）。
    返却・辞退分（returnStatus あり）は明細で取り消し線＋「返却・辞退」表示にし、
    別枠にもまとめる。印刷時点の返送選択をそのまま反映するので、辞める分を
    選び直した後にもう一度印刷すれば新しい内容になる（何度でも再印刷可）。
    取引記録（保存用）とは別物で、本人確認画像・振込証跡は含めない。
-   opts: {copyLabel:'お客様用'|'店用'|'', signature:bool（既定true）,
-          final:bool（確定票）, pageBreak:bool（2枚目を新しいページから）} */
+   opts: {copyLabel:'お客様用'|'店用'|'', final:bool（確定票）,
+          pageBreak:bool（2枚目を新しいページから）} */
 function assessmentSheetHtml(app,shopName,nowText,opts){
   const o=opts||{};
-  const withSign=o.signature!==false;
   const c=app.customer||{};
   const items=app.assessmentItems||[];
   const retItems=items.filter(x=>assessDeclineQty(x)>0);
@@ -7369,23 +7381,16 @@ function assessmentSheetHtml(app,shopName,nowText,opts){
     : o.final
     ? 'こちらが確定内容です。返却・辞退分はお支払い額に含まれません。査定内容はマイページの申込履歴でもご確認いただけます。'
     : '査定額はカードの状態により変わります。辞めるカードがある場合はお知らせください。辞める分を除いた確定票を、あらためて2枚（お客様用・店用）印刷します。')+shipNote;
-  const signBlock=o.showSignature&&app.signature
-    ? `<div class="asSignBox"><div class="asSignLead">上記査定額に承諾します（${o.final||paid?'お支払い額':'お支払い予定額'}：${yen(payable)}${appHasTax(app)?'（税込）':''}）</div>`+
-      `<p>承諾日時：${esc(fmtDate(app.acceptedAt))}（タブレットでサイン）</p><p><img class="asSignImg" src="${escAttr(app.signature)}" alt="承諾サイン"></p></div>`
-    : withSign
-    ? `<div class="asSignBox"><div class="asSignLead">上記査定額に承諾します（${o.final||paid?'お支払い額':'お支払い予定額'}：${yen(payable)}${appHasTax(app)?'（税込）':''}）</div>`+
-      ((app.signature||app.paperSignedAt||app.tabletSignedAt)?`<p>承諾日時：${esc(fmtDate(app.acceptedAt))}（サイン承諾済み）${app.signature?`<br><img class="asSignImg" src="${escAttr(app.signature)}" alt="承諾サイン">`:''}</p>`:'')+
-      `<table><colgroup><col style="width:16%"><col style="width:84%"></colgroup><tr><th>日付</th><td>&nbsp;</td></tr>`+
-      `<tr><th>お名前</th><td>&nbsp;</td></tr>`+
-      `<tr><th>ご署名</th><td class="asSignCell">&nbsp;</td></tr></table></div>`
-    : ((app.signature||app.paperSignedAt||app.tabletSignedAt)?`<p class="asNote">承諾日時：${esc(fmtDate(app.acceptedAt))}（サイン承諾済み）</p>`:'');
+  /* §262 印刷する紙にサイン欄・サイン画像は出さない。承諾日時だけ文字で残す */
+  const signBlock=(app.signature||app.paperSignedAt||app.tabletSignedAt)
+    ? `<p class="asNote">承諾日時：${esc(fmtDate(app.acceptedAt))}（サイン承諾済み）</p>` : '';
   return `<div class="assessSheet${o.pageBreak?' asPageBreak':''}"><div class="asHead">`+
     `${shopName===null?'':`<span class="asShop">${esc(shopName||'カードショップ')}</span>`}<span class="asTitle">${o.final?'査定結果票（確定）':'査定結果票'}</span>`+
     (o.copyLabel?`<span class="asCopy">${esc(o.copyLabel)}</span>`:'')+
     `<span class="asNum">${esc(app.number)}</span></div>`+
     `<table class="kv"><colgroup><col style="width:14%"><col style="width:36%"><col style="width:14%"><col style="width:36%"></colgroup>`+
     `<tr><th>受付番号</th><td><b>${esc(app.number)}</b></td><th>区分</th><td>${app.method==='store'?'店頭買取':'郵送買取'}${app.channel==='admin-store'?'（店頭受付）':''}</td></tr>`+
-    `<tr><th>お名前</th><td>${c.name?esc(c.name)+' 様':(quickNoInfo(app)?'':'―')}${app.memberNumber?`<span class="asMemberNo">（会員番号：${esc(app.memberNumber)}）</span>`:''}</td><th>状態</th><td>${o.final?'確定':esc(app.status||'―')}</td></tr>`+
+    `<tr><th>お名前</th><td>${c.name?esc(c.name)+' 様'+(c.nameKana?'（'+esc(c.nameKana)+'）':''):(quickNoInfo(app)?'':'―')}${app.memberNumber?`<span class="asMemberNo">（会員番号：${esc(app.memberNumber)}）</span>`:''}</td><th>状態</th><td>${o.final?'確定':esc(app.status||'―')}</td></tr>`+
     `<tr><th>申込日時</th><td>${esc(fmtDate(app.createdAt))}</td><th>印刷日時</th><td>${esc(nowText||'')}</td></tr>`+
     ((app.quickBuyback&&(c.phone||c.note))?`<tr><th>電話番号</th><td>${esc(c.phone||'')}</td><th>備考</th><td>${esc(c.note||'')}</td></tr>`:'')+
     `<tr><th>適格事業者</th><td colspan="3">${quickNoInfo(app)?'':esc(invoiceIssuerText(app))}</td></tr>`+
@@ -7397,11 +7402,11 @@ function assessmentSheetHtml(app,shopName,nowText,opts){
     `<p class="asNote">${note}</p>`+
     signBlock+`</div>`;
 }
-/* 確定・サイン用：お客様用（サイン欄なし）＋店用（サイン欄あり）のA4 2枚。
+/* 確定票：お客様用＋店用のA4 2枚（§262 どちらにもサイン欄・サイン画像なし）。
    辞める分の選択（returnStatus）を反映した内容で、2枚目は新しいページから */
 function assessmentSheetFinalHtml(app,shopName,nowText){
-  return assessmentSheetHtml(app,shopName,nowText,{copyLabel:'お客様用',signature:false,final:true})+
-    assessmentSheetHtml(app,shopName,nowText,{copyLabel:'店用',signature:true,final:true,pageBreak:true});
+  return assessmentSheetHtml(app,shopName,nowText,{copyLabel:'お客様用',final:true})+
+    assessmentSheetHtml(app,shopName,nowText,{copyLabel:'店用',final:true,pageBreak:true});
 }
 /* §241 査定結果票・確定票・買取金額明細はA4ぴったりのPDFで印刷する。
    HTML印刷（Blobページ）だとiOS Safariが用紙の下にURL（blob:…）と日時を
@@ -7415,19 +7420,8 @@ function assessPriceText(a,x,emptyText,mode){
   const q=mode==='decline'?assessDeclineQty(x):(assessBuyQty(x)>0?assessBuyQty(x):assessQty(x));
   return q>1?yen((Number(x.price)||0)*q)+tax+'（1枚分 '+yen(x.price)+' × '+q+'枚）':yen(x.price)+tax;
 }
-function loadPrintImage(src){
-  return new Promise(res=>{
-    if(!src)return res(null);
-    const im=new Image();
-    const t=setTimeout(()=>res(null),3000);
-    im.onload=()=>{clearTimeout(t);res(im);};
-    im.onerror=()=>{clearTimeout(t);res(null);};
-    im.src=src;
-  });
-}
 async function drawAssessmentSheetCanvases(app,shopName,nowText,opts){
   const o=opts||{};
-  const withSign=o.signature!==false;
   const c=app.customer||{};
   const items=app.assessmentItems||[];
   const retItems=items.filter(x=>assessDeclineQty(x)>0);
@@ -7436,8 +7430,7 @@ async function drawAssessmentSheetCanvases(app,shopName,nowText,opts){
   const up=rankUpliftOf(app);
   const payable=app.payableAmount!=null?app.payableAmount:(app.totalAmount||0);
   const paid=app.status==='支払い完了';
-  /* §255 買取金額の紙には候補画像・撮った画像を載せない。読み込むのはサイン画像だけ */
-  const signImg=(o.showSignature||withSign)&&app.signature?await loadPrintImage(app.signature):null;
+  /* §255・§262 買取金額の紙には候補画像・撮った画像・サイン画像を載せない */
   const W=1654,H=2339,M=90,CW=W-M*2;
   const FONT='-apple-system,BlinkMacSystemFont,"Hiragino Kaku Gothic ProN","Yu Gothic",sans-serif';
   const pages=[];
@@ -7518,7 +7511,7 @@ async function drawAssessmentSheetCanvases(app,shopName,nowText,opts){
   newPage();header();
   /* 基本情報 */
   const kvW=[210,527,210,527];
-  const nameText=c.name?c.name+' 様':(quickNoInfo(app)?'':'―');
+  const nameText=c.name?c.name+' 様'+(c.nameKana?'（'+c.nameKana+'）':''):(quickNoInfo(app)?'':'―');
   const memberText=app.memberNumber?'（会員番号：'+app.memberNumber+'）':'';
   tableRow(['受付番号',String(app.number||''),'区分',(app.method==='store'?'店頭買取':'郵送買取')+(app.channel==='admin-store'?'（店頭受付）':'')],kvW,30,false);
   tableRow(['お名前',nameText+memberText,'状態',o.final?'確定':String(app.status||'―')],kvW,30,false);
@@ -7595,34 +7588,8 @@ async function drawAssessmentSheetCanvases(app,shopName,nowText,opts){
     ?'こちらが確定内容です。返却・辞退分はお支払い額に含まれません。査定内容はマイページの申込履歴でもご確認いただけます。'
     :'査定額はカードの状態により変わります。辞めるカードがある場合はお知らせください。辞める分を除いた確定票を、あらためて2枚（お客様用・店用）印刷します。')+shipNote;
   textBlock(note,30,false,44);
-  /* サイン欄 */
-  const signed=!!(app.signature||app.paperSignedAt||app.tabletSignedAt);
-  if(o.showSignature&&app.signature){
-    ensure(430);y+=16;
-    ctx.strokeStyle='#111';ctx.lineWidth=3;ctx.strokeRect(M,y,CW,400);
-    const bx=M+30;let by=y+26;
-    setFont(34,true);ctx.fillText('上記査定額に承諾します（'+(o.final||paid?'お支払い額':'お支払い予定額')+'：'+yen(payable)+(appHasTax(app)?'（税込）':'')+'）',bx,by);by+=58;
-    setFont(30,false);ctx.fillText('承諾日時：'+fmtDate(app.acceptedAt)+'（タブレットでサイン）',bx,by);by+=52;
-    if(signImg){const sc=Math.min(640/signImg.width,230/signImg.height);ctx.drawImage(signImg,bx,by,signImg.width*sc,signImg.height*sc);}
-    y+=430;
-  }else if(withSign){
-    ensure(560);y+=16;
-    ctx.strokeStyle='#111';ctx.lineWidth=3;ctx.strokeRect(M,y,CW,530);
-    const bx=M+30;let by=y+26;
-    setFont(34,true);ctx.fillText('上記査定額に承諾します（'+(o.final||paid?'お支払い額':'お支払い予定額')+'：'+yen(payable)+(appHasTax(app)?'（税込）':'')+'）',bx,by);by+=58;
-    if(signed){
-      setFont(30,false);ctx.fillText('承諾日時：'+fmtDate(app.acceptedAt)+'（サイン承諾済み）',bx,by);by+=50;
-      if(signImg){const sc=Math.min(560/signImg.width,150/signImg.height);ctx.drawImage(signImg,bx,by,signImg.width*sc,signImg.height*sc);by+=160;}
-    }
-    const signRows=[['日付',90],['お名前',90],['ご署名',150]];
-    for(const [label,rh] of signRows){
-      ctx.strokeStyle='#999';ctx.lineWidth=2;
-      ctx.strokeRect(bx,by,220,rh);ctx.strokeRect(bx+220,by,CW-280,rh);
-      setFont(30,false);ctx.fillText(label,bx+16,by+14);
-      by+=rh;
-    }
-    y+=560;
-  }else if(signed){
+  /* §262 印刷する紙にサイン欄・サイン画像は出さない。承諾日時だけ文字で残す */
+  if(app.signature||app.paperSignedAt||app.tabletSignedAt){
     y+=8;
     textBlock('承諾日時：'+fmtDate(app.acceptedAt)+'（サイン承諾済み）',30,false,44);
   }
@@ -7653,23 +7620,23 @@ function assessPrintApp(aid){
 /* ①査定結果票 A4 1枚（サイン欄なし）。渡した後、辞める分を選んでもらう */
 window.printAssessmentSheet=aid=>{
   const a=assessPrintApp(aid); if(!a)return;
-  msg('査定結果票の印刷ページを開きました。A4で1枚印刷してください。辞める分は査定入力で「辞める（返却する）」を選んでから、「確定・サイン用 A4 2枚」を印刷してください',1);
+  msg('査定結果票の印刷ページを開きました。A4で1枚印刷してください。辞める分は査定入力で「辞める（返却する）」を選んでから、「確定票 A4 2枚」を印刷してください',1);
   const nowText=new Date().toLocaleString('ja-JP');
-  printAssessmentSheetsPdf([{app:a,shopName:sheetShopNameFor(a),nowText,opts:{signature:false}}],'査定結果票',
-    assessmentSheetHtml(a,sheetShopNameFor(a),nowText,{signature:false}));
+  printAssessmentSheetsPdf([{app:a,shopName:sheetShopNameFor(a),nowText,opts:{}}],'査定結果票',
+    assessmentSheetHtml(a,sheetShopNameFor(a),nowText,{}));
   /* 印刷したら次の手順（辞める選択）のボタンへすぐ飛ぶ（再印刷で手順を戻さない） */
   if(a.method==='store'&&!a.quickBuyback&&(!wizardStage[aid]||wizardStage[aid]<4)){
     wizardStage[aid]=4; currentAssessAppId=aid; scrollToWizardAction(false);
   }
 };
-/* ②確定・サイン用 A4 2枚（お客様用・店用）。店用にサインしてもらって終わり */
+/* ②確定票 A4 2枚（お客様用・店用。§262 サイン欄・サイン画像なし） */
 window.printAssessmentSheetFinal=aid=>{
   const a=assessPrintApp(aid); if(!a)return;
-  msg('確定票の印刷ページを開きました。A4で2枚印刷してください（1枚目＝お客様用、2枚目＝店用）。店用にサインをもらい、辞める分を返したら下の確認チェックを付けて「紙サイン済み・完了にする」を押してください',1);
+  msg('確定票の印刷ページを開きました。A4で2枚印刷してください（1枚目＝お客様用、2枚目＝店用）。サインは画面でいただき、辞める分を返したら下の確認チェックを付けて完了してください',1);
   const nowText=new Date().toLocaleString('ja-JP');
   printAssessmentSheetsPdf([
-    {app:a,shopName:sheetShopNameFor(a),nowText,opts:{copyLabel:'お客様用',signature:false,final:true}},
-    {app:a,shopName:sheetShopNameFor(a),nowText,opts:{copyLabel:'店用',signature:true,final:true}},
+    {app:a,shopName:sheetShopNameFor(a),nowText,opts:{copyLabel:'お客様用',final:true}},
+    {app:a,shopName:sheetShopNameFor(a),nowText,opts:{copyLabel:'店用',final:true}},
   ],'確定票',assessmentSheetFinalHtml(a,sheetShopNameFor(a),nowText));
   /* 印刷したら返却確認・完了ボタンのところへすぐ飛ぶ（ちょっとだけ買取は完了済みのため飛ばない） */
   if(a.method==='store'&&!a.quickBuyback){
@@ -7680,7 +7647,7 @@ window.printAssessmentSheetFinal=aid=>{
   }
 };
 /* 査定結果票の印刷ボタン（申込詳細・履歴・会員詳細共通）。
-   ①A4 1枚 → 辞める分を選択 → ②確定・サイン用A4 2枚（§84）。
+   ①A4 1枚 → 辞める分を選択 → ②確定票A4 2枚（§84・§262 サイン欄なし）。
    番号札はレシート2枚だけ（§83）で、査定結果票のレシート版ボタンは出さない */
 
 /* ---- タブレット完結フロー（§156）：店頭査定の提示から完了までタブレット1台で ----
@@ -7733,7 +7700,7 @@ function tabletCardHtml(a,x,i,mode){
   const imgHtml=img?itemPhotoImgHtml(img,x.name,'width:100%;height:100%;object-fit:contain;border-radius:10px;background:#f7f7f7')
     :`<div class="tfNoImg">${esc(String(x.name||'').slice(0,1))}</div>`;
   let control='';
-  if(mode==='result'){
+  if(mode==='result'||mode==='confirm'){ /* §261 確認画面でも何枚やめるか選べる */
     if(q>1){
       control=`<div class="tfDecline"><div class="tfDeclineLabel">何枚辞める？</div>
         <div class="tfStepper">
@@ -7753,14 +7720,14 @@ function tabletCardHtml(a,x,i,mode){
         :`<div class="tfDecline"><button type="button" class="btn tfDeclineBtn" onclick="setReturnItem('${a.id}',${i},'返送待ち',undefined,{preserveScroll:true})">このカードを辞める</button></div>`;
     }
   }
-  const shownQty=mode==='confirm'?bq:q;
-  return `<div class="tfCard${mode==='result'&&dq>=q?' tfCardDeclined':''}">
+  const shownQty=q; /* §261 確認画面でも全枚数を出し、やめる分・買取分が分かる形 */
+  return `<div class="tfCard${dq>=q?' tfCardDeclined':''}">
     <div class="tfImg">${imgHtml}</div>
     <div class="tfMain">
       <div class="tfName">${esc(x.name)}${esc(kindLabel(it))}${x.grade?` <span class="tfGrade">状態 ${esc(x.grade)}</span>`:''}</div>
       ${x.note?`<div class="tfNote">備考：${esc(x.note)}</div>`:''}
       <div class="tfPriceRow"><span>1枚 ${yen(unit)}${itemTaxExcl(a,it)?'（税別）':''}</span><span>× ${shownQty}枚</span><b>${yen(unit*shownQty)}</b></div>
-      ${mode==='result'&&dq>0&&bq>0?`<div class="tfBuyLine">買取分：1枚 ${yen(unit)} × ${bq}枚 ＝ <b>${yen(unit*bq)}</b></div>`:''}
+      ${dq>0?`<div class="tfBuyLine">${bq>0?`買取分：1枚 ${yen(unit)} × ${bq}枚 ＝ <b>${yen(unit*bq)}</b>`:'全部やめる分です（合計に入りません）'}</div>`:''}
       ${control}
     </div></div>`;
 }
@@ -7852,16 +7819,14 @@ function renderTabletFlow(){
       <div class="tfBtnRow"><button type="button" class="btn tfBigBtn" onclick="closeTabletFlow()">← 戻る</button>
       <button type="button" class="btn green tfBigBtn" onclick="tabletGoConfirm()">確認</button></div></div>`;
   }else if(stage==='confirm'){
-    const remain=(a.assessmentItems||[]).map((x,i)=>({x,i})).filter(o=>assessBuyQty(o.x)>0);
-    body=remain.length
-      ?`<p class="tfLead">残っている買取分はこれです。${t.declQty?`辞めた ${t.declQty}枚は表示していません（返却します）。`:''}</p>
-        <div class="tfGrid">${remain.map(o=>tabletCardHtml(a,o.x,o.i,'confirm')).join('')}</div>
-        <div class="tfFooter"><div class="tfTotal">お支払い額 <b>${yen(t.payable)}</b></div>
-        <div class="tfBtnRow"><button type="button" class="btn tfBigBtn" onclick="tabletSetStage('result')">← 選び直す</button>
-        <button type="button" class="btn green tfBigBtn" onclick="tabletSetStage('paper')">完了</button></div></div>`
-      :`<p class="tfLead">買取する物が無くなりました。辞めた分を全部返し、身分証で本人確認して返却完了にしてください（サイン・お支払いは不要です）。</p>
-        <div class="tfFooter"><div class="tfBtnRow"><button type="button" class="btn tfBigBtn" onclick="tabletSetStage('result')">← 選び直す</button>
-        <button type="button" class="btn green tfBigBtn" onclick="tabletGoReturnCheck()">身分証確認・返却へ</button></div></div>`;
+    /* §261 確認画面でもやめるカード・何枚やめるかを選べる。やめた分も消さずに表示し、戻せる */
+    const remain=(a.assessmentItems||[]).filter(x=>assessBuyQty(x)>0);
+    body=`<p class="tfLead">${remain.length?'買取金額の確認です。やめるカードがあれば、何枚やめるかタップで選んでください。やめた分は合計から外れます。':'買取する物が無くなりました。やめた分は全部返します。買取に戻す場合は「全部買取に戻す」を押してください。'}</p>
+        <div class="tfGrid">${(a.assessmentItems||[]).map((x,i)=>tabletCardHtml(a,x,i,'confirm')).join('')}</div>
+        <div class="tfFooter"><div class="tfTotal">お支払い額 <b>${yen(t.payable)}</b>${t.declQty?`<span class="tfDeclineTotal">（やめる ${t.declQty}枚・−${yen(t.declAmt)}を除く）</span>`:''}</div>
+        <div class="tfBtnRow"><button type="button" class="btn tfBigBtn" onclick="tabletSetStage('result')">← 戻る</button>
+        ${remain.length?"<button type=\"button\" class=\"btn green tfBigBtn\" onclick=\"tabletSetStage('paper')\">完了</button>"
+          :"<button type=\"button\" class=\"btn green tfBigBtn\" onclick=\"tabletGoReturnCheck()\">身分証確認・返却へ</button>"}</div></div>`;
   }else if(stage==='paper'){
     const decl=tabletDeclined(a);
     const bankSection=tabletBankSectionHtml(a);
@@ -8031,28 +7996,28 @@ window.printTabletCustomerSheet=()=>{
     acceptedAt:base.acceptedAt||new Date().toISOString()};
   const shopName=tabletShopNameFor(a); /* §259 */
   const now=new Date().toLocaleString('ja-JP');
-  const opts={signature:false,final:true,showSignature:true};
+  const opts={final:true}; /* §262 紙にサイン欄・サイン画像なし */
   msg('明細の印刷ページを開きました。A4で1枚印刷してください。印刷しなくても完了できます',1);
   printAssessmentSheetsPdf([{app:a,shopName,nowText:now,opts}],'買取明細',
     assessmentSheetHtml(a,shopName,now,opts));
 };
 /* 明細印刷：紙がいる場合はお客様用＋店用の2枚、いらない場合は店用1枚だけ。
-   どちらにもタブレットで書いたサイン画像を載せる */
+   §262 どちらにもサイン欄・サイン画像は載せない（サインは画面・記録だけ） */
 window.printTabletSheets=()=>{
   if(!tabletFlow||!tabletFlow.doneApp)return;
   const a=tabletFlow.doneApp;
   const shopName=tabletShopNameFor(a); /* §259 */
   const now=new Date().toLocaleString('ja-JP');
   const html=tabletFlow.paperNeeded
-    ?assessmentSheetHtml(a,shopName,now,{copyLabel:'お客様用',signature:false,final:true,showSignature:true})
-      +assessmentSheetHtml(a,shopName,now,{copyLabel:'店用',signature:false,final:true,pageBreak:true,showSignature:true})
-    :assessmentSheetHtml(a,shopName,now,{copyLabel:'店用',signature:false,final:true,showSignature:true});
+    ?assessmentSheetHtml(a,shopName,now,{copyLabel:'お客様用',final:true})
+      +assessmentSheetHtml(a,shopName,now,{copyLabel:'店用',final:true,pageBreak:true})
+    :assessmentSheetHtml(a,shopName,now,{copyLabel:'店用',final:true});
   tabletFlow.printed=true;
   msg(tabletFlow.paperNeeded?'買取明細の印刷ページを開きました。A4で2枚印刷してください（1枚目＝お客様用、2枚目＝店用）':'買取明細の印刷ページを開きました。A4で店用を1枚印刷してください',1);
   printAssessmentSheetsPdf(tabletFlow.paperNeeded?[
-    {app:a,shopName,nowText:now,opts:{copyLabel:'お客様用',signature:false,final:true,showSignature:true}},
-    {app:a,shopName,nowText:now,opts:{copyLabel:'店用',signature:false,final:true,showSignature:true}},
-  ]:[{app:a,shopName,nowText:now,opts:{copyLabel:'店用',signature:false,final:true,showSignature:true}}],'買取明細',html);
+    {app:a,shopName,nowText:now,opts:{copyLabel:'お客様用',final:true}},
+    {app:a,shopName,nowText:now,opts:{copyLabel:'店用',final:true}},
+  ]:[{app:a,shopName,nowText:now,opts:{copyLabel:'店用',final:true}}],'買取明細',html);
   renderTabletFlow();
 };
 window.tabletFinish=async()=>{
@@ -8398,8 +8363,8 @@ window.refreshAdminTop=async()=>{
 };
 function assessPrintButtonsHtml(a){
   return `<button type="button" class="btn primary" onclick="printAssessmentSheet('${a.id}')">査定結果票 A4 1枚</button>`+
-    `<button type="button" class="btn primary" onclick="printAssessmentSheetFinal('${a.id}')">確定・サイン用 A4 2枚（お客様用・店用）</button>`+
-    `<span class="mut">①まず1枚 → 辞める分は査定入力で「辞める（返却する）」→ ②確定2枚、店用にサイン</span>`;
+    `<button type="button" class="btn primary" onclick="printAssessmentSheetFinal('${a.id}')">確定票 A4 2枚（お客様用・店用）</button>`+
+    `<span class="mut">①まず1枚 → 辞める分は査定入力で「辞める（返却する）」→ ②確定2枚（サインは画面で）</span>`;
 }
 /* 査定結果票：レシートプリンター設定済みなら送信、なければ80mmブラウザ印刷 */
 window.printAssessmentSheetAuto=async aid=>{
@@ -8414,7 +8379,7 @@ async function receiptPrinterEnabled(){
   }catch(e){return false;}
 }
 /* 査定結果票の80mmレシート版（A4版と同じ内容をレシート幅に組み直したもの）。
-   返却・辞退分は取り消し線＋別枠、承諾サイン欄（日付・ご署名の空欄）付き */
+   返却・辞退分は取り消し線＋別枠。§262 サイン欄・サイン画像なし */
 function assessmentSheetReceiptHtml(app,shopName,nowText){
   const c=app.customer||{};
   const items=app.assessmentItems||[];
@@ -8443,7 +8408,7 @@ function assessmentSheetReceiptHtml(app,shopName,nowText){
     : '';
   return `<div class="receiptBox">${shopName===null?'':`<div class="rcShop">${esc(shopName||'カードショップ')}</div>`}${shopInvoiceNumberHtml()}<h1>査定結果票</h1>`+
     `<div class="rcMeta">受付番号：${esc(app.number)} ｜ ${app.method==='store'?'店頭買取':'郵送買取'}${app.channel==='admin-store'?'（店頭受付）':''}<br>`+
-    `お名前：${esc(c.name||'')} 様${app.memberNumber?`（会員番号：${esc(app.memberNumber)}）`:''}<br>`+
+    `お名前：${esc(c.name||'')} 様${c.nameKana?'（'+esc(c.nameKana)+'）':''}${app.memberNumber?`（会員番号：${esc(app.memberNumber)}）`:''}<br>`+
     `状態：${esc(app.status||'―')} ｜ 申込日時：${esc(fmtDate(app.createdAt))}<br>印刷日時：${esc(nowText||'')}</div>`+
     `<table><tr><th>カード（状態）</th><th class="rcAmt">査定額</th></tr>${rows}</table>`+
     retSection+
@@ -8457,9 +8422,8 @@ function assessmentSheetReceiptHtml(app,shopName,nowText){
     `<div class="rcNote">${esc(invoiceIssuerText(app))}</div>`+
     (paid&&app.paidAt?`<div style="text-align:right">支払い完了日時：${esc(fmtDate(app.paidAt))}</div>`:'')+
     `<p class="rcNote">査定額はカードの状態により変わります。返却・辞退分はお支払い額に含まれません。${app.method!=='store'&&retItems.length?'返却・辞退分は着払いで返送いたします（返送料はお客様のご負担です。お支払い額から差し引いてはおりません）。':''}査定内容はマイページの申込履歴でもご確認いただけます。</p>`+
-    `<div class="rcSign">`+
-    ((app.signature||app.paperSignedAt||app.tabletSignedAt)?`承諾日時：${esc(fmtDate(app.acceptedAt))}（サイン承諾済み）<br>`:'')+
-    `上記査定額に承諾します<br>日付：<span class="rcBlank">&nbsp;</span><br>ご署名：<span class="rcBlank">&nbsp;</span></div></div>`;
+    ((app.signature||app.paperSignedAt||app.tabletSignedAt)?`<p class="rcNote">承諾日時：${esc(fmtDate(app.acceptedAt))}（サイン承諾済み）</p>`:'')+
+    `</div>`;
 }
 window.printAssessmentSheetReceipt=aid=>{
   const a=adminData&&(adminData.applications||[]).find(x=>x.id===aid);
@@ -8838,6 +8802,7 @@ function recordSheetHtml(a,opts){
     ])+
     `<h2>お客様情報</h2>`+kv([
       ['氏名',txt(c.name)],
+      ['氏名（カナ）',txt(c.nameKana)],
       ['住所',txt(c.address)],
       ['職業',txt(ledgerOfApp(a).occupation)],
       ['生年月日・年齢',(()=>{const dob=ledgerOfApp(a).birthDate;const age=ageAtDateClient(dob,a.paidAt||a.acceptedAt||a.createdAt);return dob?esc(dob.replace(/-/g,'/'))+(age!=null?`（満${age}歳・取引日時点）`:''):(quickNoInfo(a)?'':'―');})()],
@@ -8875,12 +8840,13 @@ function recordSheetHtml(a,opts){
     (a.paidAmount!=null?`<p><b>お支払い額（支払い完了）：${yen(a.paidAmount)}</b>${a.paymentAmountMemo!=null?` ｜ 振込金額メモ：${yen(a.paymentAmountMemo)}`:''}</p>`:'')+
     (a.totalAmount!=null&&taxBreakdown10(a).taxIncluded>0?`<p>税率区分：10%対象（税込）${yen(taxBreakdown10(a).taxIncluded)} ｜ うち消費税（10%）${yen(taxBreakdown10(a).taxAmount)} ｜ 税抜 ${yen(taxBreakdown10(a).taxExcluded)}</p>`:'')+
     `</div>`+
-    `<h2>承諾サイン</h2>`+
-    (a.signature?`<p>承諾日時：${esc(fmtDate(a.acceptedAt))}</p><p><img class="rcSign" src="${escAttr(a.signature)}" alt="承諾サイン"></p>`
-      :a.paperSignedAt?`<p>紙サイン済み（店用確定票に手書きサイン）：${esc(fmtDate(a.paperSignedAt))}</p>`
+    /* §262 印刷する紙にサイン画像は載せない。承諾の有無・日時だけ文字で残す */
+    `<h2>承諾</h2>`+
+    (a.signature?`<p>承諾日時：${esc(fmtDate(a.acceptedAt))}（画面サイン済み）</p>`
+      :a.paperSignedAt?`<p>承諾日時：${esc(fmtDate(a.paperSignedAt))}（承諾済み）</p>`
       :a.idCheckedAt?`<p>買取する物が無いためサインなし。身分証で本人確認のうえ返却完了：${esc(fmtDate(a.returnedCompletedAt||a.idCheckedAt))}</p>`
       :a.quickBuyback?'<p>承諾書・サインなし（任意）。</p>'
-      :'<p>承諾サインはありません（未承諾）。</p>')+
+      :'<p>承諾はありません（未承諾）。</p>')+
     `<h2>支払い・振込証跡</h2>`+kv([
       ['支払方法',a.paymentMethod==='cash'?'現金':a.paymentMethod==='bank'?'銀行振込':'―'],
       ['支払い完了日時',txt(fmtDate(a.paidAt))],
@@ -12904,12 +12870,13 @@ function couponUpliftText(a){
    税抜1万円以上になったときだけ情報入力欄が出る。承諾書・タブレットサインは
    任意ボタン（押さなくても完了できる）。買取金額の明細はいつも通り印刷でき、
    完了後は通常の買取と同じ履歴・期間印刷に入る */
-let quickRows=[{name:'',qty:1,grade:'',price:'',photos:[]}]; /* §248 状態（極美品/A〜D・任意） */
+let quickRows=[{name:'',qty:1,grade:'',price:'',photos:[],declineQty:0}]; /* §248 状態（極美品/A〜D・任意） */
 /* §241 買い取った人の名前など（任意）。税抜1万円未満でも入れられ、紙に出る */
-let quickOptional={name:'',phone:'',note:''};
+let quickOptional={name:'',nameKana:'',phone:'',note:''};
 function quickSyncOptional(){
   const g=id=>{const el=document.getElementById(id);return el?el.value:undefined;};
   const n=g('quickCustName'); if(n!==undefined)quickOptional.name=n;
+  const nk=g('quickCustNameKana'); if(nk!==undefined)quickOptional.nameKana=nk;
   const ph=g('quickCustPhone'); if(ph!==undefined)quickOptional.phone=ph;
   const nt=g('quickCustNote'); if(nt!==undefined)quickOptional.note=nt;
 }
@@ -12920,7 +12887,7 @@ let quickBusy=false;
    電話番号・備考と税抜1万円超の必要な項目はサインの前の情報入力画面で書く。
    確定画面・サイン画面から戻って直せる。入力した情報・サインは戻っても消えない */
 let quickStage='input'; /* input | confirm | info（情報入力） | sign | check（目視確認＋支払い選択） | bank（口座入力） */
-let quickInfo={postal:'',prefecture:'',city:'',addressLine:'',building:'',occupation:'',birthDate:'',idDocType:'',idChecked:false,guardian:false,shopName:null};
+let quickInfo={postal:'',prefecture:'',city:'',addressLine:'',building:'',occupation:'',birthDate:'',idDocType:'',idChecked:false,guardian:false,shopName:null,invoiceIssuer:'',invoiceRegNumber:''};
 let quickSignatureData='';
 let quickPayMethod='cash'; /* §257 税抜1万円超はサイン後に現金／振込を選べる */
 let quickBankDetail={code:'',name:'',branchCode:'',branch:'',type:'',number:'',holder:''};
@@ -12935,8 +12902,46 @@ function quickSyncInfo(){
   const ic=document.getElementById('quickIdChecked'); if(ic)quickInfo.idChecked=!!ic.checked;
   const gd=document.getElementById('quickGuardian'); if(gd)quickInfo.guardian=!!gd.checked;
   const sn=document.getElementById('quickSheetShopName'); if(sn)quickInfo.shopName=!!sn.checked;
+  const inv=document.querySelector('input[name="quickInvoiceIssuer"]:checked'); if(inv)quickInfo.invoiceIssuer=inv.value;
+  const invReg=document.getElementById('quickInvoiceRegNumber'); if(invReg)quickInfo.invoiceRegNumber=invReg.value;
   quickSyncOptional();
 }
+/* §263 ちょっとだけ買取も郵便番号を打ったら住所が自動で入る（都道府県・市区町村・町名まで。番地は手入力） */
+let quickPostalLookupDigits='';
+window.quickPostalInput=()=>{quickSyncInfo();updateQuickTotal();quickLookupPostal(false);};
+window.quickLookupPostal=async(force)=>{
+  const inp=document.getElementById('quickCustPostal'), msgEl=document.getElementById('quickPostalMsg');
+  if(!inp)return;
+  const digits=postalDigits(inp.value);
+  if(digits.length!==7){if(force&&msgEl)msgEl.textContent='郵便番号を7桁で入力してください。';return;}
+  if(!force&&quickPostalLookupDigits===digits)return;
+  quickPostalLookupDigits=digits;
+  inp.value=digits.slice(0,3)+'-'+digits.slice(3);
+  quickSyncInfo();
+  if(msgEl)msgEl.textContent='住所を検索しています…';
+  try{
+    const r=await fetch('https://zipcloud.ibsnet.co.jp/api/search?zipcode='+digits);
+    const j=await r.json();
+    const cur=document.getElementById('quickCustPostal');
+    if(!cur||postalDigits(cur.value)!==digits)return; /* 検索中に変わったら古い結果を入れない */
+    const hit=j&&Array.isArray(j.results)&&j.results[0];
+    if(!hit){quickPostalLookupDigits='';if(msgEl)msgEl.textContent='住所が見つかりませんでした。都道府県・市区町村・番地を手入力してください。';return;}
+    const pref=document.getElementById('quickCustPref'); if(pref)pref.value=hit.address1||'';
+    const city=document.getElementById('quickCustCity'); if(city)city.value=hit.address2||'';
+    const line=document.getElementById('quickCustLine');
+    if(line){
+      let rest=line.value.trim();
+      const prevTown=line.dataset.postalTown||'';
+      if(prevTown&&rest.startsWith(prevTown))rest=rest.slice(prevTown.length);
+      else if(hit.address3&&rest.startsWith(hit.address3))rest=rest.slice(hit.address3.length);
+      line.value=(hit.address3||'')+rest;
+      line.dataset.postalTown=hit.address3||'';
+    }
+    quickSyncInfo(); updateQuickTotal();
+    if(msgEl)msgEl.textContent='住所を自動入力しました。番地（丁目・番地・号）の続きを入力してください。';
+    if(line)line.focus();
+  }catch(e){quickPostalLookupDigits='';if(msgEl)msgEl.textContent='住所検索ができませんでした。都道府県・市区町村・番地を手入力してください。';}
+};
 function quickSyncSignature(){
   const cv=document.getElementById('sig-quick');
   if(cv&&sigState.quick&&sigState.quick.drawn)quickSignatureData=cv.toDataURL('image/png');
@@ -12951,6 +12956,7 @@ function quickValidateRows(){
     if(!Number.isInteger(Number(r.qty))||Number(r.qty)<1||Number(r.qty)>999){msg('「'+r.name.trim()+'」の個数は1〜999の整数で入力してください');return null;}
     if(String(r.price).trim()===''||!Number.isInteger(Number(r.price))||Number(r.price)<0){msg('「'+r.name.trim()+'」の金額は0円以上の整数で入力してください');return null;}
   }
+  if(!rows.some(r=>quickBuyQty(r)>0)){msg('全部やめる分になっています。買取するカードを残してください');return null;}
   if(!(quickTotal()>0)){msg('合計が0円のため買取できません。金額を入力してください');return null;}
   return rows;
 }
@@ -12960,11 +12966,16 @@ window.quickConfirm=()=>{ /* 「これだけ」と決まったら確定→お客
   quickStage='confirm'; renderQuickBuyback(); window.scrollTo(0,0);
 };
 window.quickBackToInput=()=>{quickSyncInfo();quickSyncSignature();quickStage='input';renderQuickBuyback();window.scrollTo(0,0);};
-window.quickToInfo=()=>{quickStage='info';renderQuickBuyback();window.scrollTo(0,0);};
+window.quickToInfo=()=>{if(!quickRows.some(r=>String(r.name||'').trim()&&quickBuyQty(r)>0)){msg('全部やめる分になっています。買取するカードを残してください');return;}if(!(quickTotal()>0)){msg('合計が0円のため進めません。やめる分を戻すか、金額を直してください');return;}quickStage='info';renderQuickBuyback();window.scrollTo(0,0);};
+window.quickSetDecline=(i,n)=>{const r=quickRows[i];if(!r)return;r.declineQty=Math.min(quickRowQty(r),Math.max(0,Math.floor(Number(n)||0)));renderQuickBuyback();}; /* §261 確認画面で何枚やめるか選ぶ */
 window.quickBackToInfo=()=>{quickSyncInfo();quickSyncSignature();quickStage='info';renderQuickBuyback();window.scrollTo(0,0);};
-window.quickToSign=()=>{quickSyncInfo();if(quickInfoRequired()){const miss=quickMissingInfo().filter(x=>x!=='氏名'&&!x.startsWith('本人確認'));if(miss.length){msg('必要な項目を全て書いてからサインへ進んでください（不足：'+miss.join('・')+'）');updateQuickTotal();return;}}quickStage='sign';renderQuickBuyback();window.scrollTo(0,0);};
+window.quickToSign=()=>{quickSyncInfo();if(quickInfoRequired()){const miss=quickMissingInfo().filter(x=>!x.startsWith('本人確認')&&!x.startsWith('適格請求書')); /* §264 氏名・カナも必須。適格請求書の選択は手順4 */if(miss.length){msg('必要な項目を全て書いてからサインへ進んでください（不足：'+miss.join('・')+'）');updateQuickTotal();return;}}quickStage='sign';renderQuickBuyback();window.scrollTo(0,0);};
 window.quickBackToConfirm=()=>{quickSyncInfo();quickSyncSignature();quickStage='confirm';renderQuickBuyback();window.scrollTo(0,0);};
-window.quickToCheck=()=>{quickSyncInfo();quickSyncSignature();quickStage='check';renderQuickBuyback();window.scrollTo(0,0);};
+window.quickToCheck=()=>{quickSyncInfo();quickSyncSignature();
+  /* §265 手順4で適格請求書発行事業者かどうかを選ぶ。税抜1万円以上は必須、未満は任意（ですなら登録番号必須） */
+  const invMiss=quickInvoiceMissing();
+  if(invMiss.length){msg(invMiss.join('・')+'を入力してください');updateQuickTotal();return;}
+  quickStage='check';renderQuickBuyback();window.scrollTo(0,0);};
 window.quickBackToSign=()=>{quickSyncInfo();quickStage='sign';renderQuickBuyback();window.scrollTo(0,0);};
 window.quickToBank=()=>{quickSyncInfo();quickPayMethod='bank';quickStage='bank';renderQuickBuyback();window.scrollTo(0,0);};
 window.quickBackToCheck=()=>{quickSyncBank();quickStage='check';renderQuickBuyback();window.scrollTo(0,0);};
@@ -12975,7 +12986,10 @@ function quickStepHtml(step){
     +labels.map((l,i)=>'<span style="'+(i===step?'color:#c8102e':'color:#888')+'">'+(i<step?'✓ ':'')+(i+1)+' '+l+'</span>').join(' <span style="color:#888">›</span> ')
     +'</p>';
 }
-function quickTotal(){return quickRows.reduce((n,r)=>n+(Math.max(0,Math.floor(Number(r.price)||0)))*(Math.max(1,Math.floor(Number(r.qty)||1))),0);}
+function quickRowQty(r){return Math.max(1,Math.floor(Number(r&&r.qty)||1));}
+function quickDeclineQty(r){return Math.min(quickRowQty(r),Math.max(0,Math.floor(Number(r&&r.declineQty)||0)));}
+function quickBuyQty(r){return quickRowQty(r)-quickDeclineQty(r);}
+function quickTotal(){return quickRows.reduce((n,r)=>n+(Math.max(0,Math.floor(Number(r.price)||0)))*quickBuyQty(r),0);} /* §261 やめる分は合計から外す */
 function quickTaxExcluded(total){return total-Math.floor(total*10/110);}
 function quickInfoRequired(){return quickTaxExcluded(quickTotal())>=10000;}
 function quickSyncRows(){
@@ -12985,6 +12999,7 @@ function quickSyncRows(){
     quickRows[i].qty=el.querySelector('.qQty').value;
     quickRows[i].price=el.querySelector('.qPrice').value;
     const qg=el.querySelector('.qGrade'); if(qg)quickRows[i].grade=qg.value;
+    quickRows[i].declineQty=quickDeclineQty(quickRows[i]); /* §261 個数を減らしたらやめる枚数も合わせる */
   });
 }
 
@@ -13159,21 +13174,37 @@ function renderQuickBuyback(){
     +'<button type="button" class="btn" style="font-size:17px;padding:14px 18px" onclick="quickNext()">次のちょっとだけ買取</button>'
     +'</div></div>':'';
   if(quickStage==='confirm'&&!done){
-    /* §257 お客様に見せる画面：これこれが何円で（画像あり）＋合計だけ。相場・候補など店員用は出さない */
-    const rows=quickRows.filter(r=>String(r.name||'').trim());
+    /* §257 お客様に見せる画面：これこれが何円で（画像あり）＋合計だけ。相場・候補など店員用は出さない。
+       §261 確認画面でやめるカード・何枚やめるかを選べる。やめた分は合計から外れ、戻せる */
+    const rows=quickRows.map((r,i)=>({r,i})).filter(o=>String(o.r.name||'').trim());
     const total=quickTotal(), need=quickInfoRequired();
+    const declQty=rows.reduce((n,o)=>n+quickDeclineQty(o.r),0);
+    const declAmt=rows.reduce((n,o)=>n+quickDeclineQty(o.r)*Math.max(0,Math.floor(Number(o.r.price)||0)),0);
+    const allDeclined=!rows.some(o=>quickBuyQty(o.r)>0);
     box.innerHTML='<div class="card">'+quickStepHtml(1)
     +'<h4 style="margin-top:0;font-size:24px">買取金額の確認</h4>'
-    +rows.map(r=>{
-      const qty=Math.max(1,Math.floor(Number(r.qty)||1)), price=Math.max(0,Math.floor(Number(r.price)||0));
-      return '<div style="display:flex;gap:14px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:12px;margin:8px 0">'
+    +'<p style="font-size:18px;margin:4px 0 10px">やめるカードがあれば、何枚やめるかタップで選んでください。やめた分は合計から外れます。</p>'
+    +rows.map(({r,i})=>{
+      const qty=quickRowQty(r), dq=quickDeclineQty(r), bq=quickBuyQty(r), price=Math.max(0,Math.floor(Number(r.price)||0));
+      const allOut=dq>=qty;
+      return '<div style="display:flex;gap:14px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:12px;margin:8px 0'+(allOut?';opacity:.55;background:#fafafa':'')+'">'
       +(r.photos&&r.photos[0]?'<img src="'+r.photos[0]+'" alt="カード画像" style="width:90px;height:126px;object-fit:contain;background:#fff;border:1px solid var(--line);border-radius:8px;flex:none">':'')
-      +'<div style="flex:1;min-width:0"><p style="font-size:21px;font-weight:900;margin:2px 0">'+esc(r.name.trim())+'</p>'
+      +'<div style="flex:1;min-width:0"><p style="font-size:21px;font-weight:900;margin:2px 0'+(allOut?';text-decoration:line-through':'')+'">'+esc(r.name.trim())+'</p>'
       +(r.grade?'<p class="mut" style="margin:2px 0;font-size:16px">状態：'+esc(r.grade)+'</p>':'')
-      +'<p style="margin:2px 0;font-size:18px">'+yen(price)+' × '+qty+'点</p></div>'
-      +'<p style="font-size:24px;font-weight:900;margin:0;flex:none">'+yen(price*qty)+'</p></div>';
+      +'<p style="margin:2px 0;font-size:18px">'+yen(price)+' × '+qty+'点</p>'
+      +(dq?'<p style="margin:2px 0;font-size:17px;font-weight:800;color:#c8102e">'+(allOut?'全部やめる分です（合計に入りません）':'やめる '+dq+'点 ／ 買取 '+bq+'点')+'</p>':'')
+      +'<div style="margin-top:10px"><p style="margin:0 0 6px;font-size:17px;font-weight:800">何枚やめる？</p>'
+      +'<div class="row" style="align-items:center;gap:10px;flex-wrap:wrap">'
+      +'<button type="button" class="btn" style="min-width:58px;min-height:58px;font-size:26px;font-weight:900" '+(dq<=0?'disabled':'')+' onclick="quickSetDecline('+i+','+(dq-1)+')" aria-label="やめる枚数を減らす">−</button>'
+      +'<span style="font-size:26px;font-weight:900;min-width:64px;text-align:center">'+dq+'<small style="font-size:16px">点</small></span>'
+      +'<button type="button" class="btn" style="min-width:58px;min-height:58px;font-size:26px;font-weight:900" '+(dq>=qty?'disabled':'')+' onclick="quickSetDecline('+i+','+(dq+1)+')" aria-label="やめる枚数を増やす">＋</button>'
+      +(dq<qty?'<button type="button" class="btn" style="font-size:16px;padding:12px 14px" onclick="quickSetDecline('+i+','+qty+')">全部やめる</button>':'')
+      +(dq>0?'<button type="button" class="btn" style="font-size:16px;padding:12px 14px" onclick="quickSetDecline('+i+',0)">全部買取に戻す</button>':'')
+      +'</div></div></div>'
+      +'<p style="font-size:24px;font-weight:900;margin:0;flex:none'+(allOut?';text-decoration:line-through':'')+'">'+yen(price*bq)+'</p></div>';
     }).join('')
-    +'<p style="font-size:34px;font-weight:900;margin:16px 0 4px">合計（お支払い額） '+yen(total)+'</p>'
+    +(allDeclined?'<div class="err" style="font-size:18px">全部やめる分になっています。買取するカードを残してください。</div>':'')
+    +'<p style="font-size:34px;font-weight:900;margin:16px 0 4px">合計（お支払い額） '+yen(total)+(declQty?' <span style="font-size:18px;color:#c8102e">（やめる '+declQty+'点・−'+yen(declAmt)+'を除く）</span>':'')+'</p>'
     +'<p class="mut" style="font-size:16px;margin:4px 0">現金でお支払いします。</p>'
     +(need?'<p style="font-size:17px;margin:8px 0">合計が税抜1万円以上のため、サインの前にご住所などの記入をお願いします。お名前と身分証の確認はサインの後です。</p>':'')
     +'<div class="row" style="flex-wrap:wrap;gap:10px;margin-top:16px">'
@@ -13212,7 +13243,7 @@ function renderQuickBuyback(){
     box.innerHTML='<div class="card">'+quickStepHtml(2)
     +'<h4 style="margin-top:0;font-size:24px">情報入力</h4>'
     +'<p style="font-size:24px;font-weight:900;margin:6px 0">合計（お支払い額） '+yen(total)+'</p>'
-    +'<p class="mut" style="font-size:16px;margin:4px 0">'+(need?'必要な項目を全て書いてから、サインへ進んでください。お名前と身分証の確認はサインの後です。':'電話番号・備考は任意です。入れなくてもサインへ進めます。お名前はサインの後の画面で書けます（任意）。')+'</p>'
+    +'<p class="mut" style="font-size:16px;margin:4px 0">'+(need?'お名前と必要な項目を全て書いてから、サインへ進んでください。身分証の確認はサインの後です。':'電話番号・備考は任意です。入れなくてもサインへ進めます。お名前はサインの後の画面で書けます（任意）。')+'</p>'
     +'<div id="quickMissingBox"></div>'
     /* §260 電話番号・備考はサイン画面に置かず、サインの前の情報入力画面で書く */
     +'<label>電話番号（任意）</label><input id="quickCustPhone" maxlength="30" autocomplete="off" placeholder="例：090-1234-5678" value="'+escAttr(quickOptional.phone)+'" oninput="quickSyncOptional()">'
@@ -13220,7 +13251,11 @@ function renderQuickBuyback(){
     +(need?'<div id="quickInfoBox" class="card" style="border:2px solid #c8102e;margin-top:14px">'
     +'<h4 style="margin-top:0">合計が税抜1万円以上のため、必要な項目を書いてください</h4>'
     +'<p class="mut">古物商の帳簿に必要な項目です。会員登録は不要です。全て揃うまで完了できません。</p>'
-    +'<label>郵便番号 *</label><input id="quickCustPostal" oninput="quickSyncInfo();updateQuickTotal()" maxlength="8" placeholder="例：123-4567" autocomplete="off" value="'+escAttr(quickInfo.postal)+'">'
+    /* §264 名前は絶対。税抜1万円以上は必須項目の先頭に入れ、書かないと進めない */
+    +'<label>お名前 *</label><input id="quickCustName" maxlength="100" autocomplete="off" value="'+escAttr(quickOptional.name)+'" oninput="quickSyncOptional();updateQuickTotal()">'
+    +'<label>お名前（カナ）*</label><input id="quickCustNameKana" maxlength="100" autocomplete="off" placeholder="例：ヤマダ タロウ" value="'+escAttr(quickOptional.nameKana)+'" oninput="quickSyncOptional();updateQuickTotal()">'
+    /* §263 郵便番号を打ったら都道府県・市区町村・町名まで自動で入る */
+    +'<label>郵便番号 *</label><div class="row"><input id="quickCustPostal" inputmode="numeric" oninput="quickPostalInput()" maxlength="8" placeholder="例：123-4567" autocomplete="postal-code" style="flex:1" value="'+escAttr(quickInfo.postal)+'"><button type="button" class="btn" onclick="quickLookupPostal(true)">住所を自動入力</button></div><div id="quickPostalMsg" class="mut"></div>'
     +'<label>都道府県 *</label><select id="quickCustPref" onchange="quickSyncInfo();updateQuickTotal()">'+prefOptionsHtml(quickInfo.prefecture)+'</select>'
     +'<label>市区町村 *</label><input id="quickCustCity" oninput="quickSyncInfo();updateQuickTotal()" maxlength="100" autocomplete="off" value="'+escAttr(quickInfo.city)+'">'
     +'<label>番地 *</label><input id="quickCustLine" oninput="quickSyncInfo();updateQuickTotal()" maxlength="200" autocomplete="off" value="'+escAttr(quickInfo.addressLine)+'">'
@@ -13244,6 +13279,7 @@ function renderQuickBuyback(){
     +'<p style="font-size:24px;font-weight:900;margin:6px 0">合計（お支払い額） '+yen(total)+'</p>'
     /* §257 名前はサインの後、この目視確認で完了する画面に置く（1万円未満は任意・1万円超は帳簿のため必須） */
     +'<label>お名前'+(need?' *':'（任意）')+'</label><input id="quickCustName" maxlength="100" autocomplete="off" value="'+escAttr(quickOptional.name)+'" oninput="quickSyncOptional();updateQuickTotal()">'
+    +'<label>お名前（カナ）'+(need?' *':'（任意）')+'</label><input id="quickCustNameKana" maxlength="100" autocomplete="off" placeholder="例：ヤマダ タロウ" value="'+escAttr(quickOptional.nameKana)+'" oninput="quickSyncOptional();updateQuickTotal()">'
     +'<p style="font-size:18px;margin:14px 0 10px">身分証の原本を見て、本人であることを確認してください。'+(need?'確認できたらチェックを付けて、現金か振込を選んで完了してください。':'目視確認は任意です。確認したらチェックを付けてください。')+'</p>'
     +'<label>身分証の種類'+(need?' *':'（任意）')+'</label><select id="quickIdDocType" onchange="quickSyncInfo();updateQuickTotal()"><option value="">選択してください</option>'
     +['運転免許証','マイナンバーカード','パスポート','その他'].map(x=>'<option value="'+x+'"'+(quickInfo.idDocType===x?' selected':'')+'>'+x+'</option>').join('')+'</select>'
@@ -13264,15 +13300,22 @@ function renderQuickBuyback(){
     return;
   }
   if(quickStage==='sign'&&!done){
-    /* §260 お支払い金額の画面はサインだけ。電話番号・備考・必要な項目・印刷は置かない
-       （電話番号・備考と税抜1万円超の必要な項目はサインの前の情報入力画面、印刷は目視確認画面と完了後） */
-    const total=quickTotal();
+    /* §260 お支払い金額の画面はサインだけ。電話番号・備考・必要な項目・印刷は置かない。
+       §265 適格請求書発行事業者かどうかのチェックだけ手順4（この画面）に置く */
+    const total=quickTotal(), need=quickInfoRequired();
     box.innerHTML='<div class="card">'+quickStepHtml(3)
     +'<h4 style="margin-top:0;font-size:24px">サイン</h4>'
     +'<p style="font-size:34px;font-weight:900;margin:6px 0">合計（お支払い額） '+yen(total)+'</p>'
     +'<p style="font-size:18px;margin:8px 0">上記金額に承諾するサインを、枠の中に大きく書いてください（任意・欄をタップすると全画面）。</p>'
     +'<canvas id="sig-quick" class="sigpad" data-sigid="quick" width="640" height="200" style="width:100%;max-width:640px;height:200px;border:2px solid #999;border-radius:10px;background:#fff;touch-action:none"></canvas>'
     +'<div class="row"><button type="button" class="btn" onclick="quickClearSig()">サインを消す（書き直し）</button></div>'
+    +'<div id="quickMissingBox"></div>'
+    +'<div style="border:2px solid var(--line);border-radius:10px;padding:16px;margin-top:16px">'
+    +'<p style="font-size:20px;font-weight:900;margin:0 0 10px">適格請求書発行事業者ですか？'+(need?' *':'（任意）')+'</p>'
+    +'<label style="font-size:20px;font-weight:800;display:block;margin:12px 0"><input type="radio" name="quickInvoiceIssuer" value="yes" onchange="quickSyncInfo();quickSyncSignature();renderQuickBuyback()" style="width:auto;transform:scale(1.5);margin-right:10px" '+(quickInfo.invoiceIssuer==='yes'?'checked':'')+'> 適格請求書発行事業者です</label>'
+    +(quickInfo.invoiceIssuer==='yes'?'<label>登録番号 *（T＋13桁）</label><input id="quickInvoiceRegNumber" autocomplete="off" placeholder="例：T1234567890123" value="'+escAttr(quickInfo.invoiceRegNumber)+'" oninput="quickSyncInfo();updateQuickTotal()">':'')
+    +'<label style="font-size:20px;font-weight:800;display:block;margin:12px 0"><input type="radio" name="quickInvoiceIssuer" value="no" onchange="quickSyncInfo();quickSyncSignature();renderQuickBuyback()" style="width:auto;transform:scale(1.5);margin-right:10px" '+(quickInfo.invoiceIssuer==='no'?'checked':'')+'> 違います</label>'
+    +'<p class="mut" style="margin:8px 0 0">消費税の仕入税額控除の確認のためにお聞きしています。'+(need?'税抜1万円以上のため、どちらかを選んでください。':'選ばなくても進めます。')+'</p></div>'
     +'<div class="row" style="flex-wrap:wrap;gap:10px;margin-top:16px">'
     +'<button type="button" class="btn" style="font-size:18px;padding:16px 20px" onclick="quickBackToInfo()">← 戻る（情報入力へ）</button>'
     +'<button type="button" class="btn primary" style="flex:1;font-size:24px;font-weight:900;padding:22px" onclick="quickToCheck()">次へ：名前・目視確認へ</button>'
@@ -13282,6 +13325,7 @@ function renderQuickBuyback(){
       const cv=document.getElementById('sig-quick');
       if(cv){const img=new Image();img.onload=()=>{const ctx=cv.getContext('2d');ctx.clearRect(0,0,cv.width,cv.height);const sc=Math.min(cv.width/img.width,cv.height/img.height);ctx.drawImage(img,(cv.width-img.width*sc)/2,(cv.height-img.height*sc)/2,img.width*sc,img.height*sc);if(!sigState.quick)sigState.quick={drawn:false};sigState.quick.drawn=true;updateSigHint(cv);};img.src=quickSignatureData;}
     }
+    updateQuickTotal();
     return;
   }
   /* §257 入力画面（店員用）：物と金額だけ入れる。決まったら「確定」でお客様画面へ */
@@ -13312,11 +13356,19 @@ function renderQuickBuyback(){
   updateQuickTotal();
 }
 window.quickInput=()=>{quickSyncRows();updateQuickTotal();};
+function quickInvoiceRegValid(v){return /^T?\d{13}$/.test(String(v||'').replace(/[０-９]/g,ch=>String.fromCharCode(ch.charCodeAt(0)-0xFEE0)).replace(/[Ｔｔ]/g,'T').replace(/[\s\-ー]/g,'').toUpperCase());}
+function quickInvoiceMissing(){
+  quickSyncInfo();
+  if(quickInfo.invoiceIssuer==='yes')return quickInvoiceRegValid(quickInfo.invoiceRegNumber)?[]:['適格請求書発行事業者の登録番号（T＋13桁）'];
+  if(quickInfo.invoiceIssuer==='no')return [];
+  return quickInfoRequired()?['適格請求書発行事業者かどうか（です／違います）']:[];
+}
 /* §253 税抜1万円以上の不足項目（画面でも先に全部出す） */
 function quickMissingInfo(){
   quickSyncInfo();
   const missing=[];
   if(!String(quickOptional.name||'').trim())missing.push('氏名');
+  if(!String(quickOptional.nameKana||'').trim())missing.push('氏名（カナ）'); /* §266 */
   if(String(quickInfo.postal||'').replace(/[^0-9]/g,'').length!==7)missing.push('郵便番号');
   if(!quickInfo.prefecture)missing.push('都道府県');
   if(!String(quickInfo.city||'').trim())missing.push('市区町村');
@@ -13326,6 +13378,7 @@ function quickMissingInfo(){
   const age=ageAtDateClient(quickInfo.birthDate,new Date().toISOString());
   if(age!=null&&age<18&&!quickInfo.guardian)missing.push('保護者同意書の確認');
   if(!quickInfo.idDocType||!quickInfo.idChecked)missing.push('本人確認（身分証の目視確認と書類の種類）');
+  for(const k of quickInvoiceMissing())missing.push(k); /* §265 */
   return missing;
 }
 function updateQuickTotal(){
@@ -13333,7 +13386,7 @@ function updateQuickTotal(){
   document.querySelectorAll('#quickRows .quickRow').forEach((el,i)=>{
     const r=quickRows[i]; if(!r)return;
     const lt=el.querySelector('.qLineTotal');
-    if(lt)lt.textContent='小計 '+yen((Math.max(0,Math.floor(Number(r.price)||0)))*(Math.max(1,Math.floor(Number(r.qty)||1))));
+    if(lt)lt.textContent='小計 '+yen((Math.max(0,Math.floor(Number(r.price)||0)))*quickBuyQty(r))+(quickDeclineQty(r)?'（やめる '+quickDeclineQty(r)+'点を除く）':'');
   });
   const tb=document.getElementById('quickTotalBox');
   if(tb)tb.innerHTML='<p style="font-size:28px;font-weight:900;margin:6px 0">合計（お支払い額） '+yen(total)+'</p>'
@@ -13346,13 +13399,14 @@ function updateQuickTotal(){
   if(g)g.classList.toggle('hidden',!(age!=null&&age<18));
   const mb=document.getElementById('quickMissingBox');
   if(mb&&need){let miss=quickMissingInfo();
-    if(quickStage==='info')miss=miss.filter(x=>x!=='氏名'&&!x.startsWith('本人確認')); /* §260 名前・目視確認はサインの後 */
-    mb.innerHTML=miss.length?'<div class="err">不足：'+esc(miss.join('・'))+'（全て揃うまで'+(quickStage==='info'?'サインへ進めません':'完了できません')+'）</div>'
-      :'<div class="ok">必要な項目は揃っています。'+(quickStage==='info'?'サインへ進めます。':'完了できます。')+'</div>';}
+    if(quickStage==='info')miss=miss.filter(x=>!x.startsWith('本人確認')&&!x.startsWith('適格請求書')); /* §264・§265 適格請求書は手順4、目視確認はサインの後 */
+    if(quickStage==='sign')miss=miss.filter(x=>!x.startsWith('本人確認'));
+    mb.innerHTML=miss.length?'<div class="err">不足：'+esc(miss.join('・'))+'（全て揃うまで'+(quickStage==='info'?'サインへ進めません':quickStage==='sign'?'次へ進めません':'完了できません')+'）</div>'
+      :'<div class="ok">必要な項目は揃っています。'+(quickStage==='info'?'サインへ進めます。':quickStage==='sign'?'次へ進めます。':'完了できます。')+'</div>';}
   else if(mb)mb.innerHTML='';
 }
-window.quickAddRow=()=>{quickSyncRows();if(quickRows.length>=50){msg('物は50行までです');return;}quickRows.push({name:'',qty:1,grade:'',price:'',photos:[]});renderQuickBuyback();};
-window.quickRemoveRow=i=>{quickSyncRows();quickRows.splice(i,1);if(!quickRows.length)quickRows=[{name:'',qty:1,grade:'',price:'',photos:[]}];renderQuickBuyback();};
+window.quickAddRow=()=>{quickSyncRows();if(quickRows.length>=50){msg('物は50行までです');return;}quickRows.push({name:'',qty:1,grade:'',price:'',photos:[],declineQty:0});renderQuickBuyback();};
+window.quickRemoveRow=i=>{quickSyncRows();quickRows.splice(i,1);if(!quickRows.length)quickRows=[{name:'',qty:1,grade:'',price:'',photos:[],declineQty:0}];renderQuickBuyback();};
 window.quickPhoto=async(i,input)=>{
   quickSyncRows();
   try{
@@ -13369,7 +13423,7 @@ window.quickRemovePhoto=(i,n)=>{
   if(!confirm('この写真を削除しますか？'))return;
   quickRows[i].photos.splice(n,1); renderQuickBuyback();
 };
-window.quickNext=()=>{quickDoneApp=null;quickStage='input';quickRows=[{name:'',qty:1,grade:'',price:'',photos:[]}];quickOptional={name:'',phone:'',note:''};quickInfo={postal:'',prefecture:'',city:'',addressLine:'',building:'',occupation:'',birthDate:'',idDocType:'',idChecked:false,guardian:false,shopName:null};quickSignatureData='';quickPayMethod='cash';quickBankDetail={code:'',name:'',branchCode:'',branch:'',type:'',number:'',holder:''};if(sigState.quick)sigState.quick.drawn=false;renderQuickBuyback();window.scrollTo(0,0);};
+window.quickNext=()=>{quickPostalLookupDigits='';quickDoneApp=null;quickStage='input';quickRows=[{name:'',qty:1,grade:'',price:'',photos:[],declineQty:0}];quickOptional={name:'',nameKana:'',phone:'',note:''};quickInfo={postal:'',prefecture:'',city:'',addressLine:'',building:'',occupation:'',birthDate:'',idDocType:'',idChecked:false,guardian:false,shopName:null,invoiceIssuer:'',invoiceRegNumber:''};quickSignatureData='';quickPayMethod='cash';quickBankDetail={code:'',name:'',branchCode:'',branch:'',type:'',number:'',holder:''};if(sigState.quick)sigState.quick.drawn=false;renderQuickBuyback();window.scrollTo(0,0);};
 /* 買取金額の明細・承諾書の印刷：完了前は入力中の内容で、完了後は記録の内容で
    いつも通りの査定結果票／確定票（お客様用＋店用）を出す */
 function quickPseudoApp(){
@@ -13380,12 +13434,13 @@ function quickPseudoApp(){
   return {
     number:'',method:'store',channel:'quick',quickBuyback:true,
     quickInfoRequired:quickInfoRequired(),status:'支払い完了',
-    customer:{name:custName.trim(),phone:(quickOptional.phone||'').trim(),note:(quickOptional.note||'').trim()},
-    items:quickRows.map(r=>({cardId:null,name:r.name.trim(),qty:Math.max(1,Math.floor(Number(r.qty)||1)),kind:'raw',taxMode:'incl'})),
-    assessmentItems:quickRows.map((r,i)=>({itemIndex:i,qty:Math.max(1,Math.floor(Number(r.qty)||1)),name:r.name.trim(),
+    customer:{name:custName.trim(),nameKana:String(quickOptional.nameKana||'').trim(),phone:(quickOptional.phone||'').trim(),note:(quickOptional.note||'').trim()},
+    /* §261 やめる分は紙・記録に入れない（買取分だけ） */
+    items:quickRows.filter(r=>quickBuyQty(r)>0).map(r=>({cardId:null,name:r.name.trim(),qty:quickBuyQty(r),kind:'raw',taxMode:'incl'})),
+    assessmentItems:quickRows.filter(r=>quickBuyQty(r)>0).map((r,i)=>({itemIndex:i,qty:quickBuyQty(r),name:r.name.trim(),
       grade:r.grade||'',price:Math.max(0,Math.floor(Number(r.price)||0)),note:'',photos:r.photos.slice(),returnStatus:null,declineQty:0})),
     totalAmount:total,payableAmount:total,taxMode:'incl',taxAmount:0,rankBonusPercent:0,
-    invoiceIssuer:null,invoiceRegNumber:'',acceptedAt:null,signature:null,paperSignedAt:null,tabletSignedAt:null,
+    invoiceIssuer:quickInfo.invoiceIssuer==='yes'?true:quickInfo.invoiceIssuer==='no'?false:null,invoiceRegNumber:quickInfo.invoiceIssuer==='yes'?String(quickInfo.invoiceRegNumber||'').trim():'',acceptedAt:null,signature:null,paperSignedAt:null,tabletSignedAt:null,
     createdAt:new Date().toISOString(),paidAt:null,paidAmount:null,coupon:null,couponNote:'',
   };
 }
@@ -13397,15 +13452,15 @@ window.printQuickSheet=final=>{
   const shopName=showShopName?(adminData&&adminData.settings&&adminData.settings.shopName):null;
   const nowText=new Date().toLocaleString('ja-JP');
   if(final){
-    msg('承諾書の印刷ページを開きました。A4で2枚印刷してください（1枚目＝お客様用、2枚目＝店用・サイン欄あり）。サインは任意です',1);
+    msg('承諾書の印刷ページを開きました。A4で2枚印刷してください（1枚目＝お客様用、2枚目＝店用）。紙にサイン欄はありません。サインは画面で任意です',1);
     printAssessmentSheetsPdf([
-      {app,shopName,nowText,opts:{copyLabel:'お客様用',signature:false,final:true}},
-      {app,shopName,nowText,opts:{copyLabel:'店用',signature:true,final:true}},
+      {app,shopName,nowText,opts:{copyLabel:'お客様用',final:true}},
+      {app,shopName,nowText,opts:{copyLabel:'店用',final:true}},
     ],'承諾書（確定票）',assessmentSheetFinalHtml(app,shopName,nowText));
   }else{
     msg('買取金額の明細の印刷ページを開きました。A4で1枚印刷してください',1);
-    printAssessmentSheetsPdf([{app,shopName,nowText,opts:{signature:false,final:true}}],'買取金額の明細',
-      assessmentSheetHtml(app,shopName,nowText,{signature:false,final:true}));
+    printAssessmentSheetsPdf([{app,shopName,nowText,opts:{final:true}}],'買取金額の明細',
+      assessmentSheetHtml(app,shopName,nowText,{final:true}));
   }
 };
 /* §258 目視確認の画面で、希望があればお渡し用の明細だけを印刷できる。
@@ -13421,7 +13476,7 @@ window.printQuickCustomerSheet=()=>{
   const showShopName=quickInfo.shopName!=null?quickInfo.shopName:(!adminData||!adminData.settings||adminData.settings.quickSheetShopName!==false);
   const shopName=showShopName?(adminData&&adminData.settings&&adminData.settings.shopName):null;
   const nowText=new Date().toLocaleString('ja-JP');
-  const opts={signature:false,final:true,showSignature:true};
+  const opts={final:true}; /* §262 紙にサイン欄・サイン画像なし */
   msg('明細の印刷ページを開きました。A4で1枚印刷してください。印刷しなくても完了できます',1);
   printAssessmentSheetsPdf([{app,shopName,nowText,opts}],'買取金額の明細',
     assessmentSheetHtml(app,shopName,nowText,opts));
@@ -13434,9 +13489,10 @@ window.completeQuickBuyback=async()=>{
   const payMethod=need&&quickPayMethod==='bank'?'bank':'cash';
   if(payMethod==='bank'){const miss=bankDetailMissingClient(quickBankDetail);
     if(miss.length){msg('振込先の'+miss.join('・')+'を入力してください');return;}}
-  const body={items:rows.map(r=>({name:r.name.trim(),qty:Number(r.qty),grade:r.grade||'',price:Number(r.price),photos:r.photos.slice(0,6)})),
+  const body={items:rows.filter(r=>quickBuyQty(r)>0).map(r=>({name:r.name.trim(),qty:quickBuyQty(r),grade:r.grade||'',price:Number(r.price),photos:r.photos.slice(0,6)})), /* §261 やめる分は記録に入らない */
     paymentMethod:payMethod,bankDetail:payMethod==='bank'?quickBankDetail:undefined,
-    customer:{name:(quickOptional.name||'').trim(),phone:(quickOptional.phone||'').trim(),note:(quickOptional.note||'').trim()}};
+    invoiceIssuer:quickInfo.invoiceIssuer||'',invoiceRegNumber:quickInfo.invoiceIssuer==='yes'?String(quickInfo.invoiceRegNumber||'').trim():'', /* §265 */
+    customer:{name:(quickOptional.name||'').trim(),nameKana:String(quickOptional.nameKana||'').trim(),phone:(quickOptional.phone||'').trim(),note:(quickOptional.note||'').trim()}};
   if(need){
     body.customer={...body.customer,name:(quickOptional.name||'').trim(),postal:String(quickInfo.postal||'').trim(),prefecture:quickInfo.prefecture,
       city:String(quickInfo.city||'').trim(),addressLine:String(quickInfo.addressLine||'').trim(),building:String(quickInfo.building||'').trim(),
@@ -13460,9 +13516,9 @@ window.completeQuickBuyback=async()=>{
     const r=await api('/api/admin/quick-buyback',{method:'POST',headers:aHead(),body:JSON.stringify(body)});
     quickDoneApp=r.application;
     quickStage='input';
-    quickRows=[{name:'',qty:1,grade:'',price:'',photos:[]}];
-    quickOptional={name:'',phone:'',note:''};
-    quickInfo={postal:'',prefecture:'',city:'',addressLine:'',building:'',occupation:'',birthDate:'',idDocType:'',idChecked:false,guardian:false,shopName:null};
+    quickRows=[{name:'',qty:1,grade:'',price:'',photos:[],declineQty:0}];
+    quickOptional={name:'',nameKana:'',phone:'',note:''};
+    quickInfo={postal:'',prefecture:'',city:'',addressLine:'',building:'',occupation:'',birthDate:'',idDocType:'',idChecked:false,guardian:false,shopName:null,invoiceIssuer:'',invoiceRegNumber:''};
     quickSignatureData='';quickPayMethod='cash';quickBankDetail={code:'',name:'',branchCode:'',branch:'',type:'',number:'',holder:''};
     if(sigState.quick)sigState.quick.drawn=false;
     const doneMsg='ちょっとだけ買取が完了しました（'+r.application.number+'／'+yen(r.cashPayoutAmount)+'・'+(r.application.paymentMethod==='bank'?'振込待ち':'現金')+'）。'
