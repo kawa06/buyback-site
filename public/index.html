@@ -10721,9 +10721,10 @@ $('#eMarketBtn').onclick=async()=>{
     if(r.snkrdunk)h+='<p style="margin:2px 0"><b>スニダン最安値 '+yen(r.snkrdunk.lowPrice)+'</b>（出品'+r.snkrdunk.offerCount+'件） <a href="'+escAttr(r.snkrdunk.url)+'" target="_blank" rel="noopener">商品ページ</a></p>';
     else if(r.snkrdunkError)h+='<p style="margin:2px 0" class="mut">スニダン：取れませんでした（'+esc(r.snkrdunkError)+'）</p>';
     else h+='<p style="margin:2px 0" class="mut">スニダン：商品URLを入れると最安値が出ます</p>';
-    if(r.mercari&&r.mercari.sold)h+='<p style="margin:2px 0"><b>メルカリ売れた価格 中央 '+yen(r.mercari.sold.median)+'</b>（最安 '+yen(r.mercari.sold.min)+'／最高 '+yen(r.mercari.sold.max)+'／直近'+r.mercari.sold.count+'件）'+(r.mercari.onSaleMin?' 販売中最安 '+yen(r.mercari.onSaleMin):'')+' <a href="'+escAttr(r.mercari.searchUrl)+'" target="_blank" rel="noopener">検索結果</a></p>';
+    h+=marketLatestHtml(r.latest); /* §256 素体・PSA10の最新売れた価格 */
+    if(r.mercari)h+='<p style="margin:2px 0" class="mut">メルカリ販売中'+(r.mercari.onSaleMin?'最安 '+yen(r.mercari.onSaleMin):'')+' <a href="'+escAttr(r.mercari.searchUrl)+'" target="_blank" rel="noopener">売れた検索結果</a></p>';
     else if(r.mercariError)h+='<p style="margin:2px 0" class="mut">メルカリ：取れませんでした（'+esc(r.mercariError)+'）</p>';
-    h+='<p class="mut" style="margin:2px 0">'+(r.cached?'前に調べた結果です（6時間以内）':'今調べた結果です')+'。参考表示だけです。</p></div>';
+    h+='<p class="mut" style="margin:2px 0">'+(r.cached?'前に調べた結果です（1時間以内）':'今調べた結果です')+'。参考表示だけです。</p></div>';
     box.innerHTML=h;
   }catch(e){box.innerHTML='<p style="color:#c00">'+esc(e.message)+'</p>';}
   btn.disabled=false;
@@ -12876,6 +12877,40 @@ function quickSyncRows(){
    取れなかったときは画面に分かる表示を出し、失敗はキャッシュしない。
    選んだときの入れ方は画面ごとに onPick で決める。写真は相手サイトの画像URLをそのまま表示する */
 const marketCandTimers={}; const marketCandCache={}; const marketCandSeq={};
+/* §256 素体・PSA10の一番最新の売れた価格。前の1.5倍以上かつ500円以上高いと警告（止めない） */
+function marketLatestLine(label,x){
+  if(!x)return '<p style="margin:2px 0" class="mut">'+label+'：最新の売れた価格が見つかりませんでした</p>';
+  const d=x.date?new Date(x.date):null;
+  const ds=d&&!isNaN(d)?(d.getMonth()+1)+'/'+d.getDate():'';
+  let h='<p style="margin:2px 0"><b>'+label+' 最新 '+yen(x.price)+'</b>'+(ds?'（'+ds+'）':'')
+    +(x.prevPrice?' <span class="mut">前 '+yen(x.prevPrice)+'</span>':'')+'</p>';
+  if(x.warning)h+='<p style="margin:2px 0;color:#c8102e;font-weight:800">⚠ 前の価格よりかなり高いです（'+(x.ratio?x.ratio+'倍':'')+'）。参考価格として注意してください。</p>';
+  return h;
+}
+function marketLatestHtml(latest){
+  if(!latest)return '';
+  let h='<div style="border-top:1px solid var(--line);margin-top:6px;padding-top:6px"><b>一番最新の売れた価格</b>';
+  if(latest.snkrdunk){h+='<p style="margin:4px 0 0" class="mut">スニダン</p>'+marketLatestLine('素体（A）',latest.snkrdunk.raw)+marketLatestLine('PSA10',latest.snkrdunk.psa10);}
+  if(latest.mercari){h+='<p style="margin:4px 0 0" class="mut">メルカリ</p>'+marketLatestLine('素体',latest.mercari.raw)+marketLatestLine('PSA10',latest.mercari.psa10);}
+  return h+'</div>';
+}
+async function marketLatestShow(box,c){
+  if(!box||!c)return;
+  const id=box.id||'';
+  const target=()=>document.getElementById(id)||box;
+  let el=target(); if(!el||!el.isConnected)return;
+  el.insertAdjacentHTML('beforeend','<p class="mut marketLatestLoading" style="margin:6px 0">素体・PSA10の最新の売れた価格を調べています…</p>');
+  try{
+    const r=await api('/api/admin/market-latest',{method:'POST',headers:aHead(),body:JSON.stringify({keyword:c.name,url:c.source==='snkrdunk'?c.url:''})});
+    el=target(); if(!el||!el.isConnected)return;
+    el.querySelectorAll('.marketLatestLoading').forEach(x=>x.remove());
+    el.insertAdjacentHTML('beforeend',marketLatestHtml(r));
+  }catch(e){
+    el=target(); if(!el||!el.isConnected)return;
+    el.querySelectorAll('.marketLatestLoading').forEach(x=>x.remove());
+    el.insertAdjacentHTML('beforeend','<p class="mut" style="margin:6px 0">最新の売れた価格を取れませんでした（'+esc(e.message)+'）</p>');
+  }
+}
 function marketCandHtml(list,onclickName){
   if(!list.length)return '';
   return list.map((c,n)=>'<button type="button" class="btn" style="width:100%;text-align:left;font-size:16px;padding:10px 12px;margin-top:6px;display:flex;gap:10px;align-items:center" onmousedown="event.preventDefault()" onclick="'+onclickName+'('+n+')">'
@@ -12912,7 +12947,7 @@ function marketCandSchedule(key,keyword,box,onPick){
       const why=[data.snkrdunkError?'スニダン：'+data.snkrdunkError:'',data.mercariError?'メルカリ：'+data.mercariError:''].filter(Boolean).join('／');
       box.innerHTML='<p class="mut" style="margin:6px 0">スニダン・メルカリのカード候補が見つかりませんでした。カード名をもう少し入れてみてください。'+(why?'<br>（'+esc(why)+'）':'')+'</p>';
     }
-    window['marketCandPick_'+key.replace(/[^A-Za-z0-9]/g,'_')]=(n)=>{const c=(box._marketList||[])[n]; if(c&&box._marketOnPick)box._marketOnPick(c);};
+    window['marketCandPick_'+key.replace(/[^A-Za-z0-9]/g,'_')]=(n)=>{const c=(box._marketList||[])[n]; if(c&&box._marketOnPick){box._marketOnPick(c); marketLatestShow(box,c);}}; /* §256 選んだら最新価格も出す */
   },400);
 }
 
