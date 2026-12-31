@@ -1744,7 +1744,7 @@ function rankFor(memberId) {
 /* 項目別の口座情報（マイページで項目ごとに登録する） */
 function defaultBankDetail() { return { code: '', name: '', branchCode: '', branch: '', type: '', number: '', holder: '' }; }
 /* 振込先の項目別入力（§232）：銀行コード・銀行名・支店番号・支店名・口座種別・口座番号・名義。
-   郵送買取では必須（支店名だけ任意）。店頭・登録時は任意だが、入力する場合は形式を検証する */
+   郵送買取では必須（支店名も必須）。店頭・登録時は任意だが、入力する場合は支店名を含め全項目必須（§234） */
 function parseBankDetail(src) {
   const o = (src && typeof src === 'object') ? src : {};
   const clean = (v) => String(v == null ? '' : v).replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, 100);
@@ -1763,10 +1763,22 @@ function bankDetailMissing(bd) {
   if (!d.code && !d.name) missing.push('銀行');
   else if (!/^\d{4}$/.test(d.code || '')) missing.push('銀行コード（4桁）');
   if (!/^\d{3}$/.test(d.branchCode || '')) missing.push('支店番号（3桁）');
+  if (!String(d.branch || '').trim()) missing.push('支店名');
   if (!d.type) missing.push('口座種別');
   if (!d.number) missing.push('口座番号');
   if (!d.holder) missing.push('口座名義');
   return missing;
+}
+/* 振込先が任意の場面（会員登録・マイページ）でも、入力する場合は支店名を含め全項目必須（§234）。
+   全て空欄なら未入力として通す。成功時は {value}、失敗時は {error} */
+function validateOptionalBankDetail(src) {
+  const parsed = parseBankDetail(src);
+  if (parsed.error) return parsed;
+  if (Object.values(parsed.value).some((v) => String(v || '').trim())) {
+    const missing = bankDetailMissing(parsed.value);
+    if (missing.length) return { error: '振込先の' + missing.join('・') + 'を入力してください（振込先を入力する場合は全項目必須です）' };
+  }
+  return parsed;
 }
 /* 本人確認ステータス（none=未提出 / pending=確認待ち / verified=確認済み / rejected=却下） */
 function defaultIdVerify() { return { status: 'none', docType: '', submittedAt: '', verifiedAt: '', method: '', rejectNote: '' }; }
@@ -2371,11 +2383,45 @@ function resolvePaymentMethod(app, value, defaultMethod) {
    申込側に既に入っている場合は上書きしない。未登録のままでも止めない（従来どおり振込待ち） */
 function importMemberBankForTransfer(app, paymentMethod) {
   if (paymentMethod !== 'bank' || !app.customer) return;
-  if (String(app.customer.bank || '').trim()) return;
   const mem = app.memberId ? db.members.find((x) => x.id === app.memberId) : null;
   if (!mem) return;
-  const bank = String(mem.bank || '').trim() || composeBank(mem.bankDetail);
+  const memDetail = parseBankDetail(mem.bankDetail).value || defaultBankDetail();
+  const appDetail = parseBankDetail(app.customer.bankDetail).value || defaultBankDetail();
+  if (!Object.values(appDetail).some((v) => String(v || '').trim()) && Object.values(memDetail).some((v) => String(v || '').trim()))
+    app.customer.bankDetail = memDetail;
+  if (String(app.customer.bank || '').trim()) return;
+  const bank = String(mem.bank || '').trim() || composeBank(memDetail);
   if (bank) app.customer.bank = bank;
+}
+/* 店頭タブレットで振込を選んだとき（§233）：その場で入力してもらった振込先
+   （項目別）を受け取り、申込と会員プロフィールの両方へ保存する。
+   入力が無い場合は登録済み（申込スナップショット／会員）の振込先を使い、
+   どちらにも無ければ振込待ちに進めない。現金のときは何もしない。
+   成功したら null、失敗したらエラー文を返す。承諾を記録する前に呼ぶこと
+   （エラー時にサインだけ保存される状態を作らない） */
+function applyTabletBankDetail(app, paymentMethod, src) {
+  if (paymentMethod !== 'bank' || !app.customer) return null;
+  const hasInput = src && typeof src === 'object' && Object.values(src).some((v) => String(v == null ? '' : v).trim());
+  if (hasInput) {
+    const parsed = parseBankDetail(src);
+    if (parsed.error) return parsed.error;
+    const missing = bankDetailMissing(parsed.value);
+    if (missing.length) return '振込先の' + missing.join('・') + 'を入力してください';
+    app.customer.bankDetail = parsed.value;
+    app.customer.bank = composeBank(parsed.value);
+    const mem = app.memberId ? db.members.find((x) => x.id === app.memberId) : null;
+    if (mem) { mem.bankDetail = { ...parsed.value }; mem.bank = app.customer.bank; }
+    return null;
+  }
+  importMemberBankForTransfer(app, paymentMethod);
+  const regDetail = parseBankDetail(app.customer.bankDetail).value || defaultBankDetail();
+  if (Object.values(regDetail).some((v) => String(v || '').trim())) {
+    const regMissing = bankDetailMissing(regDetail);
+    if (regMissing.length) return '振込先の' + regMissing.join('・') + 'を入力してください';
+    return null;
+  }
+  if (String(app.customer.bank || '').trim()) return null;
+  return '振込先が未登録です。タブレット画面でお客様に振込先を入力してもらってください';
 }
 /* 承諾後の状態を支払い方法で決める。現金＝その場で支払い完了（振込写真不要）、
    振込＝成立・振込待ち（後で振込写真で完了）。全明細が辞める分なら返送済みで終了。
@@ -3969,14 +4015,16 @@ route('POST', '/api/member/register', async (req, res) => {
   // 職業・生年月日（§158）は登録時は任意（買取申込時に必須）。入力があれば検証する
   const ledger = parseLedgerInfo(b, false);
   if (ledger.error) return send(res, 400, { ok: false, error: ledger.error });
+  const regBank = validateOptionalBankDetail(b.bankDetail);
+  if (regBank.error) return send(res, 400, { ok: false, error: regBank.error });
   // 住所・振込先は登録時は任意（買取申込時に必須。登録後マイページから登録・変更できる）。
   // パスワードは仮登録の時点ですぐハッシュ化し、平文は保持・送信・記録しない
   const profile = {
     name: String(b.name).trim().slice(0, 100), nickname: nick.value || '', email, phone: String(b.phone).trim().slice(0, 30),
     address: typeof b.address === 'string' ? b.address.trim() : '',
     ...addressDetailOf(b),
-    bank: composeBank((parseBankDetail(b.bankDetail).value) || {}) || (typeof b.bank === 'string' ? b.bank.trim() : ''),
-    bankDetail: parseBankDetail(b.bankDetail).value || defaultBankDetail(),
+    bank: composeBank(regBank.value) || (typeof b.bank === 'string' ? b.bank.trim() : ''),
+    bankDetail: regBank.value,
     occupation: ledger.occupation, birthDate: ledger.birthDate,
     passHash: hashPassword(b.password), agreedAt: new Date().toISOString(),
   };
@@ -4011,6 +4059,12 @@ route('PUT', '/api/member/profile', async (req, res) => {
     }, false);
     if (newLedger.error) return send(res, 400, { ok: false, error: newLedger.error });
   }
+  let newBankDetail = null;
+  if (b.bankDetail !== undefined) {
+    const parsedBd = validateOptionalBankDetail(b.bankDetail);
+    if (parsedBd.error) return send(res, 400, { ok: false, error: parsedBd.error });
+    newBankDetail = parsedBd.value;
+  }
   if (nick.value !== undefined) m.nickname = nick.value;
   if (b.rankingOptOut !== undefined) m.rankingOptOut = b.rankingOptOut;
   if (newName !== undefined) m.name = newName;
@@ -4018,10 +4072,8 @@ route('PUT', '/api/member/profile', async (req, res) => {
   if (newLedger) { m.occupation = newLedger.occupation; m.birthDate = newLedger.birthDate; }
   if (b.address !== undefined || ADDRESS_FIELDS.some((k) => b[k] !== undefined)) applyAddressInput(m, b);
   // 項目別の口座情報が送られたらそちらを正とし、従来の bank 文字列も合成して同期する
-  if (b.bankDetail !== undefined) {
-    const parsedBd = parseBankDetail(b.bankDetail);
-    if (parsedBd.error) return send(res, 400, { ok: false, error: parsedBd.error });
-    m.bankDetail = parsedBd.value;
+  if (newBankDetail !== null) {
+    m.bankDetail = newBankDetail;
     m.bank = composeBank(m.bankDetail);
   } else if (b.bank !== undefined) {
     m.bank = String(b.bank).trim();
@@ -6659,7 +6711,7 @@ route('POST', '/api/admin/members/:memberId/applications', async (req, res, p) =
     invoiceIssuer: b.invoiceIssuer, invoiceRegNumber: b.invoiceRegNumber,
     items: Array.isArray(b.items) ? b.items : [],
     freeItems: Array.isArray(b.freeItems) ? b.freeItems : [],
-    customer: { name: m.name, phone: m.phone, email: m.email, address: m.address || '', ...addressDetailOf(m), bank: m.bank || '', note, occupation: ledger.occupation, birthDate: ledger.birthDate },
+    customer: { name: m.name, phone: m.phone, email: m.email, address: m.address || '', ...addressDetailOf(m), bank: m.bank || '', bankDetail: m.bankDetail || defaultBankDetail(), note, occupation: ledger.occupation, birthDate: ledger.birthDate },
   }, m.id, 'admin-store');
   if (error) return send(res, 400, { ok: false, error });
   send(res, 200, { ok: true, number: app.number, application: { ...app, payableAmount: payableAmount(app), memberNumber: m.memberNumber || '' } });
@@ -6836,6 +6888,8 @@ route('POST', '/api/admin/applications/:id/accept-tablet', async (req, res, p) =
   const declined = (app.assessmentItems || []).map((x, i) => ({ x, i })).filter(({ x }) => x.returnStatus);
   const unconfirmed = declined.filter(({ x, i }) => x.returnStatus !== '返送済み' && !confirmed.has(i));
   if (unconfirmed.length) return send(res, 400, { ok: false, error: `辞めるカードを返したか確認してください（未確認 ${unconfirmed.reduce((n, { x }) => n + assessDeclineQty(x), 0)} 枚）` });
+  const bankErr = applyTabletBankDetail(app, pm.method, b.bankDetail);
+  if (bankErr) return send(res, 400, { ok: false, error: bankErr });
   const err = applySignatureAccept(app, b.signature, pm.method);
   if (err) return send(res, 400, { ok: false, error: err });
   for (const { x } of declined) x.returnStatus = '返送済み';
