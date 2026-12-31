@@ -2250,7 +2250,7 @@ function ledgerInfoRequired(app) {
    本人確認（店頭は目視確認の書類種別＋記録、郵送は身分証画像の提出）・
    買取物の内容（品名・個数・金額）・未成年は保護者同意。
    申込スナップショットを優先し、空欄は会員情報で補う。取引日時は完了時に記録される */
-function ledgerMissingAll(app) {
+function ledgerMissingAll(app, visualOverride) {
   const missing = [];
   if (!app) return missing;
   const cust = app.customer || {};
@@ -2272,7 +2272,7 @@ function ledgerMissingAll(app) {
   for (const k of ledgerMissingOf(ledgerSrc)) missing.push(k);
   const idStatus = memOk && memOk.idVerify ? memOk.idVerify.status : 'none';
   if (app.method === 'store') {
-    const visualOk = app.idVisualCheck && app.idVisualCheck.checkedAt && ID_DOC_TYPES.includes(app.idVisualCheck.docType);
+    const visualOk = visualOverride || (app.idVisualCheck && app.idVisualCheck.checkedAt && ID_DOC_TYPES.includes(app.idVisualCheck.docType));
     if (!visualOk && !['pending', 'verified'].includes(idStatus)) missing.push('本人確認（身分証の目視確認と書類の種類）');
   } else if (!['pending', 'verified'].includes(idStatus)) {
     missing.push('本人確認書類の画像提出');
@@ -2286,15 +2286,16 @@ function ledgerMissingAll(app) {
   if ((app.minor || (age != null && age < 18)) && !app.guardianConsentCheckedAt) missing.push('保護者同意書の確認');
   return missing;
 }
-function ledgerGateError(app) {
-  /* §253 税抜1万円以上は不足項目を全部まとめて示し、揃うまで完了できない */
+function ledgerGateError(app, visualOverride) {
+  /* §253 税抜1万円以上は不足項目を全部まとめて示し、揃うまで完了できない。
+     §257 目視確認を完了時に一緒に送る場合は visualOverride で判定する */
   if (ledgerInfoRequired(app)) {
-    const missing = ledgerMissingAll(app);
+    const missing = ledgerMissingAll(app, visualOverride);
     if (missing.length)
       return '合計が税抜1万円以上のため、古物商の帳簿に必要な項目が揃うまで完了できません（不足：' + missing.join('・') + '）。管理画面で入力・記録してから完了してください';
     return null;
   }
-  if (!idMeasureRecorded(app)) {
+  if (!visualOverride && !idMeasureRecorded(app)) {
     return app && app.method === 'store'
       ? '本人確認の目視確認が未記録です。身分証の原本を見て、管理画面で「目視で確認した」を記録してから完了してください（画像提出は不要です）'
       : '本人確認書類の提出が確認できません。郵送買取は本人確認書類の画像提出が必要です';
@@ -7843,8 +7844,10 @@ route('POST', '/api/admin/applications/:id/accept-tablet', async (req, res, p) =
   if (app.method !== 'store') return send(res, 400, { ok: false, error: 'タブレット完結フローは店頭買取のみです。郵送買取はお客様のサイン承諾を使ってください' });
   if (app.status !== '査定額提示済み') return send(res, 400, { ok: false, error: '査定額の提示後にのみタブレットで承諾できます' });
   if (hasNothingToBuy(app)) return send(res, 400, { ok: false, error: '買取する物が無いためサインは不要です。身分証で本人確認して「身分証を確認して返却完了にする」を押してください' });
-  { const gate = ledgerGateError(app); if (gate) return send(res, 400, { ok: false, code: 'ledger-required', error: gate, missing: ledgerInfoRequired(app) ? ledgerMissingAll(app) : [], taxExcluded: appTaxExcluded(app) }); }
   const b = await readBody(req);
+  /* §257 目視確認はサイン後の最後にチェックして、完了と一緒に送る */
+  const visualNow = b.idVisualChecked === true && ID_DOC_TYPES.includes(b.idDocType);
+  { const gate = ledgerGateError(app, visualNow); if (gate) return send(res, 400, { ok: false, code: 'ledger-required', error: gate, missing: ledgerInfoRequired(app) ? ledgerMissingAll(app, visualNow) : [], taxExcluded: appTaxExcluded(app) }); }
   if (app.status !== '査定額提示済み') return send(res, 409, { ok: false, code: 'conflict', error: '他のスタッフが先に処理しました（状態：' + app.status + '）。二重に完了はしていません。画面を更新して確認してください' });
   if (!checkAssessLock(req, res, app)) return;
   const pm = resolvePaymentMethod(app, b.paymentMethod, 'cash');
@@ -7859,6 +7862,8 @@ route('POST', '/api/admin/applications/:id/accept-tablet', async (req, res, p) =
   if (bankErr) return send(res, 400, { ok: false, error: bankErr });
   const err = applySignatureAccept(app, b.signature, pm.method);
   if (err) return send(res, 400, { ok: false, error: err });
+  if (visualNow) app.idVisualCheck = { docType: b.idDocType, checkedAt: new Date().toISOString(),
+    checkedBy: (req.adminActor && req.adminActor.name) || '' };
   for (const { x } of declined) x.returnStatus = '返送済み';
   app.tabletSignedAt = app.acceptedAt;
   app.paperCopyChoice = b.paperNeeded ? 'customer-and-shop' : 'shop-only';
@@ -7964,6 +7969,18 @@ route('POST', '/api/admin/quick-buyback', async (req, res) => {
   if (!(total > 0)) return send(res, 400, { ok: false, error: '合計が0円のため買取できません。金額を入力してください' });
   const taxExcluded = total - Math.floor(total * 10 / 110);
   const infoRequired = taxExcluded >= 10000;
+  /* §257 税抜1万円超はサイン後に現金／振込を選べる。振込は口座入力必須で振込待ちになる */
+  const paymentMethod = b.paymentMethod === 'bank' ? 'bank' : 'cash';
+  if (paymentMethod === 'bank' && !infoRequired)
+    return send(res, 400, { ok: false, error: '振込は税抜1万円以上のときに選べます' });
+  let bankDetail = defaultBankDetail();
+  if (paymentMethod === 'bank') {
+    const parsed = parseBankDetail(b.bankDetail);
+    if (parsed.error) return send(res, 400, { ok: false, error: parsed.error });
+    const miss = bankDetailMissing(parsed.value);
+    if (miss.length) return send(res, 400, { ok: false, error: '振込先の' + miss.join('・') + 'を入力してください', missing: miss });
+    bankDetail = parsed.value;
+  }
   let customer = { name: '', phone: '', email: '', address: '', postal: '', prefecture: '', city: '', addressLine: '', building: '', bank: '', note: '', occupation: '', birthDate: '' };
   /* §241 税抜1万円未満でも名前などは任意で入れられる（必須にはしない）。
      入力した分だけ記録と紙に出る。入力しなければ今まで通り空白 */
@@ -7994,7 +8011,7 @@ route('POST', '/api/admin/quick-buyback', async (req, res) => {
       return send(res, 400, { ok: false, code: 'quick-info-required', taxExcluded, infoRequired: true,
         error: '合計が税抜1万円以上のため、古物商の帳簿に必要な項目が揃うまで完了できません（不足：' + missing.join('・') + '。会員登録は不要です）', missing });
     if (minor) guardianConsentCheckedAt = new Date().toISOString();
-    customer = { name, phone: optionalInfo.phone, email: '', address: composeAddress(addr), ...addr, bank: '', note: optionalInfo.note, occupation: ledger.occupation, birthDate: ledger.birthDate };
+    customer = { name, phone: optionalInfo.phone, email: '', address: composeAddress(addr), ...addr, bank: composeBank(bankDetail), bankDetail, note: optionalInfo.note, occupation: ledger.occupation, birthDate: ledger.birthDate };
     idVisualCheck = { docType: b.idDocType, checkedAt: new Date().toISOString(),
       checkedBy: (req.adminActor && req.adminActor.name) || '' };
   }
@@ -8060,15 +8077,15 @@ route('POST', '/api/admin/quick-buyback', async (req, res) => {
     completedBy: { role: actor.role || '', id: actor.id || '', name: actor.name || '' },
   };
   db.applications.push(app);
-  applyAcceptedPayment(app, 'cash', now); // 現金で支払い完了＋在庫連携（通常の買取記録と同じ）
+  applyAcceptedPayment(app, paymentMethod, now); // 現金＝支払い完了＋在庫連携／振込＝振込待ち（§257）
   saveNow(); // 完了は応答前にDBへ確実に書く
   const drawerJob = maybeKickDrawerForCashBuyback(app);
   ensureCashRegister();
   const cashPayoutAmount = app.paidAmount != null ? app.paidAmount : payableAmount(app);
-  const cashDenominationPrompt = !!db.settings.cashRegister.denominationPromptOnCashBuyback
+  const cashDenominationPrompt = paymentMethod === 'cash' && !!db.settings.cashRegister.denominationPromptOnCashBuyback
     && cashPayoutAmount > 0
     && !db.cashEntries.some((e) => e.type === 'buyback-payout' && e.applicationId === app.id);
-  req.adminLogNote = 'ちょっとだけ買取完了（' + number + '／合計' + total.toLocaleString('ja-JP') + '円／'
+  req.adminLogNote = 'ちょっとだけ買取完了（' + number + '／合計' + total.toLocaleString('ja-JP') + '円／' + (paymentMethod === 'bank' ? '振込待ち／' : '現金／')
     + (infoRequired ? '税抜1万円以上・本人確認記録あり' : (optionalInfo.name || optionalInfo.phone || optionalInfo.note) ? '税抜1万円未満・任意入力あり' : '税抜1万円未満・情報なし') + '）';
   send(res, 200, { ok: true, drawerKickQueued: !!drawerJob, cashDenominationPrompt, cashPayoutAmount,
     taxExcluded, infoRequired, application: { ...app, payableAmount: payableAmount(app) } });
