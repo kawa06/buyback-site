@@ -74,6 +74,12 @@ html.shop-admin-boot #view-admin{display:block!important}/* タブレット完�
 .tfReturnToggle{width:100%;min-height:72px;margin-top:18px;font-size:21px;font-weight:800;border:3px solid var(--line);border-radius:14px;background:#fff;cursor:pointer;font:inherit;touch-action:manipulation}
 .tfReturnToggle.on{border-color:#0a7d4f;background:#e6f4ea;color:#137333}
 .tfHint{text-align:center;color:var(--mut);font-size:16px;margin:10px 0 0}
+.tfBankBox{border:3px solid #c8102e;border-radius:16px;padding:18px;margin-top:18px;background:#fff8f9}
+.tfBankBox h3{font-size:24px;margin:0 0 8px}
+.tfBankBox label{font-size:17px;font-weight:700}
+.tfBankBox input,.tfBankBox select{font-size:20px;padding:14px;min-height:56px;box-sizing:border-box}
+.tfBankConfirm{font-size:21px;line-height:1.7;background:#fff;border:2px solid var(--line);border-radius:12px;padding:14px 16px;word-break:break-all}
+.tfBankNote{font-size:17px;line-height:1.6;color:#8a1020;font-weight:700;margin:12px 0 0}
 .tfSigCanvas{display:block;width:100%;height:min(46dvh,440px);border:3px solid #bbb;border-radius:14px;background:#fff;touch-action:none;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 .tfDone{max-width:640px;margin:24px auto;text-align:center}
 .tfDoneMark{width:96px;height:96px;margin:0 auto 16px;border-radius:50%;background:#e6f4ea;color:#137333;font-size:56px;line-height:96px;font-weight:800}
@@ -3659,6 +3665,8 @@ function finishRegistration(r){
 initStaticAddressFields();
 $('#regBtn').onclick=async()=>{
   if(!$('#rAgree').checked){msg('利用規約とプライバシーポリシーへの同意が必要です');return;}
+  const regBankMissing=bankDetailInputMissingClient(readBankDetail('r'));
+  if(regBankMissing.length){msg('振込先の'+regBankMissing.join('・')+'を入力してください（振込先を入力する場合は全項目必須です）');return;}
   try{
     const r=await api('/api/member/register',{method:'POST',body:JSON.stringify({name:$('#rName').value,nickname:$('#rNickname').value,email:$('#rEmail').value.trim(),phone:$('#rPhone').value,...readAddressFields('r'),bank:composeBankClient(readBankDetail('r')),bankDetail:readBankDetail('r'),occupation:occValue('rOccupation'),birthDate:$('#rBirthDate').value,password:$('#rPass').value,agreed:true})});
     if(r.verificationRequired){msg('認証コードをメールで送りました',1);showRegVerify(r.email,r.resendAfterSeconds);return;}
@@ -3921,7 +3929,7 @@ function bankFieldsHtml(prefix,required){
     <div style="position:relative"><input id="${prefix}BankName" autocomplete="off" placeholder="例：みずほ／0001／ミズホ"><div id="${prefix}BankSuggest" class="hidden" style="position:absolute;left:0;right:0;top:100%;background:#fff;border:1px solid #ccc;border-radius:8px;z-index:50;max-height:260px;overflow:auto;box-shadow:0 4px 16px rgba(0,0,0,.15)"></div></div>
     <div class="row"><div style="flex:1"><label>銀行コード${star}（4桁）</label><input id="${prefix}BankCode" inputmode="numeric" maxlength="4" placeholder="例：0001"></div>
     <div style="flex:1"><label>支店番号${star}（3桁）</label><input id="${prefix}BankBranchCode" inputmode="numeric" maxlength="3" placeholder="例：001"></div></div>
-    <label>支店名（任意）</label><input id="${prefix}BankBranch" placeholder="例：本店">
+    <label>支店名 *</label><input id="${prefix}BankBranch" placeholder="例：本店">
     <div class="row"><div style="flex:1"><label>口座種別${star}</label><select id="${prefix}BankType"><option value="">選択してください</option><option value="普通">普通</option><option value="当座">当座</option><option value="貯蓄">貯蓄</option></select></div>
     <div style="flex:1"><label>口座番号${star}</label><input id="${prefix}BankNumber" inputmode="numeric" placeholder="例：1234567"></div></div>
     <label>口座名義${star}（カタカナで入力してください）</label><input id="${prefix}BankHolder" placeholder="例：ヤマダ タロウ">
@@ -3972,10 +3980,16 @@ function bankDetailMissingClient(bd){
   const m=[];
   if(!bd.code&&!bd.name)m.push('銀行'); else if(!/^\d{4}$/.test(bd.code))m.push('銀行コード（4桁）');
   if(!/^\d{3}$/.test(bd.branchCode))m.push('支店番号（3桁）');
+  if(!String(bd.branch||'').trim())m.push('支店名');
   if(!bd.type)m.push('口座種別');
   if(!bd.number)m.push('口座番号');
   if(!bd.holder)m.push('口座名義');
   return m;
+}
+/* 振込先が任意の場面でも、入力する場合は支店名を含め全項目必須（§234）。全て空欄なら不足なし */
+function bankDetailInputMissingClient(bd){
+  if(!Object.values(bd||{}).some(v=>String(v||'').trim()))return [];
+  return bankDetailMissingClient(bd);
 }
 function composeBankClient(bd){
   const bankPart=[bd.name,bd.code?'（銀行コード'+bd.code+'）':''].join('');
@@ -4005,7 +4019,7 @@ function renderMemberProfile(m){
     <button class="btn primary" id="pSave">登録情報を保存</button>`;
   bindPostalLookup('p');
   const _pf=$('#pBankFields'); if(_pf){_pf.innerHTML=bankFieldsHtml('p',false);bindBankSuggest('p');fillBankDetail('p',bd);}
-  $('#pSave').onclick=async()=>{try{const bankDetail=readBankDetail('p');const r=await api('/api/member/profile',{method:'PUT',headers:mHead(),body:JSON.stringify({name:$('#pName').value,nickname:$('#pNickname').value,rankingOptOut:$('#pRankingOptOut').checked,phone:$('#pPhone').value,occupation:occValue('pOccupation'),birthDate:$('#pBirthDate').value,...readAddressFields('p'),bankDetail})});myMember=r.member;msg('登録情報を保存しました',1);loadMypage();}catch(e){msg(e.message);}};
+  $('#pSave').onclick=async()=>{const bankDetail=readBankDetail('p');const bankMissing=bankDetailInputMissingClient(bankDetail);if(bankMissing.length){msg('振込先の'+bankMissing.join('・')+'を入力してください（振込先を入力する場合は全項目必須です）');return;}try{const r=await api('/api/member/profile',{method:'PUT',headers:mHead(),body:JSON.stringify({name:$('#pName').value,nickname:$('#pNickname').value,rankingOptOut:$('#pRankingOptOut').checked,phone:$('#pPhone').value,occupation:occValue('pOccupation'),birthDate:$('#pBirthDate').value,...readAddressFields('p'),bankDetail})});myMember=r.member;msg('登録情報を保存しました',1);loadMypage();}catch(e){msg(e.message);}};
 }
 /* 本人確認セクション：ステータスに応じて提出フォーム／確認中／確認済み／却下（再提出）を出し分ける。
    マイナンバーカードの裏面（個人番号）は絶対に扱わないため、表面のみと強く明記する */
@@ -7369,7 +7383,7 @@ window.openTabletFlow=async aid=>{
   if(a.acceptedAt||a.paperSignedAt){msg('この申込は承諾済みです');return;}
   if(!(await acquireAssessLock(aid)))return;
   currentAssessAppId=aid;
-  tabletFlow={aid,stage:'result',paperNeeded:null,payMethod:'cash',returnedConfirmed:false,drawn:false,doneApp:null,pendingDenom:null,printed:false};
+  tabletFlow={aid,stage:'result',paperNeeded:null,payMethod:'cash',returnedConfirmed:false,drawn:false,doneApp:null,pendingDenom:null,printed:false,bankDetail:tabletBankDetailOf(a),bankEditing:false};
   document.body.style.overflow='hidden';
   renderTabletFlow();
 };
@@ -7421,6 +7435,77 @@ function tabletCardHtml(a,x,i,mode){
       ${control}
     </div></div>`;
 }
+/* 店頭振込の振込先入力（§233）：振込を選んだときだけタブレット画面に大きく出す。
+   未登録ならお客様にその場で入力してもらい、登録済みなら確認表示＋変更できる。
+   現金のときは出さない。入力は tabletFlow.bankDetail に保持し、再描画で消えない */
+function tabletBankDetailOf(a){
+  const empty={code:'',name:'',branchCode:'',branch:'',type:'',number:'',holder:''};
+  const from=x=>{const bd=(x&&x.bankDetail)||{};return Object.values(bd).some(v=>String(v||'').trim())?{...empty,...bd}:null;};
+  return from(a&&a.customer)
+    ||(typeof scanMember!=='undefined'&&scanMember&&(!a||!a.memberId||scanMember.id===a.memberId)?from(scanMember):null)
+    ||empty;
+}
+function tabletBankRegisteredText(a){
+  const bd=tabletBankDetailOf(a);
+  if(!bankDetailMissingClient(bd).length)return composeBankClient(bd);
+  if(Object.values(bd).some(v=>String(v||'').trim()))return ''; /* 支店名など不足がある登録済みは入力画面で補ってもらう（§234） */
+  if(a&&a.customer&&String(a.customer.bank||'').trim())return a.customer.bank.trim();
+  if(typeof scanMember!=='undefined'&&scanMember&&(!a||!a.memberId||scanMember.id===a.memberId)&&String(scanMember.bank||'').trim())return scanMember.bank.trim();
+  return '';
+}
+function tabletBankEditing(a){return !!(tabletFlow&&(tabletFlow.bankEditing||!tabletBankRegisteredText(a)));}
+function tabletBankMissing(a){
+  if(!tabletFlow||tabletFlow.payMethod!=='bank')return [];
+  if(!tabletBankEditing(a))return [];
+  return bankDetailMissingClient(tabletFlow.bankDetail||{});
+}
+function captureTabletBank(){
+  if(!tabletFlow||!document.getElementById('tfBankName'))return;
+  tabletFlow.bankDetail=readBankDetail('tf');
+  const missing=tabletBankMissing(tabletApp());
+  const hint=document.getElementById('tfBankHint');
+  if(hint)hint.textContent=missing.length?'振込先の'+missing.join('・')+'を入力してください':'振込先の入力ができました。下の「サインへ」を押してください';
+  const btn=document.getElementById('tfToSignBtn');
+  if(btn&&tabletFlow.paperNeeded!==null){const a=tabletApp();const decl=a?tabletDeclined(a):[];btn.disabled=!!missing.length||(decl.length&&!tabletFlow.returnedConfirmed);}
+}
+function tabletBankSectionHtml(a){
+  if(!tabletFlow||tabletFlow.payMethod!=='bank')return '';
+  const note='<p class="tfBankNote">振込は、買取をお申し込みいただいたご本人名義の口座にのみ行います。ご家族など他の方名義の口座には振り込めません。</p>';
+  const registered=tabletBankRegisteredText(a);
+  if(!tabletBankEditing(a)){
+    return `<div class="tfBankBox"><h3>振込先の確認</h3>
+      <p class="tfLead">この口座へ振り込みます。内容をご確認ください。</p>
+      <div class="tfBankConfirm">${esc(registered)}</div>${note}
+      <button type="button" class="btn tfBigBtn" style="margin-top:14px" onclick="tabletBankEdit()">振込先を変更する</button></div>`;
+  }
+  const missing=tabletBankMissing(a);
+  return `<div class="tfBankBox"><h3>振込先を入力してください</h3>
+    <p class="tfLead">銀行振込でお支払いします。お客様ご本人名義の口座を、この画面に入力してください。</p>
+    ${bankFieldsHtml('tf',true)}${note}
+    <p class="tfHint" id="tfBankHint" aria-live="polite">${missing.length?'振込先の'+esc(missing.join('・'))+'を入力してください':'振込先の入力ができました。下の「サインへ」を押してください'}</p>
+    ${registered?'<button type="button" class="btn tfBigBtn" style="margin-top:12px" onclick="tabletBankCancelEdit()">変更をやめる（登録済みの口座を使う）</button>':''}</div>`;
+}
+function bindTabletBankFields(){
+  const nameEl=document.getElementById('tfBankName');
+  if(!nameEl||!tabletFlow)return;
+  bindBankSuggest('tf');
+  const bd=tabletFlow.bankDetail||{};
+  const set=(id,v)=>{const el=document.getElementById('tf'+id);if(el)el.value=v||'';};
+  set('BankCode',bd.code);set('BankName',bd.name);set('BankBranchCode',bd.branchCode);set('BankBranch',bd.branch);
+  set('BankType',bd.type);set('BankNumber',bd.number);set('BankHolder',bd.holder);
+  const box=nameEl.closest('.tfBankBox');
+  if(box){box.addEventListener('input',captureTabletBank);box.addEventListener('change',captureTabletBank);
+    box.addEventListener('click',()=>setTimeout(captureTabletBank,0));}
+}
+window.tabletBankEdit=()=>{if(!tabletFlow)return;tabletFlow.bankEditing=true;renderTabletFlow();};
+window.tabletBankCancelEdit=()=>{if(!tabletFlow)return;tabletFlow.bankDetail=tabletBankDetailOf(tabletApp());tabletFlow.bankEditing=false;renderTabletFlow();};
+window.tabletGoSign=()=>{
+  if(!tabletFlow)return;
+  captureTabletBank();
+  const missing=tabletBankMissing(tabletApp());
+  if(missing.length){msg('振込先の'+missing.join('・')+'を入力してください');const el=document.getElementById('tfBankName');if(el)el.scrollIntoView({behavior:'smooth',block:'center'});return;}
+  tabletSetStage('sign');
+};
 function renderTabletFlow(){
   if(!tabletFlow)return;
   const a=tabletFlow.stage==='done'&&tabletFlow.doneApp?tabletFlow.doneApp:tabletApp();
@@ -7448,9 +7533,9 @@ function renderTabletFlow(){
         <button type="button" class="btn green tfBigBtn" onclick="tabletGoReturnCheck()">身分証確認・返却へ</button></div></div>`;
   }else if(stage==='paper'){
     const decl=tabletDeclined(a);
-    const bankWarn=tabletFlow.payMethod==='bank'&&!bankRegisteredForApp(a)
-      ?'<p class="err" style="font-size:17px">⚠ 振込先が未登録です。お客様が帰る前にマイページで振込先を登録してもらってください。</p>':'';
-    const canSign=tabletFlow.paperNeeded!==null&&(!decl.length||tabletFlow.returnedConfirmed);
+    const bankSection=tabletBankSectionHtml(a);
+    const bankMissing=tabletBankMissing(a);
+    const canSign=tabletFlow.paperNeeded!==null&&(!decl.length||tabletFlow.returnedConfirmed)&&!bankMissing.length;
     body=`<p class="tfLead">買取した値段が書いた明細の紙はいりますか？</p>
       <div class="tfChoiceRow">
         <button type="button" class="tfChoice${tabletFlow.paperNeeded===true?' on':''}" onclick="tabletSetPaper(true)"><b>いる</b><span>お客様用＋店用<br>2枚印刷します</span></button>
@@ -7460,14 +7545,16 @@ function renderTabletFlow(){
       <div class="tfChoiceRow">
         <button type="button" class="tfChoice${tabletFlow.payMethod==='cash'?' on':''}" onclick="tabletSetPay('cash')"><b>現金</b><span>その場でお支払い</span></button>
         <button type="button" class="tfChoice${tabletFlow.payMethod==='bank'?' on':''}" onclick="tabletSetPay('bank')"><b>振込</b><span>後で振り込みます</span></button>
-      </div>${bankWarn}
+      </div>${bankSection}
       ${decl.length?`<button type="button" class="tfReturnToggle${tabletFlow.returnedConfirmed?' on':''}" onclick="tabletToggleReturned()">${tabletFlow.returnedConfirmed?'✓ ':''}辞める ${t.declQty}枚を返しました</button>`:''}
       <div class="tfFooter"><div class="tfTotal">お支払い額 <b>${yen(t.payable)}</b></div>
       <div class="tfBtnRow"><button type="button" class="btn tfBigBtn" onclick="tabletSetStage('confirm')">← 戻る</button>
-      <button type="button" class="btn green tfBigBtn" ${canSign?'':'disabled'} onclick="tabletSetStage('sign')">サインへ</button></div>
-      ${tabletFlow.paperNeeded===null?'<p class="tfHint">紙がいるかどうかを選んでください</p>':decl.length&&!tabletFlow.returnedConfirmed?'<p class="tfHint">辞める分を返したら「返しました」を押してください</p>':''}</div>`;
+      <button type="button" class="btn green tfBigBtn" id="tfToSignBtn" ${canSign?'':'disabled'} onclick="tabletGoSign()">サインへ</button></div>
+      ${tabletFlow.paperNeeded===null?'<p class="tfHint">紙がいるかどうかを選んでください</p>':bankMissing.length?'<p class="tfHint">振込先を入力してください</p>':decl.length&&!tabletFlow.returnedConfirmed?'<p class="tfHint">辞める分を返したら「返しました」を押してください</p>':''}</div>`;
   }else if(stage==='sign'){
-    body=`<p class="tfLead">上記査定額（お支払い額 <b>${yen(t.payable)}</b>）に承諾するサインを、枠の中に大きく書いてください。</p>
+    const bankSummary=tabletFlow.payMethod==='bank'
+      ?`<div class="tfBankConfirm" style="margin-bottom:14px">振込先：${esc(tabletBankEditing(a)?composeBankClient(tabletFlow.bankDetail||{}):tabletBankRegisteredText(a))}<br><span style="font-size:16px">振込は、買取をお申し込みいただいたご本人名義の口座にのみ行います。ご家族など他の方名義の口座には振り込めません。</span></div>`:'';
+    body=`<p class="tfLead">上記査定額（お支払い額 <b>${yen(t.payable)}</b>）に承諾するサインを、枠の中に大きく書いてください。</p>${bankSummary}
       <canvas id="tfSigCanvas" class="tfSigCanvas" aria-label="サイン欄"></canvas>
       <p class="tfHint" id="tfSigHint">指で大きく書いてください</p>
       <div class="tfFooter"><div class="tfBtnRow">
@@ -7487,13 +7574,14 @@ function renderTabletFlow(){
     <div class="tfHead"><div><b>番号札${esc(queueTicketNo(a))}</b>　${esc(a.customer?a.customer.name:'')} 様</div>
     ${stage!=='done'?'<button type="button" class="btn tfCloseBtn" onclick="closeTabletFlow()">閉じる</button>':''}</div>
     ${tabletStepperHtml()}${body}</div>`;
+  if(stage==='paper')bindTabletBankFields();
   if(stage==='sign')initTabletSignCanvas();
 }
 window.tabletSetStage=stage=>{if(!tabletFlow)return;tabletFlow.stage=stage;if(stage==='sign')tabletFlow.drawn=false;renderTabletFlow();};
 window.tabletGoConfirm=()=>{if(!tabletFlow)return;tabletFlow.stage='confirm';renderTabletFlow();};
-window.tabletSetPaper=v=>{if(!tabletFlow)return;tabletFlow.paperNeeded=v;renderTabletFlow();};
-window.tabletSetPay=v=>{if(!tabletFlow)return;tabletFlow.payMethod=v;renderTabletFlow();};
-window.tabletToggleReturned=()=>{if(!tabletFlow)return;tabletFlow.returnedConfirmed=!tabletFlow.returnedConfirmed;renderTabletFlow();};
+window.tabletSetPaper=v=>{if(!tabletFlow)return;captureTabletBank();tabletFlow.paperNeeded=v;renderTabletFlow();};
+window.tabletSetPay=v=>{if(!tabletFlow)return;captureTabletBank();tabletFlow.payMethod=v;renderTabletFlow();};
+window.tabletToggleReturned=()=>{if(!tabletFlow)return;captureTabletBank();tabletFlow.returnedConfirmed=!tabletFlow.returnedConfirmed;renderTabletFlow();};
 window.tabletGoReturnCheck=()=>{
   const aid=tabletFlow&&tabletFlow.aid;
   closeTabletFlow();
@@ -7549,6 +7637,7 @@ window.tabletSubmitSign=async()=>{
   try{
     const r=await api(`/api/admin/applications/${a.id}/accept-tablet`,{method:'POST',headers:aHead(),
       body:JSON.stringify({signature:canvas.toDataURL('image/png'),paymentMethod:tabletFlow.payMethod,
+        bankDetail:tabletFlow.payMethod==='bank'&&tabletBankEditing(a)?tabletFlow.bankDetail:undefined,
         paperNeeded:tabletFlow.paperNeeded,returnedIndexes:tabletDeclined(a).map(o=>o.i)})});
     if(!r.application||!r.application.signature)throw new Error('サインが保存されませんでした。もう一度「サインして完了」を押してください');
     tabletFlow.doneApp=r.application;
@@ -7625,7 +7714,7 @@ function payMethodChoiceHtml(a,ctx){
   if(a.method!=='store')return '';
   const bankNote=bankRegisteredForApp(a)
     ?'<div class="mut" style="margin-top:4px">振込先：登録済み</div>'
-    :'<div class="err" style="margin-top:6px;font-size:16px">⚠ 振込先が未登録です。振込にする場合は、お客様が帰る前にマイページで振込先を登録してもらってください（登録したら「更新」を押すと反映されます）</div>';
+    :'<div class="err" style="margin-top:6px;font-size:16px">⚠ 振込先が未登録です。振込にする場合は「タブレットで確認・サインする」の画面で、お客様に振込先を入力してもらってください</div>';
   return `<div style="margin:8px 0"><b>支払い方法：</b>
     <label style="margin:0 12px 0 4px;font-size:16px"><input type="radio" name="payMethod-${ctx}-${a.id}" value="cash" checked style="width:auto;transform:scale(1.3);margin-right:4px">現金（その場で完了）</label>
     <label style="margin:0;font-size:16px"><input type="radio" name="payMethod-${ctx}-${a.id}" value="bank" style="width:auto;transform:scale(1.3);margin-right:4px">振込（後で振込）</label>${bankNote}</div>`;
@@ -7704,7 +7793,7 @@ function checkedReturnedIndexes(ctx,aid){
 window.acceptPaper=async(aid,ctx)=>{
   const paymentMethod=selectedPayMethod(ctx,aid);
   const bankWarn=paymentMethod==='bank'&&!bankRegisteredForApp(findAppForBankCheck(aid))
-    ?'\n⚠ 振込先が未登録です。このまま振込待ちにしますか？（お客様が帰る前にマイページで振込先を登録してもらうと確実です）':'';
+    ?'\n⚠ 振込先が未登録です。このまま振込待ちにしますか？（タブレット画面なら、その場でお客様に振込先を入力してもらえます）':'';
   if(!confirm((paymentMethod==='bank'?'店用の紙にサインをもらいましたか？紙サイン済み・振込待ちにします（後で振込写真で完了）。':'店用の紙にサインをもらいましたか？紙サイン済みとして完了にします。')+bankWarn))return;
   try{
     const r=await api(`/api/admin/applications/${aid}/accept-paper`,{method:'POST',headers:aHead(),
