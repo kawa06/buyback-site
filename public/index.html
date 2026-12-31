@@ -1740,7 +1740,7 @@ tr.memberHit td{background:var(--acc-soft)}
       <div class="card">
         <label>会員番号で検索</label>
         <div class="row">
-          <input id="aMemberSearch" placeholder="例：M000001（入力中は一覧を前方一致で絞り込み、Enterで会員を開く）" autocomplete="off" style="flex:1;min-width:220px;margin:0">
+          <input id="aMemberSearch" placeholder="名前・例：M000001（入力中は一覧を絞り込み、Enterで会員を開く）" autocomplete="off" style="flex:1;min-width:220px;margin:0">
           <button type="button" class="btn primary" id="aMemberLookupBtn">会員を開く</button>
           <button type="button" class="btn" id="aMemberSearchClear">クリア</button>
         </div>
@@ -2764,10 +2764,10 @@ $('#cardDetailWrap').onclick=e=>{if(e.target.id==='cardDetailWrap')closeCardDeta
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeCardDetail();});
 
 function renderCards(){
-  const q=($('#q').value||'').toLowerCase(), cat=$('#catSel').value;
+  const q=$('#q').value||'', cat=$('#catSel').value;
   const grid=$('#cardGrid'); grid.innerHTML='';
   /* 選択肢の件数は、検索・カテゴリ適用後／バナー絞り込み適用前の母数で数える */
-  const base=pub.cards.filter(c=>(!q||c.name.toLowerCase().includes(q))&&(!cat||c.category===cat));
+  const base=pub.cards.filter(c=>searchMatch([c.name],q)&&(!cat||c.category===cat));
   {const sel=$('#badgeSel');
    if(sel){const cur=sel.value;
      sel.innerHTML='<option value="">バナー：すべて（'+base.length+'）</option>'+BADGE_FILTERS.map(f=>'<option value="'+f.key+'">'+f.label+'（'+base.filter(f.test).length+'）</option>').join('');
@@ -3284,6 +3284,27 @@ $('#lkBtn').onclick=async()=>{const number=$('#lkNumber').value.trim(),phone=$('
 
 /* お問い合わせ（メールは使わず、回答もサイト内で完結する） */
 function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
+/* §246 検索・候補の照合：ひらがな・カタカナ・濁点・半濁点・全角半角・小さいかな・長音の違いと、
+   句読点（。、・）や記号・空白の有無を無視して比べる（「ぴかちゅう」「ピカチユウ、」でもピカチュウに当たる） */
+function searchNorm(s){
+  return String(s==null?'':s).normalize('NFKC').toLowerCase()
+    .replace(/[ぁ-ん]/g,ch=>String.fromCharCode(ch.charCodeAt(0)+0x60))
+    .normalize('NFD').replace(/[\u3099\u309a]/g,'').normalize('NFC')
+    .replace(/ー/g,'ウ')
+    .replace(/[ァィゥェォッャュョヮヵヶ]/g,ch=>'アイウエオツヤユヨワカケ'['ァィゥェォッャュョヮヵヶ'.indexOf(ch)])
+    .replace(/[^\p{L}\p{N}]/gu,'');
+}
+function searchMatch(values,q){
+  if(!String(q==null?'':q).trim())return true;
+  const n=searchNorm(q); if(!n)return false;
+  return (values||[]).some(v=>searchNorm(v).includes(n));
+}
+/* 候補の並び：完全一致→前方一致→その他（同順位は元の並びのまま） */
+function searchRank(name,q){
+  const n=searchNorm(q),k=searchNorm(name);
+  if(!n)return 2;
+  return k===n?0:(k.startsWith(n)?1:2);
+}
 /* ランクアイコン画像（設定時のみ。tier か icon URL 文字列を受ける。未設定・不正値は空文字で従来表示） */
 function rankIconHtml(tierOrUrl,cls){
   const u=typeof tierOrUrl==='string'?tierOrUrl:(tierOrUrl&&typeof tierOrUrl.icon==='string'?tierOrUrl.icon:'');
@@ -3944,7 +3965,7 @@ function normalizeBankQuery(q){return String(q||'').replace(/[０-９Ａ-Ｚａ-
 function searchBanks(q){
   const s=normalizeBankQuery(q); if(!s)return [];
   const isNum=/^[0-9]+$/.test(s);
-  const hits=BANK_LIST.filter(b=>isNum?b.code.startsWith(s):(b.name.toLowerCase().includes(s)||b.kana.includes(q.trim())||b.hira.includes(q.trim())||bankDisplayName(b).toLowerCase().includes(s)));
+  const hits=BANK_LIST.filter(b=>isNum?b.code.startsWith(s):searchMatch([b.name,b.kana,b.hira,bankDisplayName(b)],q));
   hits.sort((a,b)=>{const ea=isNum?(a.code===s?0:1):(a.name===q.trim()||bankDisplayName(a)===q.trim()?0:1);const eb=isNum?(b.code===s?0:1):(b.name===q.trim()||bankDisplayName(b)===q.trim()?0:1);return ea-eb||a.code.localeCompare(b.code);});
   return hits.slice(0,12);
 }
@@ -5803,7 +5824,7 @@ function renderStoreWizard(){
 window.wizardFocusScan=()=>scrollToScanInput();
 window.wizardSetStage=(aid,stage)=>{wizardStage[aid]=stage;currentAssessAppId=aid;scrollToWizardAction(false);};
 window.wizardPrintSheet=aid=>{wizardStage[aid]=4;currentAssessAppId=aid;printAssessmentSheet(aid);scrollToWizardAction(false);};
-function compactNorm(s){return String(s==null?'':s).toLowerCase().replace(/[\s\-()（）]/g,'');}
+function compactNorm(s){return searchNorm(s);} /* §246 句読点・記号・かなの違いも無視 */
 function appMatchesSearch(a,q){
   const n=compactNorm(q); if(!n)return true;
   const c=a.customer||{};
@@ -6440,9 +6461,9 @@ function renderAdminMembers(){
   const ms=adminData.members||[];
   const qEl=$('#aMemberSearch');
   const q=qEl?qEl.value:'';
-  const list=ms.filter(m=>memberNumberMatches(m.memberNumber,q));
+  const list=ms.filter(m=>!q.trim()||memberNumberMatches(m.memberNumber,q)||searchMatch([m.name,m.email,m.phone],q));
   if(!ms.length){$('#aMembers').innerHTML='<p class="mut">会員はまだいません。</p>';return;}
-  if(!list.length){$('#aMembers').innerHTML=`<p class="mut">会員番号「${esc(q.trim())}」に該当する会員はいません。</p>`;return;}
+  if(!list.length){$('#aMembers').innerHTML=`<p class="mut">「${esc(q.trim())}」に該当する会員はいません。</p>`;return;}
   const exact=normalizeMemberNumberInput(q);
   $('#aMembers').innerHTML=(q.trim()?`<p class="mut">該当 ${list.length} 件 ／ 全 ${ms.length} 件</p>`:'')+
     '<table><tr><th>会員番号</th><th>氏名</th><th>メール</th><th>電話</th><th>住所</th><th>振込先</th><th>ランク</th><th>本人確認</th><th>申込件数</th><th>累計買取金額</th><th>登録日</th><th>操作</th></tr>'+
@@ -9964,7 +9985,8 @@ function cardSearchCandidates(query,cards){
   const q=compactNorm(query||'');
   const list=(cards||[]).filter(c=>c.active);
   if(!q)return list.slice(0,20);
-  return list.filter(c=>cardMatchesSearch(c,query)).slice(0,20);
+  return list.filter(c=>cardMatchesSearch(c,query))
+    .sort((a,b)=>searchRank(a.name,query)-searchRank(b.name,query)).slice(0,20);
 }
 function cardKindPrice(c,kind,method){
   const kd=kindDefOf(kind||'raw');
@@ -12704,14 +12726,10 @@ function quickSyncRows(){
   });
 }
 /* §244 物の名前の候補：登録カード名＋過去の買取品名から出す。
-   ひらがな・カタカナ・全角半角・小さいかな・空白や記号の違いでも当たるように寄せる */
-function quickNameNorm(s){
-  return String(s==null?'':s).normalize('NFKC').toLowerCase()
-    .replace(/[ぁ-ん]/g,ch=>String.fromCharCode(ch.charCodeAt(0)+0x60))
-    .replace(/ー/g,'ウ')
-    .replace(/[ァィゥェォッャュョヮヵヶ]/g,ch=>'アイウエオツヤユヨワカケ'['ァィゥェォッャュョヮヵヶ'.indexOf(ch)])
-    .replace(/[\s\-_()（）\[\]【】・･/／]/g,'');
-}
+   ひらがな・カタカナ・全角半角・小さいかな・空白や記号の違いでも当たるように寄せる。
+   §245: 濁点・半濁点の違いでも当たる（「ぴ」でも「ひ」でもピカチュウが出る）。
+   1文字だけでも候補が出る（部分一致のまま） */
+function quickNameNorm(s){return searchNorm(s);} /* §246 共通照合（句読点・記号も無視） */
 let quickCandCache={};
 function quickNameCandidates(query,cards,apps){
   const q=quickNameNorm(query);
@@ -12755,13 +12773,19 @@ window.quickNameInput=(i,el)=>{
 window.quickPickName=(i,n)=>{
   const c=(quickCandCache[i]||[])[n]; if(!c)return;
   quickSyncRows();
-  if(quickRows[i])quickRows[i].name=c.name;
+  /* §245: 候補を選んだら値段も自動で入れる（登録カードは店頭価格、過去の買取は過去の査定額）。
+     入った金額は後から直せる */
+  if(quickRows[i]){
+    quickRows[i].name=c.name;
+    if(c.price!=null&&Number(c.price)>0)quickRows[i].price=Math.floor(Number(c.price));
+  }
   const row=document.querySelectorAll('#quickRows .quickRow')[i];
   if(row){
     const nameEl=row.querySelector('.qName'); if(nameEl)nameEl.value=c.name;
     const box=document.getElementById('quickCand-'+i); if(box)box.innerHTML='';
     const priceEl=row.querySelector('.qPrice');
-    if(priceEl&&String(priceEl.value).trim()==='')priceEl.focus();
+    if(priceEl&&c.price!=null&&Number(c.price)>0)priceEl.value=Math.floor(Number(c.price));
+    if(priceEl){priceEl.focus(); if(priceEl.select)priceEl.select();}
     else if(nameEl)nameEl.focus();
   }
   quickSyncRows(); updateQuickTotal();
