@@ -2233,7 +2233,67 @@ function idMeasureRecorded(app) {
   const st = mem && mem.idVerify ? mem.idVerify.status : 'none';
   return ['pending', 'verified'].includes(st);
 }
+/* §253 税抜1万円以上の買取は古物商の帳簿項目を全て揃えないと完了できない。
+   税抜額は通常申込は税区分内訳（taxBreakdown10）、ちょっとだけ買取は保存値。
+   買取する物が無い（全て辞める分）場合は買取取引ではないため対象外 */
+function appTaxExcluded(app) {
+  if (!app) return 0;
+  if (app.quickBuyback && Number.isFinite(app.quickTaxExcluded)) return app.quickTaxExcluded;
+  return taxBreakdown10(app).taxExcluded;
+}
+function ledgerInfoRequired(app) {
+  if (!app) return false;
+  const buyQty = (app.assessmentItems || []).reduce((n, x) => n + assessBuyQty(x), 0);
+  return buyQty > 0 && appTaxExcluded(app) >= 10000;
+}
+/* 帳簿項目の不足一覧（§253）：氏名・住所（郵便番号〜番地）・職業・生年月日・
+   本人確認（店頭は目視確認の書類種別＋記録、郵送は身分証画像の提出）・
+   買取物の内容（品名・個数・金額）・未成年は保護者同意。
+   申込スナップショットを優先し、空欄は会員情報で補う。取引日時は完了時に記録される */
+function ledgerMissingAll(app) {
+  const missing = [];
+  if (!app) return missing;
+  const cust = app.customer || {};
+  const mem = app.memberId ? db.members.find((x) => x.id === app.memberId) : null;
+  const memOk = mem && !mem.withdrawn ? mem : null;
+  const name = String(cust.name || (memOk && memOk.name) || '').trim();
+  if (!name) missing.push('氏名');
+  const addrSrc = { ...addressDetailOf(memOk || {}) };
+  for (const k of ADDRESS_FIELDS) if (cust[k] !== undefined && String(cust[k]).trim()) addrSrc[k] = cust[k];
+  const addr = addressDetailOf(addrSrc);
+  if (addr.postal.replace(/[^0-9]/g, '').length !== 7) missing.push('郵便番号');
+  if (!addr.prefecture) missing.push('都道府県');
+  if (!addr.city) missing.push('市区町村');
+  if (!addr.addressLine) missing.push('番地');
+  const ledgerSrc = {
+    occupation: String(cust.occupation || '').trim() ? cust.occupation : (memOk && memOk.occupation),
+    birthDate: String(cust.birthDate || '').trim() ? cust.birthDate : (memOk && memOk.birthDate),
+  };
+  for (const k of ledgerMissingOf(ledgerSrc)) missing.push(k);
+  const idStatus = memOk && memOk.idVerify ? memOk.idVerify.status : 'none';
+  if (app.method === 'store') {
+    const visualOk = app.idVisualCheck && app.idVisualCheck.checkedAt && ID_DOC_TYPES.includes(app.idVisualCheck.docType);
+    if (!visualOk && !['pending', 'verified'].includes(idStatus)) missing.push('本人確認（身分証の目視確認と書類の種類）');
+  } else if (!['pending', 'verified'].includes(idStatus)) {
+    missing.push('本人確認書類の画像提出');
+  }
+  const buyLines = (app.assessmentItems || []).filter((x) => assessBuyQty(x) > 0);
+  if (!buyLines.length) missing.push('買取物の内容');
+  else if (buyLines.some((x) => !String(x.name || '').trim() || x.price == null || !Number.isFinite(Number(x.price))))
+    missing.push('買取物の品名・金額');
+  if (!(payableAmount(app) > 0)) missing.push('買取金額');
+  const age = ageAtDate(normalizeBirthDate(ledgerSrc.birthDate) || '', app.paidAt || app.acceptedAt || app.createdAt);
+  if ((app.minor || (age != null && age < 18)) && !app.guardianConsentCheckedAt) missing.push('保護者同意書の確認');
+  return missing;
+}
 function ledgerGateError(app) {
+  /* §253 税抜1万円以上は不足項目を全部まとめて示し、揃うまで完了できない */
+  if (ledgerInfoRequired(app)) {
+    const missing = ledgerMissingAll(app);
+    if (missing.length)
+      return '合計が税抜1万円以上のため、古物商の帳簿に必要な項目が揃うまで完了できません（不足：' + missing.join('・') + '）。管理画面で入力・記録してから完了してください';
+    return null;
+  }
   if (!idMeasureRecorded(app)) {
     return app && app.method === 'store'
       ? '本人確認の目視確認が未記録です。身分証の原本を見て、管理画面で「目視で確認した」を記録してから完了してください（画像提出は不要です）'
@@ -4449,7 +4509,7 @@ route('POST', '/api/member/applications/:id/respond', async (req, res, p) => {
   if (app.status !== '査定額提示済み') return send(res, 409, { ok: false, code: 'conflict', error: 'この申込は既に処理されています（状態：' + app.status + '）。画面を更新して確認してください' });
   if (b.action === 'accept') {
     const gate = ledgerGateError(app);
-    if (gate) return send(res, 400, { ok: false, code: 'ledger-required', error: gate });
+    if (gate) return send(res, 400, { ok: false, code: 'ledger-required', error: gate, missing: ledgerInfoRequired(app) ? ledgerMissingAll(app) : [], taxExcluded: appTaxExcluded(app) });
     // 店頭買取はお客様の画面でサインしない（§103）。確定票（店用）への紙サインのみ。
     // デジタルサインは郵送買取だけ。古い画面から送られてもサーバーで止める
     if (app.method === 'store') return send(res, 400, { ok: false, error: '店頭買取はサイトでサインしません。店頭で確定票（店用）に紙でサインしてください' });
@@ -7462,6 +7522,9 @@ route('GET', '/api/admin/overview', async (req, res) => {
         const mem = a.memberId ? db.members.find((x) => x.id === a.memberId) : null;
         return {
           ...a, payableAmount: payableAmount(a),
+          /* §253 税抜1万円以上の帳簿項目の不足（管理画面で完了前に分かるように） */
+          ledgerTaxExcluded: appTaxExcluded(a), ledgerInfoRequired: ledgerInfoRequired(a),
+          ledgerMissing: ledgerInfoRequired(a) ? ledgerMissingAll(a) : [],
           // 申込に紐付いたメッセージの要約（店舗管理のみ。申込詳細で未読・履歴が分かるように）
           messageThreads: threadsForApplication(a).map(inquirySummary),
           // 会員番号は店舗管理だけに含める（退会済み会員の申込では出さない）
@@ -7746,7 +7809,7 @@ route('POST', '/api/admin/applications/:id/accept-signature', async (req, res, p
   // 店頭のデジタルサインはタブレット完結フロー専用エンドポイント（§156）から受け付ける
   if (app.method === 'store') return send(res, 400, { ok: false, error: '店頭買取のサインはタブレット完結フロー（または紙サイン）で記録してください' });
   if (app.status !== '査定額提示済み') return send(res, 400, { ok: false, error: '査定額の提示後にのみ承諾できます' });
-  { const gate = ledgerGateError(app); if (gate) return send(res, 400, { ok: false, code: 'ledger-required', error: gate }); }
+  { const gate = ledgerGateError(app); if (gate) return send(res, 400, { ok: false, code: 'ledger-required', error: gate, missing: ledgerInfoRequired(app) ? ledgerMissingAll(app) : [], taxExcluded: appTaxExcluded(app) }); }
   const b = await readBody(req);
   if (app.status !== '査定額提示済み') return send(res, 409, { ok: false, code: 'conflict', error: '他のスタッフが先に処理しました（状態：' + app.status + '）。画面を更新して確認してください' });
   const pm = resolvePaymentMethod(app, b.paymentMethod, 'bank');
@@ -7780,7 +7843,7 @@ route('POST', '/api/admin/applications/:id/accept-tablet', async (req, res, p) =
   if (app.method !== 'store') return send(res, 400, { ok: false, error: 'タブレット完結フローは店頭買取のみです。郵送買取はお客様のサイン承諾を使ってください' });
   if (app.status !== '査定額提示済み') return send(res, 400, { ok: false, error: '査定額の提示後にのみタブレットで承諾できます' });
   if (hasNothingToBuy(app)) return send(res, 400, { ok: false, error: '買取する物が無いためサインは不要です。身分証で本人確認して「身分証を確認して返却完了にする」を押してください' });
-  { const gate = ledgerGateError(app); if (gate) return send(res, 400, { ok: false, code: 'ledger-required', error: gate }); }
+  { const gate = ledgerGateError(app); if (gate) return send(res, 400, { ok: false, code: 'ledger-required', error: gate, missing: ledgerInfoRequired(app) ? ledgerMissingAll(app) : [], taxExcluded: appTaxExcluded(app) }); }
   const b = await readBody(req);
   if (app.status !== '査定額提示済み') return send(res, 409, { ok: false, code: 'conflict', error: '他のスタッフが先に処理しました（状態：' + app.status + '）。二重に完了はしていません。画面を更新して確認してください' });
   if (!checkAssessLock(req, res, app)) return;
@@ -7827,7 +7890,7 @@ route('POST', '/api/admin/applications/:id/accept-paper', async (req, res, p) =>
   if (app.status !== '査定額提示済み') return send(res, 400, { ok: false, error: '査定額の提示後にのみ紙サインで完了できます' });
   // 買取する物が無い場合は紙サインも不要（§103）。身分証確認＋返却完了へ誘導する
   if (app.method === 'store' && hasNothingToBuy(app)) return send(res, 400, { ok: false, error: '買取する物が無いため紙サインは不要です。身分証で本人確認して「身分証を確認して返却完了にする」を押してください' });
-  { const gate = ledgerGateError(app); if (gate) return send(res, 400, { ok: false, code: 'ledger-required', error: gate }); }
+  { const gate = ledgerGateError(app); if (gate) return send(res, 400, { ok: false, code: 'ledger-required', error: gate, missing: ledgerInfoRequired(app) ? ledgerMissingAll(app) : [], taxExcluded: appTaxExcluded(app) }); }
   const b = await readBody(req);
   if (app.status !== '査定額提示済み') return send(res, 409, { ok: false, code: 'conflict', error: '他のスタッフが先に処理しました（状態：' + app.status + '）。二重に完了はしていません。画面を更新して確認してください' });
   const pm = resolvePaymentMethod(app, b.paymentMethod, 'cash');
@@ -7914,26 +7977,22 @@ route('POST', '/api/admin/quick-buyback', async (req, res) => {
     const cust = (b.customer && typeof b.customer === 'object') ? b.customer : {};
     const name = String(cust.name == null ? '' : cust.name).replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, 100);
     const addr = addressDetailOf(cust);
+    /* §253 不足項目は全部まとめて示す（1つ直すたびに次が出る形にしない） */
     const missing = [];
     if (!name) missing.push('氏名');
     if (addr.postal.replace(/[^0-9]/g, '').length !== 7) missing.push('郵便番号');
     if (!addr.prefecture) missing.push('都道府県');
     if (!addr.city) missing.push('市区町村');
     if (!addr.addressLine) missing.push('番地');
+    const ledger = parseLedgerInfo(cust, true);
+    for (const k of ledgerMissingOf(cust)) if (!missing.includes(k)) missing.push(k);
+    if (!ID_DOC_TYPES.includes(b.idDocType) || b.idVisualChecked !== true) missing.push('本人確認（身分証の目視確認と書類の種類）');
+    const age = ledger.error ? null : ageAtDate(ledger.birthDate, new Date().toISOString());
+    minor = age != null && age < 18;
+    if (minor && b.guardianConsentChecked !== true) missing.push('保護者同意書の確認');
     if (missing.length)
       return send(res, 400, { ok: false, code: 'quick-info-required', taxExcluded, infoRequired: true,
-        error: '合計が税抜1万円以上のため、' + missing.join('・') + 'が必要です（古物商の帳簿項目です。会員登録は不要です）', missing });
-    const ledger = parseLedgerInfo(cust, true);
-    if (ledger.error)
-      return send(res, 400, { ok: false, code: 'quick-info-required', taxExcluded, infoRequired: true, error: ledger.error, missing: ledger.missing || [] });
-    if (!ID_DOC_TYPES.includes(b.idDocType) || b.idVisualChecked !== true)
-      return send(res, 400, { ok: false, code: 'quick-info-required', taxExcluded, infoRequired: true,
-        error: '合計が税抜1万円以上のため、身分証の原本を目視で確認し、書類の種類と「目視で確認した」にチェックを付けてください（画像提出は不要です）' });
-    const age = ageAtDate(ledger.birthDate, new Date().toISOString());
-    minor = age != null && age < 18;
-    if (minor && b.guardianConsentChecked !== true)
-      return send(res, 400, { ok: false, code: 'quick-info-required', taxExcluded, infoRequired: true,
-        error: '未成年のお客様です。保護者同意書を確認し、「保護者同意書を確認済み」にチェックを付けてから完了してください' });
+        error: '合計が税抜1万円以上のため、古物商の帳簿に必要な項目が揃うまで完了できません（不足：' + missing.join('・') + '。会員登録は不要です）', missing });
     if (minor) guardianConsentCheckedAt = new Date().toISOString();
     customer = { name, phone: optionalInfo.phone, email: '', address: composeAddress(addr), ...addr, bank: '', note: optionalInfo.note, occupation: ledger.occupation, birthDate: ledger.birthDate };
     idVisualCheck = { docType: b.idDocType, checkedAt: new Date().toISOString(),
@@ -8345,6 +8404,50 @@ function marketMercariDpop(url){
   const sig=crypto.sign('sha256',Buffer.from(data),{key:privateKey,dsaEncoding:'ieee-p1363'}).toString('base64url');
   return data+'.'+sig;
 }
+/* §253 候補はカードだけ：カード以外のグッズ・まとめ売り等を除く。
+   スニダンは型番入りの名前（例 [SV8 132/106]）か、カードゲームの
+   BOX・パック・デッキ等だけを残す（BOX・パックはカード関連として残す）。
+   メルカリはトレーディングカードのカテゴリ（実測：ポケモン1289／遊戯王1152／
+   デュエマ1290／ヴァイス1293／ワンピース1409／ドラゴンボール系7243・7251・7252・10861／
+   コナン10864 等）か型番らしい名前だけを残し、グッズ・まとめ売りの言葉を除く */
+const MARKET_GOODS_WORDS = /(ぬいぐるみ|フィギュア|マスコット|キーホルダー|アクスタ|アクリルスタンド|缶バッジ|ステッカー|ポストカード|チェキ|カレンダー|タオル|Tシャツ|パーカー|バッグ|リュック|スニーカー|シューズ|キャップ|帽子|スマホケース|クリアファイル|下敷き|文房具|DVD|Blu-ray|ゲームソフト|パッケージ版|空箱|まとめ売り|まとめ|セット売り|\d+枚セット|各\d+枚|デッキパーツ|パーツ付き|オリパ|福袋|くじ|一番くじ|プライズ)/i;
+function marketIsCardName(name){
+  const n=String(name||'');
+  if(!n || MARKET_GOODS_WORDS.test(n)) return false;
+  /* 型番入りのカード名：[SV8 132/106] [OP11-118] [QCAC-JP019] 等 */
+  if(/\[[A-Za-z0-9][A-Za-z0-9\- ]{0,24}\]/.test(n) && /\d/.test(n)) return true;
+  /* カードゲームの未開封・BOX・パック・デッキ等 */
+  if(/(ポケモンカード|ワンピースカード|遊戯王|デュエル・マスターズ|デュエマ|ヴァイスシュヴァルツ|ドラゴンボールカード|名探偵コナンカード|カードゲーム|トレーディングカード|TCG)/.test(n)
+    && /(ボックス|BOX|パック|デッキ|未開封|スターター|構築済み|コレクション)/i.test(n)) return true;
+  return false;
+}
+const MARKET_MERCARI_CARD_CATEGORIES = new Set(['1152','1289','1290','1293','1409','7243','7251','7252','10861','10864']);
+function marketMercariIsCard(it){
+  const n=String((it&&it.name)||'');
+  if(!n || MARKET_GOODS_WORDS.test(n)) return false;
+  if(MARKET_MERCARI_CARD_CATEGORIES.has(String(it.categoryId||''))) return true;
+  /* カテゴリが未知でも、型番らしい名前（132/106・OP11-118・QCAC-JP019 等）はカードとして残す */
+  if(/\b\d{1,3}\/\d{1,3}\b/.test(n) || /\b[A-Za-z]{1,6}\d{0,3}-[A-Za-z0-9]{2,}\b/.test(n)) return true;
+  if(/(ポケモンカード|ポケカ|ワンピースカード|遊戯王|デュエル・マスターズ|ヴァイスシュヴァルツ|カードゲーム)/.test(n)) return true;
+  return false;
+}
+
+/* §253 入力と関係ない候補を出さない（「あ」でルギアが出た報告）。
+   1文字は名前の先頭がその文字（濁点・半濁点違い可）のものだけ、
+   2文字以上は名前にその文字列を含むものだけ。関係ない候補への落とし込みはしない */
+function marketNameKey(v){
+  return marketKeywordOf(v).replace(/[\s　・:：\[\]【】()（）「」『』_-]/g,'')
+    .normalize('NFD').replace(/[\u3099\u309a]/g,'').normalize('NFC');
+}
+function marketNameMatchesKeyword(name,keyword){
+  const k=marketNameKey(keyword);
+  if(!k)return false;
+  if(k.length>=2)return marketNameKey(name).includes(k);
+  /* 1文字は単語の先頭がその文字のものだけ（「ポケモンカード ピカチュウ」のピは可、
+     「ルギア」のアは不可） */
+  const segments=String(name||'').split(/[\s　・:：\[\]【】()（）「」『』_\/-]+/).filter(Boolean);
+  return segments.some(seg=>marketNameKey(seg).startsWith(k));
+}
 async function marketMercariSearch(keyword,status){
   const url='https://api.mercari.jp/v2/entities:search';
   const body={userId:'',pageSize:30,pageToken:'',searchSessionId:crypto.randomUUID(),
@@ -8358,12 +8461,13 @@ async function marketMercariSearch(keyword,status){
       'Origin':'https://jp.mercari.com','Referer':'https://jp.mercari.com/'}, /* §252 */
     body:JSON.stringify(body)});
   const j=JSON.parse(text);
-  return (j.items||[]).map(it=>({name:String(it.name||''),price:Number(it.price)||0,image:String((it.thumbnails&&it.thumbnails[0])||''),
+  return (j.items||[]).map(it=>({name:String(it.name||''),price:Number(it.price)||0,categoryId:String(it.categoryId||''),image:String((it.thumbnails&&it.thumbnails[0])||''),
     url:'https://jp.mercari.com/item/'+String(it.id||'')}));
 }
 async function marketMercari(keyword){
-  const sold=await marketMercariSearch(keyword,'STATUS_SOLD_OUT');
-  const onSale=await marketMercariSearch(keyword,'STATUS_ON_SALE');
+  /* §253 相場もカードだけ（グッズ・まとめ売りを混ぜない） */
+  const sold=(await marketMercariSearch(keyword,'STATUS_SOLD_OUT')).filter(marketMercariIsCard);
+  const onSale=(await marketMercariSearch(keyword,'STATUS_ON_SALE')).filter(marketMercariIsCard);
   return {keyword,sold:marketStats(sold.map(x=>x.price)),
     onSaleMin:onSale.length?Math.min(...onSale.map(x=>x.price).filter(n=>n>0)):null,
     soldSamples:sold.slice(0,5),
@@ -8375,7 +8479,7 @@ route('POST', '/api/admin/market-price', async (req, res) => {
   const snkUrl = marketSnkrdunkUrlOf(b.snkrdunkUrl);
   const keyword = marketKeywordOf(b.keyword); /* §252 */
   if (!snkUrl && !keyword) return send(res, 400, { ok: false, error: 'スニダンの商品URLか、メルカリの検索キーワードを入れてください' });
-  const key = snkUrl + '|' + keyword;
+  const key = 'price253|' + snkUrl + '|' + keyword;
   const cached = marketCache.get(key);
   if (cached && Date.now() - cached.at < MARKET_CACHE_MS && !b.force) {
     return send(res, 200, { ok: true, cached: true, fetchedAt: new Date(cached.at).toISOString(), ...cached.data });
@@ -8398,24 +8502,24 @@ async function marketSnkrdunkSearch(keyword){
   const out=[]; const seen=new Set();
   const clean=s=>String(s||'').replace(/&quot;/g,'"').replace(/&#x27;|&#39;/g,"'").replace(/&amp;/g,'&').trim();
   const push=(id,name,price,image)=>{
-    if(!id||seen.has(id)||out.length>=8)return; seen.add(id);
+    if(!id||seen.has(id)||out.length>=40)return; seen.add(id); /* §253 カード以外を除くため多めに拾う */
     out.push({source:'snkrdunk',name:clean(name),price:Number(String(price||'').replace(/,/g,''))||0,
       image:clean(image),url:'https://snkrdunk.com/apparels/'+id});
   };
   /* §252 href が相対・aria-label の通貨表記が違う場合でも読めるよう緩める */
   const re=/<a href="(?:https:\/\/snkrdunk\.com)?\/apparels\/(\d+)"[^>]*aria-label="([^"]+?) - [¥￥]([\d,]+)"[^>]*>[\s\S]{0,600}?<img[^>]*src="(https:\/\/cdn\.snkrdunk\.com\/[^"]+)"/g;
   let m;
-  while((m=re.exec(html))&&out.length<8)push(m[1],m[2],m[3],m[4]);
+  while((m=re.exec(html))&&out.length<40)push(m[1],m[2],m[3],m[4]);
   if(!out.length){
     /* 予備の読み方：aria-label だけ先に拾い、写真は同じ商品IDの近くから探す */
     const re2=/<a href="(?:https:\/\/snkrdunk\.com)?\/apparels\/(\d+)"[^>]*aria-label="([^"]+?) - [¥￥]([\d,]+)"/g;
-    while((m=re2.exec(html))&&out.length<8){
+    while((m=re2.exec(html))&&out.length<40){
       const around=html.slice(m.index,m.index+1500);
       const img=around.match(/<img[^>]*src="(https:\/\/cdn\.snkrdunk\.com\/[^"]+)"/);
       push(m[1],m[2],m[3],img?img[1]:'');
     }
   }
-  return out;
+  return out.filter(c=>marketIsCardName(c.name)).slice(0,8); /* §253 カードだけ */
 }
 route('POST', '/api/admin/market-search', async (req, res) => {
   if (!needAdmin(req, res)) return;
@@ -8426,7 +8530,7 @@ route('POST', '/api/admin/market-search', async (req, res) => {
   const b = await readBody(req);
   const keyword = marketKeywordOf(b.keyword); /* §252 ひらがな→カタカナ等 */
   if (!keyword) return send(res, 400, { ok: false, error: 'カード名を入れてください' });
-  const key = 'search|' + keyword;
+  const key = 'search253b|' + keyword; /* §253 旧キャッシュ（カード以外混入）を使わない */
   const cached = marketCache.get(key);
   if (cached && Date.now() - cached.at < 60 * 60 * 1000) {
     return send(res, 200, { ok: true, cached: true, ...cached.data });
@@ -8434,15 +8538,13 @@ route('POST', '/api/admin/market-search', async (req, res) => {
   const data = { snkrdunk: [], snkrdunkError: '', mercari: [], mercariError: '' };
   try {
     const snk = await marketSnkrdunkSearch(keyword);
-    /* §252 名前にキーワードを含む商品を優先する（「ピカ」でバッグ等が上に出るため） */
-    const hit = snk.filter(c => marketKeywordOf(c.name).includes(keyword));
-    data.snkrdunk = hit.length ? hit : snk;
+    /* §253 入力に関係する候補だけ（関係ない候補は出さない） */
+    data.snkrdunk = snk.filter(c => marketNameMatchesKeyword(c.name, keyword));
   } catch (e) { data.snkrdunkError = e.message; }
   try {
-    const items = await marketMercariSearch(keyword, 'STATUS_ON_SALE');
-    /* §252 1文字など短い入力では、名前にその文字を含む出品だけに絞る（無関係な出品を出さない） */
-    const hit = items.filter(it => marketKeywordOf(it.name).includes(keyword));
-    const use = keyword.length < 2 ? hit : (hit.length ? hit : items);
+    const items = (await marketMercariSearch(keyword, 'STATUS_ON_SALE')).filter(marketMercariIsCard); /* §253 カードだけ */
+    /* §253 入力に関係する候補だけ（関係ない候補は出さない） */
+    const use = items.filter(it => marketNameMatchesKeyword(it.name, keyword));
     data.mercari = use.slice(0, 5).map(it => ({ source: 'mercari', name: it.name, price: it.price, image: it.image || '', url: it.url }));
   } catch (e) { data.mercariError = e.message; }
   /* §252 取れなかった結果はキャッシュしない（1時間ずっと出ない状態にしない） */
@@ -8656,7 +8758,7 @@ route('POST', '/api/admin/applications/:id/complete-payment', async (req, res, p
   if (!app) return send(res, 404, { ok: false, error: '申込が見つかりません' });
   if (!checkAssessLock(req, res, app)) return;
   if (!['成立・振込待ち', '振込手続き中', '承諾済み'].includes(app.status)) return send(res, 400, { ok: false, error: '振込待ちの申込のみ振込完了にできます' });
-  { const gate = ledgerGateError(app); if (gate) return send(res, 400, { ok: false, code: 'ledger-required', error: gate }); }
+  { const gate = ledgerGateError(app); if (gate) return send(res, 400, { ok: false, code: 'ledger-required', error: gate, missing: ledgerInfoRequired(app) ? ledgerMissingAll(app) : [], taxExcluded: appTaxExcluded(app) }); }
   // 全明細が返送対象の申込は支払い対象が無いので振込完了できない（返送手続きを進めること）
   if (app.assessmentItems.length && app.assessmentItems.every((x) => assessItemAllDeclined(x))) return send(res, 400, { ok: false, error: '全てのカードが返送対象のため、振込完了はできません' });
   const b = await readBody(req);
