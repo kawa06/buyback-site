@@ -467,7 +467,7 @@ img.thumb-s{width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px
 .assessSheet thead{display:table-header-group}
 .assessSheet table.kv th{white-space:nowrap}
 .assessSheet table.asItems td.asName{font-weight:600}
-.assessSheet table.asItems td.asPhoto img{width:11mm;height:11mm;object-fit:cover;border:.3mm solid #ccc;border-radius:1.5mm;margin:0 1mm 1mm 0;vertical-align:top}
+/* §255 買取金額の紙には候補画像・撮った画像を載せない（写真列なし。画面・買取表は従来通り） */
 /* §119 合計・注意書き・サイン欄を丸ごと改ページ回避にすると、店用で合計（お支払い額）が
    次ページへ送られて見えなくなるため、合計だけを塊にしてサイン欄とは分ける */
 .assessSheet .asTotals{break-inside:avoid;page-break-inside:avoid}
@@ -1469,6 +1469,7 @@ tr.memberHit td{background:var(--acc-soft)}
         <p class="mut">「全体設定に従う」は店舗情報の価格表示（消費税）と同じ扱いです。カードごとに税込み／税別を指定すると全体設定より優先され、税別のカードは査定額に消費税10%が加算されます（税込カードと混在できます）。</p>
         <label>カード画像（JPEG/PNG・任意。選ぶと切り取り調整が開きます）</label><input id="aImage" type="file" accept="image/jpeg,image/png">
         <label>画像URLから読み込む（任意・入力した場合はファイルより優先されます）</label><input id="aImageUrl" placeholder="https://example.com/card.jpg">
+        <div id="aImagePreview" style="margin:6px 0"><span class="mut">カード画像なし（候補を選ぶとここに入ります）</span></div>
         <button class="btn primary" id="aAddCard">カードを登録</button>
       </div>
       <h3>買取リスト：カード一括登録</h3>
@@ -1534,7 +1535,7 @@ tr.memberHit td{background:var(--acc-soft)}
         <label>商品バーコード番号（発行後は固定・変更できません）</label>
         <div id="eBarcode"></div>
         <div class="row" style="margin:6px 0 10px"><button type="button" class="btn" id="eLabelPrint">このカードのラベルを印刷</button><button type="button" class="btn" id="eCpLabelPrint">このカードのラベルをプリンターへ送信</button></div>
-        <label>カード名</label><input id="eName">
+        <label>カード名</label><input id="eName" autocomplete="off" placeholder="入力するとスニダン・メルカリの候補が出ます"><div id="eMarketCand"></div>
         <label>カテゴリ</label><input id="eCat">
         <div class="row"><div style="flex:1"><label>店頭買取価格（素体・円）<span class="taxNote" data-form="e"></span></label><input id="eStore" type="number" min="0"></div><div style="flex:1"><label>郵送買取価格（素体・円）</label><input id="eMail" type="number" min="0"></div></div>
         <div class="row"><div style="flex:1"><label>PSA10 店頭価格（円・空欄=受付なし）</label><input id="ePsaStore" type="number" min="0"></div><div style="flex:1"><label>PSA10 郵送価格（円・空欄=受付なし）</label><input id="ePsaMail" type="number" min="0"></div></div>
@@ -1548,6 +1549,7 @@ tr.memberHit td{background:var(--acc-soft)}
         <label>消費税</label><select id="eTaxMode"><option value="">全体設定に従う</option><option value="incl">税込み</option><option value="excl">税別</option></select>
         <p class="mut">「全体設定に従う」は店舗情報の価格表示（消費税）と同じ扱いです。カードごとに税込み／税別を指定すると全体設定より優先され、税別のカードは査定額に消費税10%が加算されます（税込カードと混在できます）。</p>
         <label>公開状態</label><select id="eActive"><option value="1">公開中</option><option value="0">停止</option></select>
+        <label>カード画像</label><div id="eImagePreview" style="margin:6px 0"><span class="mut">カード画像なし（候補を選ぶとここに入ります）</span></div>
         <label>画像URLから読み込む（任意・入力すると現在の画像と差し替えます）</label><input id="eImageUrl" placeholder="https://example.com/card.jpg">
         <label>相場参考：スニダンの商品URL（任意・管理画面だけ）</label><input id="eSnkUrl" placeholder="https://snkrdunk.com/apparels/123456">
         <label>相場参考：メルカリの検索キーワード（任意・空欄ならカード名）</label><input id="eMarketKeyword" placeholder="例：ピカチュウex SAR 132/106">
@@ -7340,8 +7342,7 @@ function assessmentSheetHtml(app,shopName,nowText,opts){
       `<td class="asName"><span${allRet?' class="asStrike"':''}>${esc(x.name)}${esc(kindLabel(it))}${assessQtyLabel(x)}</span>${ret?`<br><span class="asRetMark">返却・辞退 ${assessDeclineQty(x)}枚${assessBuyQty(x)>0?`／買取 ${assessBuyQty(x)}枚`:''}</span>`:''}</td>`+
       `<td>${x.grade?esc(x.grade):'―'}</td>`+
       `<td class="amt"><span${allRet?' class="asStrike"':''}>${assessPriceHtml(app,x,'未査定')}</span></td>`+
-      `<td>${x.note?esc(x.note):''}</td>`+
-      `<td class="asPhoto">${(x.photos||[]).map(ph=>`<img src="${escAttr(ph)}" alt="品物写真">`).join('')}</td></tr>`;
+      `<td>${x.note?esc(x.note):''}</td></tr>`; /* §255 金額の紙に画像は載せない */
   }).join('');
   const retSection=retItems.length
     ? `<h2>返却・辞退分（お支払い額に含まれません）</h2><table class="asItems"><colgroup><col style="width:58%"><col style="width:12%"><col style="width:30%"></colgroup><thead><tr><th>カード名（種類）</th><th>状態</th><th class="amt">査定額</th></tr></thead><tbody>`+
@@ -7390,7 +7391,7 @@ function assessmentSheetHtml(app,shopName,nowText,opts){
     `<tr><th>適格事業者</th><td colspan="3">${quickNoInfo(app)?'':esc(invoiceIssuerText(app))}</td></tr>`+
     ((adminData&&adminData.settings&&adminData.settings.invoiceNumber)?`<tr><th>店舗登録番号</th><td colspan="3">${esc(adminData.settings.invoiceNumber)}</td></tr>`:'')+
     `</table>`+
-    `<h2>査定明細</h2><table class="asItems"><colgroup><col style="width:4%"><col style="width:32%"><col style="width:7%"><col style="width:22%"><col style="width:20%"><col style="width:15%"></colgroup><thead><tr><th>No.</th><th>カード名（種類）</th><th>状態</th><th class="amt">査定額</th><th>備考</th><th>写真</th></tr></thead><tbody>${rows}</tbody></table>`+
+    `<h2>査定明細</h2><table class="asItems"><colgroup><col style="width:4%"><col style="width:42%"><col style="width:8%"><col style="width:24%"><col style="width:22%"></colgroup><thead><tr><th>No.</th><th>カード名（種類）</th><th>状態</th><th class="amt">査定額</th><th>備考</th></tr></thead><tbody>${rows}</tbody></table>`+
     retSection+
     `<div class="asTotals">${totals}</div>`+
     `<p class="asNote">${note}</p>`+
@@ -7435,12 +7436,7 @@ async function drawAssessmentSheetCanvases(app,shopName,nowText,opts){
   const up=rankUpliftOf(app);
   const payable=app.payableAmount!=null?app.payableAmount:(app.totalAmount||0);
   const paid=app.status==='支払い完了';
-  /* 写真・サイン画像を先に読み込む（失敗した分は空欄） */
-  const photoImgs={};
-  for(let i=0;i<items.length;i++){
-    photoImgs[i]=[];
-    for(const ph of (items[i].photos||[]).slice(0,6))photoImgs[i].push(await loadPrintImage(ph));
-  }
+  /* §255 買取金額の紙には候補画像・撮った画像を載せない。読み込むのはサイン画像だけ */
   const signImg=(o.showSignature||withSign)&&app.signature?await loadPrintImage(app.signature):null;
   const W=1654,H=2339,M=90,CW=W-M*2;
   const FONT='-apple-system,BlinkMacSystemFont,"Hiragino Kaku Gothic ProN","Yu Gothic",sans-serif';
@@ -7534,8 +7530,8 @@ async function drawAssessmentSheetCanvases(app,shopName,nowText,opts){
     tableRow(['店舗登録番号',String(adminData.settings.invoiceNumber),'',''],[210,1264,0,0],30,false);
   y+=18;
   textBlock('査定明細',36,true,48);
-  const colW=[64,470,110,330,290,210];
-  const itemHead=()=>tableRow(['No.','カード名（種類）','状態','査定額','備考','写真'],colW,28,true);
+  const colW=[64,620,120,360,310]; /* §255 写真列なし */
+  const itemHead=()=>tableRow(['No.','カード名（種類）','状態','査定額','備考'],colW,28,true);
   itemHead();
   items.forEach((x,i)=>{
     const it=(app.items||[])[x.itemIndex]||null;
@@ -7543,26 +7539,18 @@ async function drawAssessmentSheetCanvases(app,shopName,nowText,opts){
     const name=String(x.name||'')+kindLabel(it)+assessQtyLabel(x)
       +(ret?'\n返却・辞退 '+assessDeclineQty(x)+'枚'+(assessBuyQty(x)>0?'／買取 '+assessBuyQty(x)+'枚':''):'');
     const price=assessPriceText(app,x,'未査定');
-    const photos=(photoImgs[i]||[]).filter(Boolean);
-    const photoRows=Math.ceil(photos.length/2);
     const textH=Math.max(
       wrap(name,colW[1]-20,30,false).length,
       wrap(price,colW[3]-20,30,false).length,
       wrap(x.note||'',colW[4]-20,30,false).length)*(40)+18;
-    const h=Math.max(textH,photoRows?photoRows*92+16:0,58);
+    const h=Math.max(textH,58);
     if(y+h>H-M){newPage();header();itemHead();}
-    const cells=[String(i+1),name,x.grade?String(x.grade):'―',price,String(x.note||''),''];
+    const cells=[String(i+1),name,x.grade?String(x.grade):'―',price,String(x.note||'')];
     let cx=M;
     cells.forEach((t,ci)=>{
       ctx.strokeStyle='#999';ctx.lineWidth=2;ctx.strokeRect(cx,y,colW[ci],h);
-      if(ci<5)cellText(t,cx,y,colW[ci],30,false,ci===3?'right':null,allRet&&(ci===1||ci===3));
+      cellText(t,cx,y,colW[ci],30,false,ci===3?'right':null,allRet&&(ci===1||ci===3));
       cx+=colW[ci];
-    });
-    photos.forEach((im,n)=>{
-      const px=M+colW[0]+colW[1]+colW[2]+colW[3]+colW[4]+8+(n%2)*98;
-      const py=y+8+Math.floor(n/2)*92;
-      const sc=Math.min(90/im.width,84/im.height);
-      ctx.drawImage(im,px,py,im.width*sc,im.height*sc);
     });
     y+=h;
   });
@@ -9923,7 +9911,7 @@ function freeRowsHtml(aid,p){
     (d.free.length>1?`<button type="button" class="btn" style="padding:8px 10px" onclick="removeFreeRow('${aid}','${p}',${i})" aria-label="この行を消す">✕</button>`:'')+
     `</div><div class="row" style="align-items:center;margin-top:4px"><label class="btn" style="padding:8px 12px;cursor:pointer">📷 画像を入れる<input type="file" accept="image/*" capture="environment" multiple class="hidden" onchange="uploadFreePhoto('${aid}','${p}',${i},this)"></label>`+
     ((f.photos||[]).map((ph,n)=>`<span style="position:relative;display:inline-block;margin:2px">${itemPhotoImgHtml(ph,f.name||'品物写真','width:56px;height:56px;object-fit:cover;border-radius:6px')}<button type="button" class="btn" style="position:absolute;top:0;right:0;padding:2px 7px" onclick="removeFreePhoto('${aid}','${p}',${i},${n})" aria-label="写真を消す">✕</button></span>`).join(''))+
-    (f.marketImage?`<img src="${escAttr(f.marketImage)}" alt="候補の写真" style="width:56px;height:56px;object-fit:cover;border-radius:6px;margin:2px">`:'')+((f.photos||[]).length?`<span class="mut">写真${f.photos.length}枚（タップで拡大）</span>`:'')+`</div></div>`).join('');
+    (f.marketImage?`<span class="mut">カード画像</span><img src="${escAttr(f.marketImage)}" alt="カード画像" style="width:44px;height:62px;object-fit:contain;background:#fff;border:1px solid var(--line);border-radius:6px;margin:2px;vertical-align:top">`:'')+((f.photos||[]).length?`<span class="mut">写真${f.photos.length}枚（タップで拡大）</span>`:'')+`</div></div>`).join('');
 }
 function renderFreeRows(aid,p,focusIdx,focusField){
   const box=document.getElementById('addFreeRows-'+p+aid); if(!box)return;
@@ -10064,9 +10052,12 @@ window.renderCardCandidates=(aid,p)=>{
   if(mbox)marketCandSchedule('assess'+p+aid,d.search,mbox,(c)=>{
     const dd=syncFreeDraft(aid,p);
     const row=dd.free.find(f=>!f.name.trim())||dd.free[0];
-    if(row){row.name=c.name; if(c.price>0)row.price=c.price; row.marketImage=c.image||'';}
+    let imgNote='';
+    if(row){row.name=c.name; if(c.price>0)row.price=c.price;
+      if(c.image&&marketImageOverwriteOk(row.marketImage||((row.photos||[]).length?'入力済みの写真':''),c.image)){row.marketImage=c.image; imgNote='候補の画像がカード画像のところに入りました。';}
+      else if(c.image)imgNote='画像は前のままにしました。';}
     renderFreeRows(aid,p,dd.free.indexOf(row),'price');
-    mbox.innerHTML='<p class="mut">候補をリスト外の行に入れました。査定額を直して「リスト外をまとめて追加」を押してください。</p>';
+    mbox.innerHTML='<p class="mut">候補をリスト外の行に入れました。'+imgNote+'査定額を直して「リスト外をまとめて追加」を押してください。</p>';
   });
 };
 window.addAppSearchedCard=(aid,p,cardId)=>{
@@ -10709,6 +10700,8 @@ window.editCard=cid=>{
   $('#ePackStore').value=c.packStorePrice??''; $('#ePackMail').value=c.packMailPrice??'';
   $('#eSealedStore').value=c.sealedStorePrice??''; $('#eSealedMail').value=c.sealedMailPrice??'';
   $('#eImageUrl').value='';
+  renderCardImagePreview('eImagePreview',c.image||'','現在のカード画像です（候補を選ぶとここが候補の画像に変わります）');
+  const eCand=$('#eMarketCand'); if(eCand)eCand.innerHTML='';
   $('#eSnkUrl').value=c.snkrdunkUrl||''; $('#eMarketKeyword').value=c.marketKeyword||''; $('#eMarketResult').innerHTML='';
   $('#eBonus').value=c.bonusPercent||0; $('#eLimit').value=c.limitQuantity||0;
   $('#eTaxMode').value=(c.taxMode==='incl'||c.taxMode==='excl')?c.taxMode:''; updateTaxNotes();
@@ -10743,16 +10736,66 @@ $('#eSave').onclick=async()=>{
     msg('カードを更新しました',1); loadAdmin(); loadPublic();
   }catch(e){msg(e.message);}
 };
-/* §247 カード登録：候補を選ぶと名前・写真（画像URL）・店頭価格の参考・スニダンURLが入る */
+/* §254 候補で選んだ画像がカード画像のところに入る形。
+   既に画像が入っている場合は、上書きしてよいか確認してから入れる */
+function marketImageOverwriteOk(existing,next){
+  if(!next)return false;
+  if(!existing||existing===next)return true;
+  return confirm('既にカード画像が入っています。\n候補で選んだ画像で上書きしますか？');
+}
+function renderCardImagePreview(id,url,note){
+  const box=document.getElementById(id); if(!box)return;
+  box.innerHTML=url
+    ? '<img src="'+escAttr(url)+'" alt="カード画像" style="width:88px;height:123px;object-fit:contain;background:#fff;border:1px solid var(--line);border-radius:8px;vertical-align:top">'
+      +'<span class="mut" style="display:inline-block;margin-left:10px;vertical-align:top">'+esc(note||'この画像がカード画像に入ります')+'</span>'
+    : '<span class="mut">カード画像なし（候補を選ぶとここに入ります）</span>';
+}
+/* §247・§254 カード登録：候補を選ぶと名前・カード画像・店頭価格の参考・スニダンURLが入る */
 $('#aName').addEventListener('input',e=>{
   const box=$('#aMarketCand'); if(!box)return;
   marketCandSchedule('acard',e.target.value,box,(c)=>{
     $('#aName').value=c.name;
-    if(c.image)$('#aImageUrl').value=c.image;
+    let imgNote='';
+    if(c.image){
+      const existing=$('#aImageUrl').value.trim()||($('#aImage').files&&$('#aImage').files.length?'選択中の画像ファイル':'');
+      if(marketImageOverwriteOk(existing,c.image)){
+        $('#aImageUrl').value=c.image; $('#aImage').value='';
+        renderCardImagePreview('aImagePreview',c.image,'候補の画像がカード画像に入りました。登録するとこの画像になります'+(existing?'（前の画像は上書きしました）':''));
+        imgNote='カード画像にも入れました。';
+      }else imgNote='カード画像は前のままにしました。';
+    }
     if(c.price>0&&!$('#aStore').value)$('#aStore').value=c.price;
     $('#aName').dataset.snkUrl=c.source==='snkrdunk'?c.url:'';
-    box.innerHTML='<p class="mut">候補を入れました。価格は参考なので、買取価格に直してから登録してください。</p>';
+    box.innerHTML='<p class="mut">候補を入れました。'+imgNote+'価格は参考なので、買取価格に直してから登録してください。</p>';
   });
+});
+$('#aImageUrl').addEventListener('input',e=>renderCardImagePreview('aImagePreview',e.target.value.trim(),'この画像がカード画像に入ります'));
+$('#aImage').addEventListener('change',e=>{
+  if(e.target.files&&e.target.files.length){ $('#aImageUrl').value=''; renderCardImagePreview('aImagePreview','',''); $('#aImagePreview').innerHTML='<span class="mut">選択した画像ファイルがカード画像に入ります（登録時に切り取り調整が開きます）</span>'; }
+});
+/* §254 カード編集でも候補が出て、選んだ画像がカード画像欄に入る（保存で差し替え） */
+$('#eName').addEventListener('input',e=>{
+  const box=$('#eMarketCand'); if(!box)return;
+  marketCandSchedule('ecard',e.target.value,box,(c)=>{
+    $('#eName').value=c.name;
+    let imgNote='';
+    if(c.image){
+      const cur=(adminData&&adminData.cards||[]).find(x=>x.id===editingCardId);
+      const existing=$('#eImageUrl').value.trim()||(cur&&cur.image)||'';
+      if(marketImageOverwriteOk(existing,c.image)){
+        $('#eImageUrl').value=c.image;
+        renderCardImagePreview('eImagePreview',c.image,'候補の画像がカード画像に入りました。「変更を保存」を押すと現在の画像と差し替えます'+(existing?'（前の画像を上書きします）':''));
+        imgNote='カード画像にも入れました。';
+      }else imgNote='カード画像は前のままにしました。';
+    }
+    if(c.source==='snkrdunk'&&c.url)$('#eSnkUrl').value=c.url;
+    box.innerHTML='<p class="mut">候補を入れました。'+imgNote+'価格は変えていません。</p>';
+  });
+});
+$('#eImageUrl').addEventListener('input',e=>{
+  const cur=(adminData&&adminData.cards||[]).find(x=>x.id===editingCardId);
+  renderCardImagePreview('eImagePreview',e.target.value.trim()||(cur&&cur.image)||'',
+    e.target.value.trim()?'この画像がカード画像に入ります。「変更を保存」を押すと現在の画像と差し替えます':'現在のカード画像です');
 });
 $('#aAddCard').onclick=async()=>{
   const imgUrl=$('#aImageUrl').value.trim();
@@ -10762,7 +10805,7 @@ $('#aAddCard').onclick=async()=>{
   try{
     const r=await api('/api/admin/cards',{method:'POST',headers:aHead(),body:JSON.stringify({name:$('#aName').value,category:$('#aCat').value,storePrice:$('#aStore').value,mailPrice:$('#aMail').value,psaStorePrice:$('#aPsaStore').value,psaMailPrice:$('#aPsaMail').value,psa9StorePrice:$('#aPsa9Store').value,psa9MailPrice:$('#aPsa9Mail').value,psa8StorePrice:$('#aPsa8Store').value,psa8MailPrice:$('#aPsa8Mail').value,boxStorePrice:$('#aBoxStore').value,boxMailPrice:$('#aBoxMail').value,packStorePrice:$('#aPackStore').value,packMailPrice:$('#aPackMail').value,sealedStorePrice:$('#aSealedStore').value,sealedMailPrice:$('#aSealedMail').value,imageUrl:imgUrl,snkrdunkUrl:$('#aName').dataset.snkUrl||'',marketKeyword:$('#aName').value.trim(),bonusPercent:$('#aBonus').value,limitQuantity:$('#aLimit').value,badge:$('#aBadge').value,taxMode:$('#aTaxMode').value})});
     if(imgData)await uploadCardImageData(r.card.id,imgData);
-    $('#aImage').value=''; $('#aImageUrl').value=''; $('#aTaxMode').value=''; updateTaxNotes();
+    $('#aImage').value=''; $('#aImageUrl').value=''; renderCardImagePreview('aImagePreview','',''); $('#aTaxMode').value=''; updateTaxNotes();
     for(const id of ['aPsaStore','aPsaMail','aPsa9Store','aPsa9Mail','aPsa8Store','aPsa8Mail','aBoxStore','aBoxMail','aPackStore','aPackMail','aSealedStore','aSealedMail'])$('#'+id).value='';
     msg('カードを登録しました',1);loadAdmin();loadPublic();
   }catch(e){msg(e.message);}};
@@ -12123,8 +12166,10 @@ function psPrintHtml(items){
     marketCandSchedule('psmanual',e.target.value,box,(c)=>{
       $('#psManualName').value=c.name;
       if(c.price>0)$('#psManualPrice').value=c.price;
-      if(c.image){psManualImage=c.image; renderPsManualImage();}
-      box.innerHTML='<p class="mut">候補を入れました。価格は参考なので、買取価格に直してから「追加」してください。</p>';
+      let imgNote='';
+      if(c.image&&marketImageOverwriteOk(psManualImage,c.image)){psManualImage=c.image; renderPsManualImage(); imgNote='候補の画像がカード画像のところに入りました。';}
+      else if(c.image)imgNote='画像は前のままにしました。';
+      box.innerHTML='<p class="mut">候補を入れました。'+imgNote+'価格は参考なので、買取価格に直してから「追加」してください。</p>';
     });
   });
   $('#psManualAdd').onclick=()=>{
@@ -12834,7 +12879,7 @@ const marketCandTimers={}; const marketCandCache={}; const marketCandSeq={};
 function marketCandHtml(list,onclickName){
   if(!list.length)return '';
   return list.map((c,n)=>'<button type="button" class="btn" style="width:100%;text-align:left;font-size:16px;padding:10px 12px;margin-top:6px;display:flex;gap:10px;align-items:center" onmousedown="event.preventDefault()" onclick="'+onclickName+'('+n+')">'
-    +(c.image?'<img src="'+escAttr(c.image)+'" alt="" style="width:44px;height:44px;object-fit:cover;border-radius:6px;flex:none">':'')
+    +(c.image?'<img src="'+escAttr(c.image)+'" alt="カード画像" style="width:44px;height:62px;object-fit:contain;background:#fff;border:1px solid var(--line);border-radius:6px;flex:none">':'') /* §254 カード画像を切らずに縦長で出す */
     +'<span style="flex:1;min-width:0"><b>'+esc(c.name)+'</b><br><span class="mut">'+(c.source==='snkrdunk'?'スニダン最安値':'メルカリ出品')+'</span></span>'
     +(c.price>0?'<b>'+yen(c.price)+'</b>':'')+'</button>').join('');
 }
@@ -12920,7 +12965,8 @@ window.quickNameInput=(i,el)=>{
   if(mbox)marketCandSchedule('quick'+i,el.value,mbox,(c)=>{
     quickSyncRows();
     if(quickRows[i]){ quickRows[i].name=c.name; if(c.price>0)quickRows[i].price=c.price;
-      if(c.image&&!quickRows[i].photos.includes(c.image))quickRows[i].photos=[c.image,...quickRows[i].photos].slice(0,6); }
+      if(c.image&&marketImageOverwriteOk(quickRows[i].photos[0]||'',c.image))
+        quickRows[i].photos=[c.image,...quickRows[i].photos.filter(ph=>ph!==c.image)].slice(0,6); }
     renderQuickBuyback();
     const row=document.querySelectorAll('#quickRows .quickRow')[i];
     const priceEl=row&&row.querySelector('.qPrice');
@@ -12975,7 +13021,7 @@ function renderQuickBuyback(){
     +(quickRows.length>1?'<button type="button" class="btn danger" onclick="quickRemoveRow('+i+')">この行を消す</button>':'')
     +'</div>'
     +'<div style="margin-top:8px"><label style="margin:0">写真（任意・6枚まで） <input type="file" accept="image/*" multiple style="width:auto" onchange="quickPhoto('+i+',this)"></label>'
-    +(r.photos.length?'<div style="margin-top:6px">'+r.photos.map((ph,n)=>'<span style="position:relative;display:inline-block;margin:2px"><img src="'+ph+'" alt="品物写真" style="width:64px;height:64px;object-fit:cover;border-radius:6px"><button type="button" class="btn" style="position:absolute;top:0;right:0;padding:2px 7px" onclick="quickRemovePhoto('+i+','+n+')" aria-label="写真を消す">✕</button></span>').join('')+'</div>':'')
+    +(r.photos.length?'<div style="margin-top:6px"><span class="mut">カード画像</span>'+r.photos.map((ph,n)=>'<span style="position:relative;display:inline-block;margin:2px;vertical-align:top"><img src="'+ph+'" alt="カード画像" style="width:64px;height:90px;object-fit:contain;background:#fff;border:1px solid var(--line);border-radius:6px"><button type="button" class="btn" style="position:absolute;top:0;right:0;padding:2px 7px" onclick="quickRemovePhoto('+i+','+n+')" aria-label="写真を消す">✕</button></span>').join('')+'</div>':'')
     +'</div></div>').join('')+'</div>'
   +'<button type="button" class="btn" style="font-size:17px;padding:14px 18px" onclick="quickAddRow()">＋ 物を追加する</button>'
   +'<div id="quickTotalBox" style="margin-top:14px"></div>'
