@@ -2207,7 +2207,7 @@ function occFieldHtml(id,value,style){
   const st=style?` style="${style}"`:'';
   return `<select id="${id}" onchange="occToggle('${id}')"${st}><option value="">選択してください</option>${OCCUPATION_OPTIONS.map(o=>`<option value="${o}" ${o===sel?'selected':''}>${o}</option>`).join('')}</select><input id="${id}Other" maxlength="50" placeholder="具体的な職業を入力" value="${escAttr(other)}" class="${sel==='その他'?'':'hidden'}"${st}>`;
 }
-window.occToggle=id=>{const sel=document.getElementById(id),o=document.getElementById(id+'Other');if(sel&&o)o.classList.toggle('hidden',sel.value!=='その他');};
+window.occToggle=id=>{const sel=document.getElementById(id),o=document.getElementById(id+'Other');if(sel&&o)o.classList.toggle('hidden',sel.value!=='その他');if(id==='quickOcc'&&typeof updateQuickTotal==='function')updateQuickTotal();};
 function occValue(id){const sel=document.getElementById(id);if(!sel)return '';if(sel.value==='その他'){const o=document.getElementById(id+'Other');return o?o.value.trim():'';}return sel.value||'';}
 function occSet(id,value){const sel=document.getElementById(id);if(!sel)return;const v=String(value||'').trim();sel.value=OCCUPATION_OPTIONS.includes(v)?v:(v?'その他':'');const o=document.getElementById(id+'Other');if(o)o.value=(sel.value==='その他'&&v!=='その他')?v:'';occToggle(id);}
 function ledgerOfApp(a){
@@ -2228,6 +2228,9 @@ function ledgerMissingClient(o){
 function quickNoInfo(a){return !!(a&&a.quickBuyback&&!a.quickInfoRequired);}
 function ledgerBadgeHtml(a){
   if(quickNoInfo(a))return ' <span class="badge">ちょっとだけ買取（税抜1万円未満・情報なし）</span>';
+  /* §253 税抜1万円以上は帳簿項目の不足を全部出す（揃うまで完了できない） */
+  if(a.ledgerInfoRequired&&a.ledgerMissing&&a.ledgerMissing.length)
+    return ` <span class="badge stop">税抜1万円以上・帳簿項目が不足（${esc(a.ledgerMissing.join('・'))}）完了できません</span>`;
   const missing=ledgerMissingClient(ledgerOfApp(a));
   return missing.length?` <span class="badge stop">職業・生年月日 未記録（${esc(missing.join('・'))}）</span>`:'';
 }
@@ -6163,7 +6166,7 @@ function adminAppCardHtml(a,interactive){
   return `
     <div class="card"><b>${a.number}</b> ｜ ${a.method==='store'?'店頭':'郵送'}${a.channel==='admin-store'?'（店頭受付）':a.channel==='quick'?'（ちょっとだけ買取）':''} ｜ ${esc(a.customer.name)}（${esc(a.customer.phone)}）${a.memberNumber?` ｜ 会員番号：${esc(a.memberNumber)}`:''}${a.memberRank?` ｜ 会員ランク：${rankIconHtml(a.memberRankIcon||'')}${esc(a.memberRank)}（買取 +${a.memberRankBonusPercent||0}%）`:''}${a.memberIdVerifyStatus?` ｜ 本人確認：${a.memberIdVerifyStatus==='verified'?'済み':a.memberIdVerifyStatus==='pending'?'確認中':'未確認'}`:''}${a.minor?' ｜ <span class="badge stop">未成年（保護者同意書要確認）</span>':''}${invoiceIssuerBadgeHtml(a)}${ledgerBadgeHtml(a)}${a.recordPrintedAt?` ｜ <span class="mut">取引記録印刷済み（${fmtDate(a.recordPrintedAt)}）</span>`:' ｜ <span class="badge stWait">取引記録未印刷</span>'} ｜ 状態：${a.status}
     <br><span class="mut">メール：${esc(a.customer.email||(quickNoInfo(a)?'':'-'))} ｜ 住所：${esc(a.customer.address||(quickNoInfo(a)?'':'-'))} ｜ 振込先：${esc(a.customer.bank||(quickNoInfo(a)?'':'-'))} ｜ 備考：${esc(a.customer.note||(quickNoInfo(a)?'':'-'))} ｜ 申込日時：${fmtDate(a.createdAt)}</span>
-    ${(()=>{const lg=ledgerOfApp(a);const age=ageAtDateClient(lg.birthDate,a.paidAt||a.acceptedAt||a.createdAt);const mm=minorMismatchText(a);return `<div class="row" style="margin-top:6px;align-items:center"><span class="mut">職業・生年月日（帳簿）：</span>${occFieldHtml('ledOcc-'+a.id,lg.occupation,'width:150px')}<input id="ledDob-${a.id}" type="date" style="width:170px" value="${escAttr(lg.birthDate)}">${age!=null?`<span class="mut">満${age}歳（取引日時点）</span>`:''}<button type="button" class="btn" onclick="saveAppLedger('${a.id}')">職業・生年月日を記録</button><span id="ledResult-${a.id}"></span></div>${mm?`<div class="err" style="margin-top:6px">${esc(mm)}</div>`:''}${a.minor?`<div class="row" style="margin-top:6px;align-items:center"><label style="margin:0"><input type="checkbox" id="guardianConsent-${a.id}" style="width:auto" ${a.guardianConsentCheckedAt?'checked':''} onchange="saveGuardianConsent('${a.id}',this.checked)"> 保護者同意書を確認済み</label>${a.guardianConsentCheckedAt?`<span class="mut">確認日時：${fmtDate(a.guardianConsentCheckedAt)}</span>`:'<span class="badge stop">同意書未確認（完了に進めません）</span>'}</div>`:''}`;})()}
+    ${(()=>{const lg=ledgerOfApp(a);const age=ageAtDateClient(lg.birthDate,a.paidAt||a.acceptedAt||a.createdAt);const mm=minorMismatchText(a);return `<div class="row" style="margin-top:6px;align-items:center"><span class="mut">職業・生年月日（帳簿）：</span>${occFieldHtml('ledOcc-'+a.id,lg.occupation,'width:150px')}<input id="ledDob-${a.id}" type="date" style="width:170px" value="${escAttr(lg.birthDate)}">${age!=null?`<span class="mut">満${age}歳（取引日時点）</span>`:''}<button type="button" class="btn" onclick="saveAppLedger('${a.id}')">職業・生年月日を記録</button><span id="ledResult-${a.id}"></span></div>${mm?`<div class="err" style="margin-top:6px">${esc(mm)}</div>`:''}${(a.minor||(age!=null&&age<18))?`<div class="row" style="margin-top:6px;align-items:center"><label style="margin:0"><input type="checkbox" id="guardianConsent-${a.id}" style="width:auto" ${a.guardianConsentCheckedAt?'checked':''} onchange="saveGuardianConsent('${a.id}',this.checked)"> 保護者同意書を確認済み</label>${a.guardianConsentCheckedAt?`<span class="mut">確認日時：${fmtDate(a.guardianConsentCheckedAt)}</span>`:'<span class="badge stop">同意書未確認（完了に進めません）</span>'}</div>`:''}`;})()}
     <div class="row" style="margin-top:6px;align-items:center"><span class="mut">${quickNoInfo(a)?'':esc(invoiceIssuerText(a))}</span><select id="invSel-${a.id}" style="width:auto" onchange="document.getElementById('invReg-${a.id}').classList.toggle('hidden',this.value!=='yes')"><option value="" ${a.invoiceIssuer==null?'selected':''}>未確認</option><option value="no" ${a.invoiceIssuer===false?'selected':''}>適格事業者ではありません</option><option value="yes" ${a.invoiceIssuer===true?'selected':''}>適格事業者です</option></select><input id="invReg-${a.id}" class="${a.invoiceIssuer===true?'':'hidden'}" style="width:190px" placeholder="登録番号 T＋13桁" value="${escAttr(a.invoiceRegNumber||'')}"><button type="button" class="btn" onclick="saveInvoiceIssuer('${a.id}')">適格事業者を記録</button><span id="invResult-${a.id}"></span></div>
     <br>${a.items.map(i=>`${esc(i.name)}${kindLabel(i)} × ${i.qty}（掲載 ${yen(i.unitListPrice)}${itemTaxExcl(a,i)?'・税別':''}）`).join('、')}${returnBadgeHtml(a)}
     ${a.method==='store'?`<div class="row" style="margin-top:6px;align-items:center"><span class="mut">本人確認（店頭・目視）：</span><select id="idVisualDoc-${a.id}" style="width:170px">${['運転免許証','マイナンバーカード','パスポート','その他'].map(t=>`<option ${a.idVisualCheck&&a.idVisualCheck.docType===t?'selected':''}>${t}</option>`).join('')}</select><label style="margin:0"><input type="checkbox" id="idVisualCheck-${a.id}" style="width:auto" ${a.idVisualCheck?'checked':''} onchange="saveIdVisualCheck('${a.id}',this.checked)"> 目視で確認した</label>${a.idVisualCheck?`<span class="mut">${esc(a.idVisualCheck.docType)}／確認日時：${fmtDate(a.idVisualCheck.checkedAt)}${a.idVisualCheck.checkedBy?`／担当：${esc(a.idVisualCheck.checkedBy)}`:''}</span>`:quickNoInfo(a)?'':'<span class="badge stop">目視確認 未記録（完了に進めません）</span>'}${quickNoInfo(a)?'':'<span class="mut">画像提出は不要です</span>'}</div>`:''}
@@ -12858,11 +12861,11 @@ function marketCandSchedule(key,keyword,box,onPick){
     const list=[...(data.snkrdunk||[]),...(data.mercari||[])];
     box._marketList=list; box._marketOnPick=onPick;
     if(list.length){
-      box.innerHTML='<p class="mut" style="margin:8px 0 0">スニダン・メルカリの候補（タップで名前・写真・価格が入ります）</p>'+marketCandHtml(list,'marketCandPick_'+key.replace(/[^A-Za-z0-9]/g,'_'));
+      box.innerHTML='<p class="mut" style="margin:8px 0 0">スニダン・メルカリのカード候補（タップで名前・写真・価格が入ります）</p>'+marketCandHtml(list,'marketCandPick_'+key.replace(/[^A-Za-z0-9]/g,'_'));
     }else{
       /* §252 何も出ないままにしない：取れなかった理由を出す */
       const why=[data.snkrdunkError?'スニダン：'+data.snkrdunkError:'',data.mercariError?'メルカリ：'+data.mercariError:''].filter(Boolean).join('／');
-      box.innerHTML='<p class="mut" style="margin:6px 0">スニダン・メルカリの候補が見つかりませんでした。名前をもう少し入れてみてください。'+(why?'<br>（'+esc(why)+'）':'')+'</p>';
+      box.innerHTML='<p class="mut" style="margin:6px 0">スニダン・メルカリのカード候補が見つかりませんでした。カード名をもう少し入れてみてください。'+(why?'<br>（'+esc(why)+'）':'')+'</p>';
     }
     window['marketCandPick_'+key.replace(/[^A-Za-z0-9]/g,'_')]=(n)=>{const c=(box._marketList||[])[n]; if(c&&box._marketOnPick)box._marketOnPick(c);};
   },400);
@@ -12978,24 +12981,25 @@ function renderQuickBuyback(){
   +'<div id="quickTotalBox" style="margin-top:14px"></div>'
   +'<div class="card" style="margin-top:14px"><h4 style="margin-top:0">買い取った人の名前など（任意）</h4>'
   +'<p class="mut">入れなくても完了できます。入れた分は明細・承諾書の紙に出ます。</p>'
-  +'<label>お名前（任意）</label><input id="quickCustName" maxlength="100" autocomplete="off" value="'+escAttr(quickOptional.name)+'" oninput="quickSyncOptional()">'
+  +'<label>お名前（任意）</label><input id="quickCustName" maxlength="100" autocomplete="off" value="'+escAttr(quickOptional.name)+'" oninput="quickSyncOptional();updateQuickTotal()">'
   +'<label>電話番号（任意）</label><input id="quickCustPhone" maxlength="30" autocomplete="off" placeholder="例：090-1234-5678" value="'+escAttr(quickOptional.phone)+'" oninput="quickSyncOptional()">'
   +'<label>備考（任意）</label><input id="quickCustNote" maxlength="500" autocomplete="off" value="'+escAttr(quickOptional.note)+'" oninput="quickSyncOptional()">'
   +'</div>'
   +'<div id="quickInfoBox" class="card hidden" style="border:2px solid #c8102e;margin-top:14px">'
   +'<h4 style="margin-top:0">合計が税抜1万円以上のため、情報入力が必要です</h4>'
-  +'<p class="mut">古物商の帳簿に必要な項目です。上の「お名前」も必須になります。会員登録は不要です。</p>'
-  +'<label>郵便番号 *</label><input id="quickCustPostal" maxlength="8" placeholder="例：123-4567" autocomplete="off">'
-  +'<label>都道府県 *</label><select id="quickCustPref">'+prefOptionsHtml('')+'</select>'
-  +'<label>市区町村 *</label><input id="quickCustCity" maxlength="100" autocomplete="off">'
-  +'<label>番地 *</label><input id="quickCustLine" maxlength="200" autocomplete="off">'
+  +'<p class="mut">古物商の帳簿に必要な項目です。上の「お名前」も必須になります。会員登録は不要です。全て揃うまで完了できません。</p>'
+  +'<div id="quickMissingBox"></div>'
+  +'<label>郵便番号 *</label><input id="quickCustPostal" oninput="updateQuickTotal()" maxlength="8" placeholder="例：123-4567" autocomplete="off">'
+  +'<label>都道府県 *</label><select id="quickCustPref" onchange="updateQuickTotal()">'+prefOptionsHtml('')+'</select>'
+  +'<label>市区町村 *</label><input id="quickCustCity" oninput="updateQuickTotal()" maxlength="100" autocomplete="off">'
+  +'<label>番地 *</label><input id="quickCustLine" oninput="updateQuickTotal()" maxlength="200" autocomplete="off">'
   +'<label>建物名（任意）</label><input id="quickCustBuilding" maxlength="200" autocomplete="off">'
   +'<label>職業 *</label>'+occFieldHtml('quickOcc','')
   +'<label>生年月日（年齢）*</label><input id="quickCustBirth" type="date" onchange="quickInput()">'
-  +'<div id="quickGuardianBox" class="hidden"><label style="font-size:17px"><input type="checkbox" id="quickGuardian" style="width:auto"> 保護者同意書を確認済み *（未成年のため必須）</label></div>'
-  +'<label>身分証の種類 *</label><select id="quickIdDocType"><option value="">選択してください</option>'
+  +'<div id="quickGuardianBox" class="hidden"><label style="font-size:17px"><input type="checkbox" id="quickGuardian" onchange="updateQuickTotal()" style="width:auto"> 保護者同意書を確認済み *（未成年のため必須）</label></div>'
+  +'<label>身分証の種類 *</label><select id="quickIdDocType" onchange="updateQuickTotal()"><option value="">選択してください</option>'
   +['運転免許証','マイナンバーカード','パスポート','その他'].map(x=>'<option value="'+x+'">'+x+'</option>').join('')+'</select>'
-  +'<label style="font-size:17px;display:block;margin-top:10px"><input type="checkbox" id="quickIdChecked" style="width:auto"> 身分証の原本を目視で確認した *（画像提出は不要）</label>'
+  +'<label style="font-size:17px;display:block;margin-top:10px"><input type="checkbox" id="quickIdChecked" onchange="updateQuickTotal()" style="width:auto"> 身分証の原本を目視で確認した *（画像提出は不要）</label>'
   +'</div>'
   +'<div class="card" style="margin-top:14px"><h4 style="margin-top:0">承諾書・サイン（任意）</h4>'
   +'<p class="mut">承諾書とサインは無くても完了できます。必要なときだけ使ってください。買取金額の明細はいつも通り印刷できます。</p>'
@@ -13014,6 +13018,22 @@ function renderQuickBuyback(){
   updateQuickTotal();
 }
 window.quickInput=()=>{quickSyncRows();updateQuickTotal();};
+/* §253 税抜1万円以上の不足項目（画面でも先に全部出す） */
+function quickMissingInfo(){
+  const v=id=>{const el=document.getElementById(id);return el?el.value.trim():'';};
+  const missing=[];
+  if(!v('quickCustName'))missing.push('氏名');
+  if(v('quickCustPostal').replace(/[^0-9]/g,'').length!==7)missing.push('郵便番号');
+  if(!v('quickCustPref'))missing.push('都道府県');
+  if(!v('quickCustCity'))missing.push('市区町村');
+  if(!v('quickCustLine'))missing.push('番地');
+  if(!occValue('quickOcc'))missing.push('職業');
+  if(ageAtDateClient(v('quickCustBirth'),null)==null)missing.push('生年月日');
+  const age=ageAtDateClient(v('quickCustBirth'),new Date().toISOString());
+  if(age!=null&&age<18&&!(document.getElementById('quickGuardian')||{}).checked)missing.push('保護者同意書の確認');
+  if(!v('quickIdDocType')||!(document.getElementById('quickIdChecked')||{}).checked)missing.push('本人確認（身分証の目視確認と書類の種類）');
+  return missing;
+}
 function updateQuickTotal(){
   const total=quickTotal(), excl=quickTaxExcluded(total), need=excl>=10000;
   document.querySelectorAll('#quickRows .quickRow').forEach((el,i)=>{
@@ -13032,6 +13052,11 @@ function updateQuickTotal(){
   const age=birth?ageAtDateClient(birth.value,new Date().toISOString()):null;
   const g=document.getElementById('quickGuardianBox');
   if(g)g.classList.toggle('hidden',!(age!=null&&age<18));
+  const mb=document.getElementById('quickMissingBox');
+  if(mb&&need){const miss=quickMissingInfo();
+    mb.innerHTML=miss.length?'<div class="err">不足：'+esc(miss.join('・'))+'（全て揃うまで完了できません）</div>'
+      :'<div class="ok">必要な項目は揃っています。完了できます。</div>';}
+  else if(mb)mb.innerHTML='';
 }
 window.quickAddRow=()=>{quickSyncRows();if(quickRows.length>=50){msg('物は50行までです');return;}quickRows.push({name:'',qty:1,grade:'',price:'',photos:[]});renderQuickBuyback();};
 window.quickRemoveRow=i=>{quickSyncRows();quickRows.splice(i,1);if(!quickRows.length)quickRows=[{name:'',qty:1,grade:'',price:'',photos:[]}];renderQuickBuyback();};
@@ -13114,6 +13139,9 @@ window.completeQuickBuyback=async()=>{
     body.idVisualChecked=!!(document.getElementById('quickIdChecked')||{}).checked;
     body.guardianConsentChecked=!!(document.getElementById('quickGuardian')||{}).checked;
   }
+  if(need){const miss=quickMissingInfo();
+    if(miss.length){msg('合計が税抜1万円以上のため、不足項目が揃うまで完了できません（不足：'+miss.join('・')+'）');
+      updateQuickTotal();const info=document.getElementById('quickInfoBox');if(info)info.scrollIntoView({behavior:'smooth',block:'center'});return;}}
   const sigCv=document.getElementById('sig-quick');
   if(sigCv&&sigState.quick&&sigState.quick.drawn)body.signature=sigCv.toDataURL('image/png');
   if(!confirm('合計 '+yen(total)+'（税抜 '+yen(excl)+'）を現金で支払って、ちょっとだけ買取を完了しますか？'
