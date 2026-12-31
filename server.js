@@ -478,6 +478,15 @@ function buybackMissingRequirements(member, cust, method) {
     birthDate: (cust && String(cust.birthDate || '').trim()) ? cust.birthDate : (member && member.birthDate),
   };
   for (const k of ledgerMissingOf(ledgerSrc)) missing.push(k);
+  // 振込先（§232）：郵送買取は必須。申込フォームの項目別入力を優先し、無ければ会員登録分で判定する。
+  // 旧形式の自由記述（bank 文字列）だけでは項目が分かれていないため、項目別入力を求める
+  if (method !== 'store') {
+    const bdSrc = (cust && cust.bankDetail && typeof cust.bankDetail === 'object' && Object.values(cust.bankDetail).some((v) => String(v || '').trim()))
+      ? cust.bankDetail : (member && member.bankDetail);
+    const parsed = parseBankDetail(bdSrc);
+    if (parsed.error) missing.push('振込先（' + parsed.error + '）');
+    else for (const k of bankDetailMissing(parsed.value)) missing.push('振込先の' + k);
+  }
   return missing;
 }
 function buybackRequirementError(member, cust, method) {
@@ -558,7 +567,7 @@ function loadDB() {
       if (typeof m.bank !== 'string') m.bank = '';
       // 項目別の口座情報と本人確認ステータスは後から追加した項目。旧データには無いのでデフォルトで補完する
       if (!m.bankDetail || typeof m.bankDetail !== 'object') { m.bankDetail = defaultBankDetail(); migrated = true; }
-      else for (const k of ['name', 'branch', 'type', 'number', 'holder']) if (typeof m.bankDetail[k] !== 'string') m.bankDetail[k] = '';
+      else for (const k of ['code', 'name', 'branchCode', 'branch', 'type', 'number', 'holder']) if (typeof m.bankDetail[k] !== 'string') m.bankDetail[k] = '';
       if (!m.idVerify || typeof m.idVerify !== 'object') { m.idVerify = defaultIdVerify(); migrated = true; }
       else {
         const dv = defaultIdVerify();
@@ -1733,14 +1742,41 @@ function rankFor(memberId) {
 }
 
 /* 項目別の口座情報（マイページで項目ごとに登録する） */
-function defaultBankDetail() { return { name: '', branch: '', type: '', number: '', holder: '' }; }
+function defaultBankDetail() { return { code: '', name: '', branchCode: '', branch: '', type: '', number: '', holder: '' }; }
+/* 振込先の項目別入力（§232）：銀行コード・銀行名・支店番号・支店名・口座種別・口座番号・名義。
+   郵送買取では必須（支店名だけ任意）。店頭・登録時は任意だが、入力する場合は形式を検証する */
+function parseBankDetail(src) {
+  const o = (src && typeof src === 'object') ? src : {};
+  const clean = (v) => String(v == null ? '' : v).replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, 100);
+  const digits = (v) => clean(v).replace(/[０-９]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0)).replace(/[^0-9]/g, '');
+  const bd = { code: digits(o.code), name: clean(o.name), branchCode: digits(o.branchCode), branch: clean(o.branch),
+    type: clean(o.type), number: digits(o.number), holder: clean(o.holder) };
+  if (bd.code && !/^\d{4}$/.test(bd.code)) return { error: '銀行コードは4桁の数字で入力してください' };
+  if (bd.branchCode && !/^\d{3}$/.test(bd.branchCode)) return { error: '支店番号は3桁の数字で入力してください' };
+  if (bd.type && !['普通', '当座', '貯蓄'].includes(bd.type)) return { error: '口座種別は普通・当座・貯蓄から選んでください' };
+  if (bd.number && !/^\d{1,8}$/.test(bd.number)) return { error: '口座番号は数字で入力してください' };
+  return { value: bd };
+}
+function bankDetailMissing(bd) {
+  const d = bd || {};
+  const missing = [];
+  if (!d.code && !d.name) missing.push('銀行');
+  else if (!/^\d{4}$/.test(d.code || '')) missing.push('銀行コード（4桁）');
+  if (!/^\d{3}$/.test(d.branchCode || '')) missing.push('支店番号（3桁）');
+  if (!d.type) missing.push('口座種別');
+  if (!d.number) missing.push('口座番号');
+  if (!d.holder) missing.push('口座名義');
+  return missing;
+}
 /* 本人確認ステータス（none=未提出 / pending=確認待ち / verified=確認済み / rejected=却下） */
 function defaultIdVerify() { return { status: 'none', docType: '', submittedAt: '', verifiedAt: '', method: '', rejectNote: '' }; }
 /* 項目別口座情報から従来の bank 文字列（空白区切り）を合成する。
    申込フォームの自動入力や管理画面の表示など、bank を使う既存箇所を無改造で動かすため */
 function composeBank(bd) {
   const d = bd || defaultBankDetail();
-  return [d.name, d.branch, d.type, d.number, d.holder].map((v) => String(v || '').trim()).filter(Boolean).join(' ');
+  const bankPart = [d.name, d.code ? '（銀行コード' + d.code + '）' : ''].join('');
+  const branchPart = [d.branch, d.branchCode ? '（支店番号' + d.branchCode + '）' : ''].join('');
+  return [bankPart, branchPart, d.type, d.number, d.holder].map((v) => String(v || '').trim()).filter(Boolean).join(' ');
 }
 /* お知らせ（店舗からの告知）。お客様には公開分のみ・新しい順で返す */
 function sortNotices(list) { return [...list].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))); }
@@ -2286,7 +2322,7 @@ function buildApplication(body, memberId, channel) {
     id: uid(), number, method, channel: channel === 'admin-store' ? 'admin-store' : 'online', memberId: memberId || null,
     // 店頭番号札の日次番号（§101。assignStoreTicketNumber で付ける。郵送は null）
     ticketDate: null, ticketDailyNo: null,
-    customer: { name: cust.name, phone: cust.phone, email: cust.email || '', address: composeAddress(cust) || cust.address || '', ...addressDetailOf(cust), bank: cust.bank || '', note: cust.note || '', occupation: ledger.occupation, birthDate: ledger.birthDate },
+    customer: { name: cust.name, phone: cust.phone, email: cust.email || '', address: composeAddress(cust) || cust.address || '', ...addressDetailOf(cust), bank: composeBank(cust.bankDetail) || cust.bank || '', bankDetail: parseBankDetail(cust.bankDetail).value || defaultBankDetail(), note: cust.note || '', occupation: ledger.occupation, birthDate: ledger.birthDate },
     items, assessmentItems, status: '受付済み', totalAmount: null, createdAt: now.toISOString(),
     // 未成年（18歳未満）申告：保護者同意書の同封・持参が必要な申込として管理画面で要確認表示する
     minor: body.minor === true,
@@ -3913,7 +3949,7 @@ function memberEmailTaken(email) {
 /* 会員レコードを作成する（認証コード確認後、または認証バイパス時の登録確定）。
    emailVerifiedAt は認証コードを確認できた場合のみ入り、それ以外は null（未認証） */
 function completeRegistration(profile, emailVerifiedAt) {
-  const m = { id: uid(), memberNumber: nextMemberNumber(), name: profile.name, nickname: profile.nickname || '', rankingOptOut: false, email: profile.email, phone: profile.phone, address: '', postal: '', prefecture: '', city: '', addressLine: '', building: '', bank: profile.bank || '', occupation: profile.occupation || '', birthDate: profile.birthDate || '', bankDetail: defaultBankDetail(), idVerify: defaultIdVerify(), idImage: '', rankCarryCount: 0, rankCarryAmount: 0, passHash: profile.passHash, createdAt: new Date().toISOString(), agreedAt: profile.agreedAt || new Date().toISOString(), emailVerifiedAt: emailVerifiedAt || null };
+  const m = { id: uid(), memberNumber: nextMemberNumber(), name: profile.name, nickname: profile.nickname || '', rankingOptOut: false, email: profile.email, phone: profile.phone, address: '', postal: '', prefecture: '', city: '', addressLine: '', building: '', bank: profile.bank || '', occupation: profile.occupation || '', birthDate: profile.birthDate || '', bankDetail: profile.bankDetail || defaultBankDetail(), idVerify: defaultIdVerify(), idImage: '', rankCarryCount: 0, rankCarryAmount: 0, passHash: profile.passHash, createdAt: new Date().toISOString(), agreedAt: profile.agreedAt || new Date().toISOString(), emailVerifiedAt: emailVerifiedAt || null };
   applyAddressInput(m, profile);
   db.members.push(m); saveDB();
   emailMemberRegistered(m); // 登録完了メール（認証コード確認後・認証なし登録の両方。相手サイト自動作成では通らない）
@@ -3939,7 +3975,8 @@ route('POST', '/api/member/register', async (req, res) => {
     name: String(b.name).trim().slice(0, 100), nickname: nick.value || '', email, phone: String(b.phone).trim().slice(0, 30),
     address: typeof b.address === 'string' ? b.address.trim() : '',
     ...addressDetailOf(b),
-    bank: typeof b.bank === 'string' ? b.bank.trim() : '',
+    bank: composeBank((parseBankDetail(b.bankDetail).value) || {}) || (typeof b.bank === 'string' ? b.bank.trim() : ''),
+    bankDetail: parseBankDetail(b.bankDetail).value || defaultBankDetail(),
     occupation: ledger.occupation, birthDate: ledger.birthDate,
     passHash: hashPassword(b.password), agreedAt: new Date().toISOString(),
   };
@@ -3982,9 +4019,9 @@ route('PUT', '/api/member/profile', async (req, res) => {
   if (b.address !== undefined || ADDRESS_FIELDS.some((k) => b[k] !== undefined)) applyAddressInput(m, b);
   // 項目別の口座情報が送られたらそちらを正とし、従来の bank 文字列も合成して同期する
   if (b.bankDetail !== undefined) {
-    const bd = (b.bankDetail && typeof b.bankDetail === 'object') ? b.bankDetail : {};
-    const clean = (v) => String(v == null ? '' : v).trim().slice(0, 100);
-    m.bankDetail = { name: clean(bd.name), branch: clean(bd.branch), type: clean(bd.type), number: clean(bd.number), holder: clean(bd.holder) };
+    const parsedBd = parseBankDetail(b.bankDetail);
+    if (parsedBd.error) return send(res, 400, { ok: false, error: parsedBd.error });
+    m.bankDetail = parsedBd.value;
     m.bank = composeBank(m.bankDetail);
   } else if (b.bank !== undefined) {
     m.bank = String(b.bank).trim();
@@ -4262,6 +4299,7 @@ route('POST', '/api/applications', async (req, res) => {
     address: composeAddress(formAddr),
     ...addressDetailOf(formAddr),
     bank: form.bank || m.bank || '',
+    bankDetail: (form.bankDetail && Object.values(form.bankDetail).some((v) => String(v || '').trim())) ? form.bankDetail : (m.bankDetail || defaultBankDetail()),
     note: form.note || '',
     // 職業・生年月日（§158）：申込フォームの入力を優先し、無ければ会員情報を使う。
     // どちらも無ければ必須エラーで申込に進めない（既存会員への入力促し）
@@ -4281,9 +4319,8 @@ emailApplicationReceived(app); // メール通知（申込受付。失敗して�
   if (app.customer.address && app.customer.address !== (m.address || '')) { applyAddressInput(m, app.customer); profileChanged = true; }
   if (app.customer.bank && app.customer.bank !== (m.bank || '')) {
     m.bank = app.customer.bank;
-    // 申込フォーム（自由記述）の振込先が項目別登録の合成結果と違う場合は、項目別登録をリセットして
-    // bankDetail と bank が食い違わないようにする（次回マイページで項目別に登録し直せる）
-    if (composeBank(m.bankDetail) !== app.customer.bank) m.bankDetail = defaultBankDetail();
+    if (app.customer.bankDetail && Object.values(app.customer.bankDetail).some((v) => String(v || '').trim())) m.bankDetail = app.customer.bankDetail;
+    else if (composeBank(m.bankDetail) !== app.customer.bank) m.bankDetail = defaultBankDetail();
     profileChanged = true;
   }
   // 職業・生年月日も申込フォームの内容でプロフィールを更新する（次回自動入力用。連携には含めない）
