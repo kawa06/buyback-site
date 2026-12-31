@@ -965,6 +965,7 @@ function permissionForAdminApi(method,path){
   }
   if(/^\/api\/admin\/link\/stock-reduce$/.test(path)) return 'stockReduce';
   if(/^\/api\/admin\/applications\/[^/]+\/(accept-paper|accept-signature|accept-tablet|complete-payment|status)$/.test(path)) return 'finalize';
+  if(path==='/api/admin/market-price') return 'cards'; /* §247 相場参考（スニダン・メルカリ） */
   if(path==='/api/admin/quick-buyback') return 'finalize'; /* ちょっとだけ買取（§222）：現金で完了まで行くため確定・支払い権限 */
   if(/^\/api\/admin\/applications\/[^/]+\/(decline|return-item|complete-return)$/.test(path)) return 'returns';
   if(/^\/api\/admin\/applications\/record-printed$/.test(path)) return 'records';
@@ -1182,6 +1183,7 @@ function staffForbidden(method,path,actor){
     return true;
   }
   /* 棚：削除はオーナーのみ。閲覧・作成・編集・割当は受付・査定か確定・支払いのどちらか */
+  if(/^\/api\/admin\/sales-labels(\/|$)/.test(path)) return !(actorHasPerm(actor,'assess')||actorHasPerm(actor,'finalize'));
   if(path==='/api/admin/shelves/delete') return true;
   if(/^\/api\/admin\/shelves(\/|$)/.test(path)) return !(actorHasPerm(actor,'assess')||actorHasPerm(actor,'finalize'));
   if(method==='DELETE') return true;
@@ -1627,7 +1629,7 @@ function customerApplicationView(app) {
   delete cust.occupation; delete cust.birthDate;
   if (!waiting) {
     /* 棚の割当（保管場所）は店舗管理だけの情報。お客様向け表示には含めない */
-    const items = (app.assessmentItems || []).map((x) => { const y = { ...x }; delete y.shelfId; delete y.shelfName; delete y.shelfCategory; return y; });
+    const items = (app.assessmentItems || []).map((x) => { const y = { ...x }; delete y.shelfId; delete y.shelfName; delete y.shelfCategory; delete y.salesLabelPrintedQty; delete y.salesLabelPrintedAt; return y; });
     return { ...app, customer: cust, assessmentItems: items, payableAmount: payableAmount(app) };
   }
   return {
@@ -1704,7 +1706,7 @@ function publicCard(c, forAdmin) {
   const out = { ...c, taxMode: cardTaxModeOf(c.taxMode), appliedCount: applied, remainingCount: remaining, soldOut: remaining === 0, likeCount: likeCountOf(c.id),
     badge: c.badge === '新着' && !newBadgeEffective(c) ? '' : (c.badge || ''),
     newBadgeExpiresAt: newBadgeExpiresAt(c) };
-  if (!forAdmin) { delete out.barcodeNumber; delete out.labelPrintedAt; delete out.labelPrintedPrice; }
+  if (!forAdmin) { delete out.barcodeNumber; delete out.labelPrintedAt; delete out.labelPrintedPrice; delete out.snkrdunkUrl; delete out.marketKeyword; } /* §247 相場の紐づけは管理画面だけ */
   return out;
 }
 const adminCard = (c) => publicCard(c, true);
@@ -2344,7 +2346,7 @@ function buildApplication(body, memberId, channel) {
   const assessmentItems = items.map((it, idx) => {
     const src = channel === 'admin-store' ? (srcItems[idx] || {}) : {};
     return { itemIndex: idx, unitIndex: 0, qty: it.qty, name: it.name,
-      grade: ['A', 'B', 'C', 'D'].includes(src.grade) ? src.grade : '',
+      grade: ['極美品', 'A', 'B', 'C', 'D'].includes(src.grade) ? src.grade : '',
       price: src.price !== null && src.price !== '' && src.price !== undefined && Number.isFinite(Number(src.price)) ? yen(src.price) : null,
       note: assessNoteOf(src.note), photos: assessPhotosOf(src.photos), returnStatus: null, declineQty: 0 };
   });
@@ -5094,7 +5096,7 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   resetCloudPrnt();
   db.cashEntries = []; // レジ現金の記録も次の所有者に残さない
   db.shelves = []; db.payroll = { rates: {}, shifts: [], paidMonths: {}, staffRoles: {}, holidays: { added: [], removed: [] }, nightPremium: { enabled: false, percent: 25 } }; db.shiftSchedule = []; // 棚・給料・シフト記録も次の所有者に残さない
-  for (const a of db.applications) for (const x of a.assessmentItems || []) { delete x.shelfId; delete x.shelfName; delete x.shelfCategory; }
+  for (const a of db.applications) for (const x of a.assessmentItems || []) { delete x.shelfId; delete x.shelfName; delete x.shelfCategory; delete x.salesLabelPrintedQty; delete x.salesLabelPrintedAt; }
   db.settings.cashRegister = { denominationPromptOnCashBuyback: false }; // 金種入力も初期値（OFF）に戻す
  resetEmailSettings(); // メール通知のAPIキー・設定・送信ログも所有者に紐付くため必ず消去する
   resetLinkSettings(); // サイト連携の秘密・キューも必ず消去する
@@ -5593,6 +5595,131 @@ route('GET', '/api/admin/shelves/items', async (req, res) => {
   items.sort((a, b2) => String(b2.paidAt || '').localeCompare(String(a.paidAt || ''))
     || String(a.applicationNumber).localeCompare(String(b2.applicationNumber)) || a.itemIndex - b2.itemIndex);
   send(res, 200, { ok: true, items });
+});
+
+/* ---- 販売バーコードラベル（§249） ----
+   買い取った人ごと（1申込＝1人分）に、買い取った物の販売バーコードを
+   まとめて／一部だけ選んで出せる。バーコードは販売サイトの連携在庫
+   （inventory-in で作られた下書き商品）の商品バーコード（P始まり）で、
+   販売側から届く在庫ミラー（linkStockMirror）の barcode を使う。
+   同じカード・種類・状態は販売側で1商品にまとまるため、明細の数量分
+   同じバーコードのラベルを1点1枚で出す。販売価格が未設定の下書きでも
+   ラベル自体は先に貼れて、価格設定・公開後にレジで読める。
+   印刷済み枚数は明細に salesLabelPrintedQty で記録し、残り枚数が分かる。
+   お客様画面・公開APIには出さない */
+function salesLabelPrintedQty(x) {
+  const q = assessBuyQty(x);
+  const n = Math.floor(Number(x && x.salesLabelPrintedQty) || 0);
+  return Math.max(0, Math.min(q, n));
+}
+function salesLabelLineView(app, x, idx) {
+  const item = (app.items || [])[x.itemIndex] || {};
+  ensureLink();
+  const mirror = db.linkStockMirror.find((r) => r.linkKey === linkKeyForLine(app, x)) || null;
+  const qty = assessBuyQty(x);
+  const printedQty = salesLabelPrintedQty(x);
+  const grade = x.grade || '';
+  const kindLabel = item.kind ? kindDef(item.kind).label : '';
+  const baseName = x.name || item.name || '';
+  return {
+    itemIndex: idx, name: baseName, kind: item.kind || '', kindLabel, grade,
+    labelName: (mirror && mirror.name) || (baseName + (kindLabel && kindLabel !== '素体' ? ' ' + kindLabel : '') + (grade ? ' 状態' + grade : '')),
+    qty, printedQty, remainingQty: Math.max(0, qty - printedQty),
+    printedAt: x.salesLabelPrintedAt || null,
+    barcode: mirror ? String(mirror.barcode || '') : '',
+    ready: !!(mirror && mirror.barcode),
+    price: mirror && mirror.price != null ? mirror.price : null,
+    draft: mirror ? !!mirror.draft : true,
+    active: mirror ? !!mirror.active : false,
+    stock: mirror ? mirror.stock : null,
+  };
+}
+function salesLabelApplicationView(app) {
+  const member = app.memberId ? db.members.find((m) => m.id === app.memberId) : null;
+  const lines = (app.assessmentItems || [])
+    .map((x, idx) => ({ x, idx })).filter((o) => assessBuyQty(o.x) > 0)
+    .map((o) => salesLabelLineView(app, o.x, o.idx));
+  const totalQty = lines.reduce((n, l) => n + l.qty, 0);
+  const printedQty = lines.reduce((n, l) => n + l.printedQty, 0);
+  return {
+    applicationId: app.id, applicationNumber: app.number,
+    customerName: (member && member.name) || (app.customer && app.customer.name) || '',
+    memberNumber: (member && member.memberNumber) || app.memberNumber || '',
+    method: app.method || '', channel: app.channel || '', quickBuyback: !!app.quickBuyback,
+    paidAt: app.paidAt || null, createdAt: app.createdAt || null,
+    totalQty, printedQty, remainingQty: Math.max(0, totalQty - printedQty),
+    readyQty: lines.filter((l) => l.ready).reduce((n, l) => n + l.qty, 0),
+    lines,
+  };
+}
+function needSalesLabelPerm(req, res) {
+  const a = adminActorOf(req);
+  if (!a) { send(res, 401, { ok: false, error: '管理ログインが必要です' }); return null; }
+  if (!shelfPermOk(a)) { send(res, 403, { ok: false, error: '販売バーコードは受付・査定か確定・支払いの権限が必要です' }); return null; }
+  req.adminActor = a; return a;
+}
+/* 選択（items:[{itemIndex,qty}]）の検証。全部／一部（6個だけ等）どちらも同じ形。
+   エラー時は {error}、成功時は [{x,idx,qty,line}] */
+function parseSalesLabelSelection(app, items) {
+  if (!app) return { error: '申込が見つかりません' };
+  if (app.status !== '支払い完了') return { error: '販売バーコードを出せるのは支払い完了した買取だけです' };
+  if (!Array.isArray(items) || !items.length) return { error: '出す物を選んでください' };
+  const seen = new Set();
+  const out = [];
+  let total = 0;
+  for (const it of items) {
+    const idx = parseInt(it && it.itemIndex, 10);
+    const qty = Number(it && it.qty);
+    const x = Number.isInteger(idx) ? (app.assessmentItems || [])[idx] : null;
+    if (!x || assessBuyQty(x) <= 0) return { error: '買取していない明細が含まれています' };
+    if (seen.has(idx)) return { error: '同じ明細が重複しています' };
+    seen.add(idx);
+    if (!Number.isInteger(qty) || qty < 1 || qty > assessBuyQty(x)) {
+      return { error: '枚数は1〜' + assessBuyQty(x) + '枚で指定してください（' + (x.name || '') + '）' };
+    }
+    const line = salesLabelLineView(app, x, idx);
+    if (!line.ready) return { error: '「' + line.labelName + '」の販売バーコードがまだ届いていません（在庫連携の反映待ちです）' };
+    total += qty;
+    out.push({ x, idx, qty, line });
+  }
+  if (total > 200) return { error: '一度に出せるラベルは200枚までです（分けて出してください）' };
+  return { selection: out, total };
+}
+function markSalesLabelsPrinted(app, selection) {
+  const now = new Date().toISOString();
+  for (const o of selection) {
+    o.x.salesLabelPrintedQty = Math.min(assessBuyQty(o.x), salesLabelPrintedQty(o.x) + o.qty);
+    o.x.salesLabelPrintedAt = now;
+  }
+}
+route('GET', '/api/admin/sales-labels', async (req, res) => {
+  if (!needSalesLabelPerm(req, res)) return;
+  const q = new URL(req.url, 'http://localhost').searchParams;
+  const applicationId = q.get('applicationId') || '';
+  const L = linkSettings();
+  const linkReady = !!(linkConfigured() && L.inventoryEnabled);
+  if (applicationId) {
+    const app = db.applications.find((a) => a.id === applicationId);
+    if (!app) return send(res, 404, { ok: false, error: '申込が見つかりません' });
+    return send(res, 200, { ok: true, linkReady, application: salesLabelApplicationView(app) });
+  }
+  const apps = db.applications
+    .filter((a) => a.status === '支払い完了' && (a.assessmentItems || []).some((x) => assessBuyQty(x) > 0))
+    .sort((a, b) => String(b.paidAt || b.createdAt || '').localeCompare(String(a.paidAt || a.createdAt || '')))
+    .slice(0, 100)
+    .map(salesLabelApplicationView);
+  send(res, 200, { ok: true, linkReady, applications: apps });
+});
+route('POST', '/api/admin/sales-labels/mark-printed', async (req, res) => {
+  if (!needSalesLabelPerm(req, res)) return;
+  const b = await readBody(req);
+  const app = db.applications.find((a) => a.id === b.applicationId);
+  const parsed = parseSalesLabelSelection(app, b.items);
+  if (parsed.error) return send(res, app ? 400 : 404, { ok: false, error: parsed.error });
+  markSalesLabelsPrinted(app, parsed.selection);
+  req.adminLogNote = '販売バーコードラベル印刷 ' + app.number + ' ' + parsed.total + '枚';
+  saveDB();
+  send(res, 200, { ok: true, printed: parsed.total, application: salesLabelApplicationView(app) });
 });
 
 /* ---- スタッフ給料管理＋打刻 ----
@@ -7759,11 +7886,16 @@ route('POST', '/api/admin/quick-buyback', async (req, res) => {
       return send(res, 400, { ok: false, error: '「' + name + '」の写真は6枚までです' });
     const photos = [];
     for (const ph of rawPhotos) {
+      /* §247 候補で選んだスニダン・メルカリの写真URLは、サーバーで取得して通常の写真として保存する */
+      if (typeof ph === 'string' && /^https:\/\/(cdn\.snkrdunk\.com|static\.mercdn\.net)\//.test(ph)) {
+        try { photos.push({ url: await fetchImageToUploads(ph, 'quick-market') }); continue; }
+        catch (e) { return send(res, 400, { ok: false, error: '「' + name + '」の候補写真が読み込めませんでした' }); }
+      }
       const parsed = parseImageData(ph, 10 * 1024 * 1024);
       if (!parsed) return send(res, 400, { ok: false, error: '「' + name + '」の写真はJPEG/PNG画像で入れてください（1枚10MBまで）' });
       photos.push(parsed);
     }
-    items.push({ name, qty, price, note: assessNoteOf(o.note), photos });
+    items.push({ name, qty, grade: ['極美品', 'A', 'B', 'C', 'D'].includes(o.grade) ? o.grade : '', price, note: assessNoteOf(o.note), photos }); /* §248 状態（任意） */
   }
   const total = items.reduce((n, x) => n + x.price * x.qty, 0);
   if (!(total > 0)) return send(res, 400, { ok: false, error: '合計が0円のため買取できません。金額を入力してください' });
@@ -7821,6 +7953,7 @@ route('POST', '/api/admin/quick-buyback', async (req, res) => {
   try {
     for (const x of items) {
       x.photoUrls = x.photos.map((parsed) => {
+        if (parsed.url) return parsed.url; /* §247 候補写真（取得済み） */
         const fname = `${appId}-${crypto.randomBytes(16).toString('hex')}.${parsed.ext}`;
         fs.writeFileSync(path.join(UPLOAD_DIR, fname), parsed.buf);
         if (fs.statSync(path.join(UPLOAD_DIR, fname)).size !== parsed.buf.length) throw new Error('size mismatch');
@@ -7851,7 +7984,7 @@ route('POST', '/api/admin/quick-buyback', async (req, res) => {
     items: items.map((x) => ({ cardId: null, name: x.name, category: 'リスト外', qty: x.qty, kind: 'raw',
       unitListPrice: 0, badge: '', bonusPercent: 0, image: '', taxMode: 'incl' })),
     assessmentItems: items.map((x, idx) => ({ itemIndex: idx, unitIndex: 0, qty: x.qty, name: x.name,
-      grade: '', price: x.price, note: x.note, photos: x.photoUrls, returnStatus: null, declineQty: 0 })),
+      grade: ['極美品', 'A', 'B', 'C', 'D'].includes(x.grade) ? x.grade : '', price: x.price, note: x.note, photos: x.photoUrls, returnStatus: null, declineQty: 0 })),
     status: '受付済み', totalAmount: total, createdAt: now,
     minor, guardianConsentCheckedAt,
     invoiceIssuer: null, invoiceRegNumber: '',
@@ -8152,6 +8285,138 @@ route('GET', '/api/admin/cards/lookup', async (req, res) => {
   if (!card) return send(res, 404, { ok: false, error: `商品バーコード ${number} のカードは見つかりませんでした` });
   send(res, 200, { ok: true, card: adminCard(card) });
 });
+
+/* ---- §247 相場参考（スニダン・メルカリ、試作） ----
+   公式APIが無いため、公開ページ／検索の応答を手動ボタンで読みに行く参考表示のみ。
+   買取価格・販売価格を自動では書き換えない。同じ内容は6時間キャッシュし、
+   相手へのアクセスは手動操作のときだけ・控えめにする。管理画面（カード管理権限）だけ。
+   スニダン：カードに紐づけた商品URL（snkrdunk.com/apparels/数字）の
+   構造化データ（lowPrice=最安値・offerCount=出品数）を読む。
+   メルカリ：検索キーワードで売れた出品（直近30件）の価格の最安・中央・最高と、
+   販売中の最安を読む。キーワード次第で別カード・まとめ売りが混ざるため参考値。 */
+function marketSnkrdunkUrlOf(v){
+  const s=String(v||'').trim();
+  const m=s.match(/^https:\/\/snkrdunk\.com\/apparels\/(\d+)\/?(?:[?#].*)?$/);
+  return m?('https://snkrdunk.com/apparels/'+m[1]):'';
+}
+const marketCache=new Map(); /* key -> {at, data} */
+const MARKET_CACHE_MS=6*60*60*1000;
+function marketStats(prices){
+  const a=prices.filter(n=>Number.isFinite(n)&&n>0).sort((x,y)=>x-y);
+  if(!a.length) return null;
+  const mid=a.length%2?a[(a.length-1)/2]:Math.round((a[a.length/2-1]+a[a.length/2])/2);
+  return {count:a.length,min:a[0],median:mid,max:a[a.length-1]};
+}
+async function marketFetchText(url,opts){
+  const ctrl=new AbortController(); const t=setTimeout(()=>ctrl.abort(),12000);
+  try{
+    const r=await fetch(url,{...(opts||{}),signal:ctrl.signal,headers:{'User-Agent':'Mozilla/5.0',...((opts&&opts.headers)||{})}});
+    const text=await r.text();
+    if(!r.ok) throw new Error('HTTP '+r.status);
+    return text;
+  }finally{ clearTimeout(t); }
+}
+async function marketSnkrdunk(url){
+  const html=await marketFetchText(url);
+  const m=html.match(/"@type":"Product"[\s\S]*?"lowPrice":(\d+)[\s\S]*?"offerCount":(\d+)/);
+  if(!m) throw new Error('価格が読み取れませんでした');
+  const nameM=html.match(/<title>([^<]+)<\/title>/);
+  return {lowPrice:Number(m[1]),offerCount:Number(m[2]),url,
+    title:nameM?nameM[1].replace(/通販・買取・相場｜スニダン$/,'') : ''};
+}
+function marketMercariDpop(url){
+  const {publicKey,privateKey}=crypto.generateKeyPairSync('ec',{namedCurve:'P-256'});
+  const jwk=publicKey.export({format:'jwk'});
+  const b64=(o)=>Buffer.from(JSON.stringify(o)).toString('base64url');
+  const data=b64({typ:'dpop+jwt',alg:'ES256',jwk:{kty:jwk.kty,crv:jwk.crv,x:jwk.x,y:jwk.y}})
+    +'.'+b64({iat:Math.floor(Date.now()/1000),jti:crypto.randomUUID(),htu:url,htm:'POST'});
+  const sig=crypto.sign('sha256',Buffer.from(data),{key:privateKey,dsaEncoding:'ieee-p1363'}).toString('base64url');
+  return data+'.'+sig;
+}
+async function marketMercariSearch(keyword,status){
+  const url='https://api.mercari.jp/v2/entities:search';
+  const body={userId:'',pageSize:30,pageToken:'',searchSessionId:crypto.randomUUID(),
+    indexRouting:'INDEX_ROUTING_UNSPECIFIED',thumbnailTypes:[],
+    searchCondition:{keyword,sort:'SORT_SCORE',order:'ORDER_DESC',status:[status],excludeKeyword:'',
+      categoryId:[],brandId:[],sellerId:[],priceMin:0,priceMax:0,itemConditionId:[],shippingPayerId:[],
+      shippingFromArea:[],shippingMethod:[],colorId:[],hasCoupon:false,attributes:[],itemTypes:[],skuIds:[],shopIds:[]},
+    defaultDatasets:['DATASET_TYPE_MERCARI'],serviceFrom:'suruga'};
+  const text=await marketFetchText(url,{method:'POST',
+    headers:{'Content-Type':'application/json','X-Platform':'web','DPoP':marketMercariDpop(url)},
+    body:JSON.stringify(body)});
+  const j=JSON.parse(text);
+  return (j.items||[]).map(it=>({name:String(it.name||''),price:Number(it.price)||0,image:String((it.thumbnails&&it.thumbnails[0])||''),
+    url:'https://jp.mercari.com/item/'+String(it.id||'')}));
+}
+async function marketMercari(keyword){
+  const sold=await marketMercariSearch(keyword,'STATUS_SOLD_OUT');
+  const onSale=await marketMercariSearch(keyword,'STATUS_ON_SALE');
+  return {keyword,sold:marketStats(sold.map(x=>x.price)),
+    onSaleMin:onSale.length?Math.min(...onSale.map(x=>x.price).filter(n=>n>0)):null,
+    soldSamples:sold.slice(0,5),
+    searchUrl:'https://jp.mercari.com/search?keyword='+encodeURIComponent(keyword)+'&status=sold_out'};
+}
+route('POST', '/api/admin/market-price', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const b = await readBody(req);
+  const snkUrl = marketSnkrdunkUrlOf(b.snkrdunkUrl);
+  const keyword = String(b.keyword || '').trim().slice(0, 100);
+  if (!snkUrl && !keyword) return send(res, 400, { ok: false, error: 'スニダンの商品URLか、メルカリの検索キーワードを入れてください' });
+  const key = snkUrl + '|' + keyword;
+  const cached = marketCache.get(key);
+  if (cached && Date.now() - cached.at < MARKET_CACHE_MS && !b.force) {
+    return send(res, 200, { ok: true, cached: true, fetchedAt: new Date(cached.at).toISOString(), ...cached.data });
+  }
+  const data = { snkrdunk: null, snkrdunkError: '', mercari: null, mercariError: '' };
+  if (snkUrl) { try { data.snkrdunk = await marketSnkrdunk(snkUrl); } catch (e) { data.snkrdunkError = e.message; } }
+  if (keyword) { try { data.mercari = await marketMercari(keyword); } catch (e) { data.mercariError = e.message; } }
+  if ((snkUrl && !data.snkrdunk) && (keyword && !data.mercari)) {
+    return send(res, 502, { ok: false, error: '相場が取れませんでした（スニダン：' + (data.snkrdunkError || '-') + '／メルカリ：' + (data.mercariError || '-') + '）' });
+  }
+  marketCache.set(key, { at: Date.now(), data });
+  send(res, 200, { ok: true, cached: false, fetchedAt: new Date().toISOString(), ...data });
+});
+/* §247 候補検索：カード名を打つとスニダン商品（名前・写真・最安値）と
+   メルカリ出品（名前・写真・出品価格）を候補として返す。管理画面だけ。
+   入力のたびに叩かないよう画面側で間隔を空け、同じキーワードは1時間キャッシュ。 */
+async function marketSnkrdunkSearch(keyword){
+  const url='https://snkrdunk.com/search?keywords='+encodeURIComponent(keyword);
+  const html=await marketFetchText(url);
+  const out=[]; const seen=new Set();
+  const re=/<a href="https:\/\/snkrdunk\.com\/apparels\/(\d+)"[^>]*aria-label="([^"]+?) - ¥([\d,]+)"[^>]*>[\s\S]{0,400}?<img[^>]*src="(https:\/\/cdn\.snkrdunk\.com\/[^"]+)"/g;
+  let m;
+  while((m=re.exec(html))&&out.length<8){
+    if(seen.has(m[1]))continue; seen.add(m[1]);
+    const name=m[2].replace(/&quot;/g,'"').replace(/&amp;/g,'&').replace(/&#39;/g,"'");
+    out.push({source:'snkrdunk',name,price:Number(m[3].replace(/,/g,'')),
+      image:m[4].replace(/&amp;/g,'&'),url:'https://snkrdunk.com/apparels/'+m[1]});
+  }
+  return out;
+}
+route('POST', '/api/admin/market-search', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  const actor = adminActorOf(req);
+  if (actor && actor.role === 'staff' && !['cards','finalize','assess','pricesheet'].some(k => actorHasPerm(actor, k))) {
+    return send(res, 403, { ok: false, error: 'この操作の権限がありません' });
+  }
+  const b = await readBody(req);
+  const keyword = String(b.keyword || '').trim().slice(0, 100);
+  if (keyword.length < 2) return send(res, 400, { ok: false, error: '2文字以上入れてください' });
+  const key = 'search|' + keyword;
+  const cached = marketCache.get(key);
+  if (cached && Date.now() - cached.at < 60 * 60 * 1000) {
+    return send(res, 200, { ok: true, cached: true, ...cached.data });
+  }
+  const data = { snkrdunk: [], snkrdunkError: '', mercari: [], mercariError: '' };
+  try { data.snkrdunk = await marketSnkrdunkSearch(keyword); } catch (e) { data.snkrdunkError = e.message; }
+  try {
+    const items = await marketMercariSearch(keyword, 'STATUS_ON_SALE');
+    data.mercari = items.slice(0, 5).map(it => ({ source: 'mercari', name: it.name, price: it.price, image: it.image || '', url: it.url }));
+  } catch (e) { data.mercariError = e.message; }
+  marketCache.set(key, { at: Date.now(), data });
+  send(res, 200, { ok: true, cached: false, ...data });
+});
+
 route('POST', '/api/admin/cards', async (req, res) => {
   if (!needAdmin(req, res)) return;
   const b = await readBody(req);
@@ -8162,6 +8427,7 @@ route('POST', '/api/admin/cards', async (req, res) => {
     id: uid(), name: b.name, category: b.category || '', storePrice: yen(b.storePrice), mailPrice: yen(b.mailPrice),
     bonusPercent: yen(b.bonusPercent), badge: BADGES.includes(b.badge) ? b.badge : '', newBadgeAt: b.badge === '新着' ? new Date().toISOString() : null, limitQuantity: Math.max(0, parseInt(b.limitQuantity, 10) || 0),
     active: b.active !== false, image: imageUrlOrEmpty(b.image), taxMode: cardTaxModeOf(b.taxMode), createdAt: new Date().toISOString(), // 関連カードの新着順判定用
+    snkrdunkUrl: marketSnkrdunkUrlOf(b.snkrdunkUrl), marketKeyword: String(b.marketKeyword||'').trim().slice(0,100), /* §247 相場参考の紐づけ（管理のみ） */
   };
   // 種類別価格（PSA10／PSA9／PSA8以下／BOX／パック／未開封）：未指定・空欄は受付なし(null)
   for (const f of KIND_PRICE_FIELDS) card[f] = optPriceOrNull(b[f]);
@@ -8275,6 +8541,8 @@ route('PUT', '/api/admin/cards/:id', async (req, res, p) => {
   if (b.limitQuantity !== undefined) card.limitQuantity = Math.max(0, parseInt(b.limitQuantity, 10) || 0);
   if (b.active !== undefined) card.active = !!b.active;
   if (b.taxMode !== undefined) card.taxMode = b.taxMode;
+  if (b.snkrdunkUrl !== undefined) card.snkrdunkUrl = marketSnkrdunkUrlOf(b.snkrdunkUrl); /* §247 */
+  if (b.marketKeyword !== undefined) card.marketKeyword = String(b.marketKeyword||'').trim().slice(0,100);
   if (b.image !== undefined) { const v = imageUrlOrEmpty(b.image); if (card.image && card.image !== v) deleteUploadFile(card.image); card.image = v; }
   // 画像URLが指定された場合は、その画像を取得して現在の画像と差し替える（ファイルアップロードより優先）
   if (b.imageUrl) {
@@ -8489,7 +8757,7 @@ route('POST', '/api/admin/applications/:id/items', async (req, res, p) => {
     if (err) return send(res, 400, { ok: false, error: err });
   }
   const assessOf = (src) => ({
-    grade: ['A', 'B', 'C', 'D'].includes(src && src.grade) ? src.grade : '',
+    grade: ['極美品', 'A', 'B', 'C', 'D'].includes(src && src.grade) ? src.grade : '',
     price: src && src.price !== null && src.price !== '' && src.price !== undefined && Number.isFinite(Number(src.price)) ? yen(src.price) : null,
     note: assessNoteOf(src && src.note),
     /* 連続撮影モード（§97）：撮った写真を明細追加と同時に紐付ける。
@@ -8506,7 +8774,12 @@ route('POST', '/api/admin/applications/:id/items', async (req, res, p) => {
     };
   });
   for (const f of freeItems) {
-    newItems.push({ cardId: null, name: String(f.name).trim(), category: 'リスト外', qty: Math.min(999, Math.max(1, parseInt(f.qty, 10) || 1)), unitListPrice: 0, badge: '', bonusPercent: 0, taxMode: taxModeOf(db.settings.taxMode), _assess: assessOf(f) });
+    const assess = assessOf(f);
+    /* §247 候補で選んだスニダン・メルカリの写真はサーバーで取得して査定写真として保存する */
+    if (typeof f.marketImage === 'string' && /^https:\/\/(cdn\.snkrdunk\.com|static\.mercdn\.net)\//.test(f.marketImage)) {
+      try { assess.photos = [...assess.photos, await fetchImageToUploads(f.marketImage, 'assess-market')].slice(0, 6); } catch (e) { /* 写真だけ失敗しても明細追加は止めない */ }
+    }
+    newItems.push({ cardId: null, name: String(f.name).trim(), category: 'リスト外', qty: Math.min(999, Math.max(1, parseInt(f.qty, 10) || 1)), unitListPrice: 0, badge: '', bonusPercent: 0, taxMode: taxModeOf(db.settings.taxMode), _assess: assess });
   }
   const baseIndex = app.items.length;
   newItems.forEach((it, n) => {
@@ -8543,7 +8816,7 @@ route('POST', '/api/admin/applications/:id/assessment', async (req, res, p) => {
   if (!Array.isArray(b.items) || b.items.length !== app.assessmentItems.length) return send(res, 400, { ok: false, error: '査定明細の件数が一致しません（明細ごとに必要です）' });
   let total = 0;
   app.assessmentItems = b.items.map((it, i) => {
-    const grade = ['A', 'B', 'C', 'D'].includes(it.grade) ? it.grade : '';
+    const grade = ['極美品', 'A', 'B', 'C', 'D'].includes(it.grade) ? it.grade : '';
     const price = it.price === null || it.price === '' || it.price === undefined ? null : yen(it.price);
     if (price) total += price * assessQty(app.assessmentItems[i]); // price は1枚分（§107）
     /* 備考・写真は「空で送られてきた」だけでは消さない（§110）。
@@ -9567,6 +9840,43 @@ route('POST', '/api/admin/cloudprnt/print-labels', async (req, res) => {
   pushLabelHistory('print', labelBefore);
   saveDB();
   send(res, 200, { ok: true, queued: jobs.length, requested, capped, jobs: jobs.map(publicPrintJob), labelUndo: labelUndoView() });
+});
+/* 販売バーコードラベル1枚分（ラベルプリンター用）：商品名・販売価格・バーコード・番号。
+   価格未設定の下書きは「価格未設定」と印字する（買取価格は印字しない） */
+function buildSalesLabel(line) {
+  return buildStarPrnt([
+    { align: 1 }, { bold: true },
+    { lines: cpWrap(cpClean(line.labelName), 32) },
+    { text: line.price != null ? cpYen(line.price) : '価格未設定', width: 32 },
+    { bold: false },
+    { barcode: line.barcode || '' },
+    { text: line.barcode || '', width: 32 },
+  ], 1);
+}
+/* 買い取った人ごとの販売バーコードラベルをラベルプリンターへ送る（§249）。
+   選択した明細の数量分、1点1枚・最大200枚。送信成功時点で印刷済みに記録 */
+route('POST', '/api/admin/cloudprnt/print-sales-labels', async (req, res) => {
+  if (!needAdmin(req, res)) return;
+  ensureCloudPrnt();
+  if (!db.settings.cloudPrnt.label.enabled) return send(res, 400, { ok: false, error: 'ラベルプリンターが無効です。CloudPRNT設定で有効にしてください（送信失敗時は印刷済みに記録されません）' });
+  const b = await readBody(req);
+  const app = db.applications.find((a) => a.id === b.applicationId);
+  const parsed = parseSalesLabelSelection(app, b.items);
+  if (parsed.error) return send(res, app ? 400 : 404, { ok: false, error: parsed.error });
+  const jobs = [];
+  for (const o of parsed.selection) {
+    for (let i = 0; i < o.qty; i++) {
+      const { buf, preview } = buildSalesLabel(o.line);
+      const job = enqueuePrintJob('label', 'sales-label', `販売ラベル ${o.line.labelName}`, buf, preview);
+      if (job) jobs.push(job);
+    }
+  }
+  if (jobs.length) {
+    markSalesLabelsPrinted(app, parsed.selection);
+    req.adminLogNote = '販売バーコードラベルをプリンターへ送信 ' + app.number + ' ' + jobs.length + '枚';
+  }
+  saveDB();
+  send(res, 200, { ok: true, queued: jobs.length, requested: parsed.total, capped: false, jobs: jobs.map(publicPrintJob), application: salesLabelApplicationView(app) });
 });
 /* ブラウザ印刷したカードラベルを印刷済みとして記録する（店舗管理のみ・最大200件） */
 route('POST', '/api/admin/labels/mark-printed', async (req, res) => {
