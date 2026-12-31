@@ -332,7 +332,8 @@ function customerQueueInfo(app, queue) {
 function defaultDB() {
   return {
     settings: {
-      shopName: 'カードショップ', shopIcon: '', shopIconSquare: '', shopIconSquareAdmin: '', headerDisplay: 'logo', /* ヘッダー表示 logo/logoName/name、初期値ロゴのみ */ taxMode: 'incl', address: '', hours: '', permitNumber: '', shippingAddress: '', invoiceNumber: '', // 店舗のインボイス登録番号（§182・任意。設定時のみ査定明細・査定結果票に「店舗登録番号」として表示。お客様側の適格事業者申告§144とは別）
+      shopName: 'カードショップ', shopIcon: '', shopIconSquare: '', shopIconSquareAdmin: '', headerDisplay: 'logo', /* ヘッダー表示 logo/logoName/name、初期値ロゴのみ */ taxMode: 'incl', address: '', hours: '', permitNumber: '', shippingAddress: '', invoiceNumber: '', quickSheetShopName: true, // §239 ちょっとだけ買取の明細・確定票にショップ名を出すか（初期は出す）
+      // 店舗のインボイス登録番号（§182・任意。設定時のみ査定明細・査定結果票に「店舗登録番号」として表示。お客様側の適格事業者申告§144とは別）
       adminPassHash: null, appSeq: 0, inquirySeq: 0, memberSeq: 0, cardBarcodeSeq: 0, couponBarcodeSeq: 0, // クーポンバーコード（K…）連番（§163）
       storeTicketDaily: { date: '', seq: 0 }, // 店頭番号札の日次連番（日本時間の日付ごとに1番から）
       adminEmail: '', mailAuthEnabled: false,
@@ -980,12 +981,30 @@ function permissionForAdminApi(method,path){
   if(/^\/api\/admin\/(applications|members)(\/|$)/.test(path)) return 'assess';
   return null;
 }
-function staffView(s){return {id:s.id,name:s.name,enabled:s.enabled!==false,createdAt:s.createdAt||'',lastLoginAt:s.lastLoginAt||null,permissions:staffPermissionsOf(s),barcodeIssued:!!s.barcodeCode,barcodeCode:s.barcodeCode||null,barcodeIssuedAt:s.barcodeIssuedAt||null};}
+/* §237 退職対応：退職日（この日からログイン・打刻・バーコード切替不可。
+   給料は退職日の前日まで。記録・名前・操作ログは消さない。退職日を消せば復帰） */
+function staffTodayJst(){return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());}
+function staffValidDateKey(v){if(!/^\d{4}-\d{2}-\d{2}$/.test(String(v||'')))return false;const dt=new Date(String(v)+'T00:00:00Z');return !Number.isNaN(dt.getTime())&&dt.toISOString().slice(0,10)===v;}
+function staffRetirementDate(st){return st&&staffValidDateKey(st.retirementDate)?st.retirementDate:null;}
+function staffRetired(st,date){const r=staffRetirementDate(st);return !!r&&(date||staffTodayJst())>=r;}
+function staffRetirementPayTiming(st){if(st&&st.retirementPayTiming==='normal')return 'normal';if(st&&(st.retirementPayTiming==='nextDay'||st.retirementPayTiming==='retirementMonth'||staffRetirementDate(st)))return 'nextDay';return 'normal';}
+function staffRetirementDateOf(staffId){const st=ensureStaffAccounts().find(x=>x.id===staffId);return staffRetirementDate(st);}
+function payrollShiftAfterRetirement(sh){const r=staffRetirementDateOf(sh&&sh.staffId);return !!r&&String((sh&&sh.date)||'')>=r;}
+/* 月給の日割り：期間のうち退職日の前日までの日数分（退職が期間外なら満額/0） */
+function payrollMonthlyProrated(staffId,amount,periodStart,periodEnd){
+  const r=staffRetirementDateOf(staffId); amount=Math.max(0,Math.floor(Number(amount)||0));
+  if(!r||r>periodEnd)return amount;
+  if(r<=periodStart)return 0;
+  const totalDays=Math.round((Date.parse(periodEnd+'T00:00:00Z')-Date.parse(periodStart+'T00:00:00Z'))/86400000)+1;
+  const workedDays=Math.round((Date.parse(r+'T00:00:00Z')-Date.parse(periodStart+'T00:00:00Z'))/86400000);
+  return Math.round(amount*Math.max(0,workedDays)/Math.max(1,totalDays));
+}
+function staffView(s){return {id:s.id,name:s.name,enabled:s.enabled!==false,createdAt:s.createdAt||'',lastLoginAt:s.lastLoginAt||null,permissions:staffPermissionsOf(s),retirementDate:staffRetirementDate(s),retired:staffRetired(s),retirementPayTiming:staffRetirementPayTiming(s),barcodeIssued:!!s.barcodeCode,barcodeCode:s.barcodeCode||null,barcodeIssuedAt:s.barcodeIssuedAt||null};}
 function adminActorOf(req){
   const s=getSession(req,'admin'); if(!s) return null;
   if(!s.ownerId||s.ownerId==='admin'||s.ownerId==='owner') return {role:'owner',id:'owner',name:'オーナー'};
   const st=ensureStaffAccounts().find(x=>x.id===s.ownerId);
-  if(!st||st.enabled===false) return null;
+  if(!st||st.enabled===false||staffRetired(st)) return null;
   return {role:'staff',id:st.id,name:st.name,permissions:staffPermissionsOf(st)};
 }
 /* ---- 店員バーコード（§204） ----
@@ -4743,7 +4762,7 @@ route('POST', '/api/member/inquiries/:id/reply', async (req, res, p) => {
 /* ---- 店舗管理 API ---- */
 route('GET', '/api/admin/state', async (req, res) => {
   send(res, 200, { ok: true, passwordSet: !!db.settings.adminPassHash,
-    staff: ensureStaffAccounts().filter((x) => x.enabled !== false).map((x) => ({ id: x.id, name: x.name })) });
+    staff: ensureStaffAccounts().filter((x) => x.enabled !== false && !staffRetired(x)).map((x) => ({ id: x.id, name: x.name })) });
 });
 route('POST', '/api/admin/setup', async (req, res) => {
   if (db.settings.adminPassHash) return send(res, 400, { ok: false, error: 'パスワードは設定済みです' });
@@ -4762,7 +4781,7 @@ route('POST', '/api/admin/login', async (req, res) => {
   }
   if (b.staffId) {
     const st = ensureStaffAccounts().find((x) => x.id === b.staffId);
-    if (!st || st.enabled === false || !verifyPassword(b.password || '', st.passHash)) {
+    if (!st || st.enabled === false || staffRetired(st) || !verifyPassword(b.password || '', st.passHash)) {
       authFailRecord(req, 'admin-login', loginId);
       logAdminOperation(st ? { role: 'staff', id: st.id, name: st.name } : null, 'POST', '/api/admin/login', 401, 'スタッフログイン失敗');
       return send(res, 401, { ok: false, error: '名前かパスワードが違います' });
@@ -4852,6 +4871,21 @@ route('POST', '/api/admin/staff/:id', async (req, res, p) => {
     const labels = STAFF_PERMISSIONS.filter((x) => st.permissions.includes(x.key)).map((x) => x.label);
     req.adminLogNote = 'スタッフ権限変更「' + st.name + '」可：' + (labels.join('、') || 'なし');
   }
+  if (b.retirementDate !== undefined || b.retirementPayTiming !== undefined) {
+    if (b.retirementDate !== undefined) {
+      const rd = b.retirementDate === null ? '' : String(b.retirementDate || '').trim();
+      if (rd && !staffValidDateKey(rd)) return send(res, 400, { ok: false, error: '退職日を正しい日付で入力してください' });
+      st.retirementDate = rd || null;
+    }
+    if (b.retirementPayTiming !== undefined) {
+      if (!['normal', 'nextDay', 'retirementMonth'].includes(b.retirementPayTiming)) return send(res, 400, { ok: false, error: '退職時の給料支払い時期の指定が不正です' });
+      st.retirementPayTiming = b.retirementPayTiming === 'retirementMonth' ? 'nextDay' : b.retirementPayTiming;
+    }
+    if (staffRetired(st)) db.sessions = db.sessions.filter((x) => !(x.kind === 'admin' && x.ownerId === st.id));
+    req.adminLogNote = st.retirementDate
+      ? '退職日を設定「' + st.name + '」' + st.retirementDate + '（給料支払い：' + (staffRetirementPayTiming(st) === 'nextDay' ? '退職日の翌日に全て精算して払う' : '通常通り翌月25日') + '）'
+      : '退職日を解除「' + st.name + '」';
+  }
   saveDB();
   send(res, 200, { ok: true, staff: staffView(st) });
 });
@@ -4921,7 +4955,7 @@ route('POST', '/api/admin/staff-barcode/switch', async (req, res) => {
   if (authRateLimited(req, res, 'staff-barcode-switch', identifier)) return;
   const code = normalizeStaffBarcode(b.code);
   const target = code ? findStaffBarcodeTarget(code) : null;
-  if (!target || (target.role === 'staff' && target.staff.enabled === false)) {
+  if (!target || (target.role === 'staff' && (target.staff.enabled === false || staffRetired(target.staff)))) {
     authFailRecord(req, 'staff-barcode-switch', identifier);
     req.adminLogNote = '店員バーコード切替を拒否（使えないバーコード）';
     return send(res, 403, { ok: false, code: 'staff-barcode-unusable', error: 'この店員バーコードは使えません（無効化・再発行・削除済みの可能性があります）' });
@@ -5050,7 +5084,7 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   db.settings.adminEmail = '';
   db.mailCodes = [];
   deleteUploadFile(db.settings.shopIcon); db.settings.shopIcon = ''; deleteUploadFile(db.settings.shopIconSquare); db.settings.shopIconSquare = ''; deleteUploadFile(db.settings.shopIconSquareAdmin); db.settings.shopIconSquareAdmin = '';
-  db.settings.shopName = 'カードショップ';
+  db.settings.shopName = 'カードショップ'; db.settings.quickSheetShopName = true;
   db.settings.address = ''; db.settings.hours = ''; db.settings.permitNumber = ''; db.settings.shippingAddress = ''; db.settings.invoiceNumber = '';
   db.settings.taxMode = 'incl'; // 価格表示もデフォルト（消費税込み）に戻す
   db.settings.headerDisplay = 'logo'; // ヘッダー表示も初期値（ロゴのみ）に戻す（複製用リセットでは設定として残す）
@@ -5166,7 +5200,7 @@ route('POST', '/api/admin/duplicate-reset', async (req, res) => {
   db.settings.adminEmail = '';
   db.mailCodes = [];
   deleteUploadFile(db.settings.shopIcon); db.settings.shopIcon = ''; deleteUploadFile(db.settings.shopIconSquare); db.settings.shopIconSquare = ''; deleteUploadFile(db.settings.shopIconSquareAdmin); db.settings.shopIconSquareAdmin = '';
-  db.settings.shopName = 'カードショップ';
+  db.settings.shopName = 'カードショップ'; db.settings.quickSheetShopName = true;
   db.settings.address = ''; db.settings.hours = ''; db.settings.permitNumber = ''; db.settings.shippingAddress = ''; db.settings.invoiceNumber = '';
   resetCloudPrnt(); // CloudPRNT登録・トークン・印刷ジョブ・連番を初期化
   db.emailLog = []; emailQueue.length = 0;
@@ -5596,7 +5630,7 @@ function ensurePayroll() {
 function surnameOf(name) { return String(name || '').split(/[\s　]+/)[0] || ''; }
 function payrollStaffList() {
   return [{ id: 'owner', name: 'オーナー', surname: 'オーナー', enabled: true },
-    ...ensureStaffAccounts().map((s) => ({ id: s.id, name: s.name, surname: surnameOf(s.name), enabled: s.enabled !== false }))];
+    ...ensureStaffAccounts().map((s) => ({ id: s.id, name: s.name, surname: surnameOf(s.name), enabled: s.enabled !== false, retirementDate: staffRetirementDate(s), retired: staffRetired(s), retirementPayTiming: staffRetirementPayTiming(s) }))];
 }
 function payrollStaffName(staffId) {
   if (staffId === 'owner') return 'オーナー';
@@ -5746,7 +5780,8 @@ function payrollMonthSummary(month) {
   const bonuses = (p.bonuses || []).filter((bn) => bn.month === month);
   const staffIds = new Set([...payrollStaffList().map((s) => s.id), ...shifts.map((sh) => sh.staffId), ...bonuses.map((bn) => bn.staffId)]);
   const summary = [...staffIds].map((staffId) => {
-    const mine = shifts.filter((sh) => sh.staffId === staffId);
+    const mineAll = shifts.filter((sh) => sh.staffId === staffId);
+    const mine = mineAll.filter((sh) => !payrollShiftAfterRetirement(sh));
     const monthly = payrollIsMonthly(staffId);
     const rate = p.rates[staffId] || null;
     let basePay = 0, nightPremiumTotal = 0;
@@ -5762,7 +5797,7 @@ function payrollMonthSummary(month) {
       nightPremiumTotal += calc.nightPremium;
       if (!monthly) basePay += calc.base + calc.nightPremium;
     }
-    if (monthly && mine.length) basePay = Math.max(0, Math.floor(Number(rate.amount) || 0));
+    if (monthly && mine.length) basePay = payrollMonthlyProrated(staffId, rate.amount, month + '-01', month + '-' + String(new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate()).padStart(2, '0'));
     const bonusTotal = bonuses.filter((bn) => bn.staffId === staffId)
       .reduce((n, bn) => n + Math.floor(Number(bn.amount) || 0), 0);
     const allowanceTotal = mine.reduce((n, sh) => n + (Math.floor(Number(sh.allowance) || 0)), 0);
@@ -5786,8 +5821,13 @@ function payrollMonthSummary(month) {
       basePay, nightPremiumTotal, byDayType, allowanceTotal, deductionTotal, bonusTotal,
       total: basePay + allowanceTotal - deductionTotal + bonusTotal,
       paid: p.paidMonths[staffId + ':' + month] === true,
+      retirementDate: staffInfo ? (staffInfo.retirementDate || null) : staffRetirementDateOf(staffId),
+      retired: staffInfo ? !!staffInfo.retired : false,
+      retirementPayTiming: staffInfo ? (staffInfo.retirementPayTiming || 'normal') : 'normal',
+      excludedAfterRetirementCount: mineAll.length - mine.length,
     };
   }).filter((x) => x.staffName || x.workDays > 0);
+  payrollLegalEnrich(month, summary, shifts);
   return { shifts, summary, bonuses };
 }
 function payrollShiftView(sh) {
@@ -5825,7 +5865,7 @@ route('GET', '/api/admin/payroll', async (req, res) => {
     monthHolidays: payrollMonthHolidays(month),
     nightPremium: p.nightPremium, payday: p.payday, bankAccounts: p.bankAccounts,
     shifts: shifts.map(payrollShiftView), summary, summaries: summary,
-    grandTotal: summary.reduce((n, x) => n + x.total, 0), banner: payrollBannerData() });
+    grandTotal: summary.reduce((n, x) => n + x.total, 0), grossGrandTotal: summary.reduce((n, x) => n + (x.grossTotal || 0), 0), ...payrollLegalMeta(month), banner: payrollBannerData() });
 });
 route('POST', '/api/admin/payroll/rate', async (req, res) => {
   if (!needOwner(req, res)) return;
@@ -5985,14 +6025,702 @@ route('POST', '/api/admin/payroll/paid', async (req, res) => {
   saveDB();
   send(res, 200, { ok: true, paid: b.paid === true });
 });
+
+/* §238 アダプタ（買取） */
+function payrollLegalPeople(){return payrollStaffList();}
+function payrollLegalPersonName(id){return payrollStaffName(id);}
+function payrollLegalRateOf(id){const r=ensurePayroll().rates[id];return r?{...r}:null;}
+function payrollLegalHourlyRate(id,t){return payrollHourlyRate(id,t);}
+function payrollLegalDayType(d){return payrollDayType(d);}
+function payrollLegalWorkMinutes(sh){return shiftWorkMinutes(sh);}
+function payrollLegalNightMinutes(sh){return shiftNightMinutes(sh);}
+function payrollLegalToday(){return jstDateKey(new Date());}
+function payrollLegalMonthSummaries(month){return payrollMonthSummary(month).summary;}
+function payrollLegalMonthShifts(month){return ensurePayroll().shifts.filter(sh=>String(sh.date||'').slice(0,7)===month&&!payrollShiftAfterRetirement(sh));}
+/* ---- §238 給料の法律対応（残業・有給・源泉徴収・住民税・社会保険・書面） ----
+   オーナーのみ。税額表・料率は年度で変わるため設定で直せる形にし、
+   画面・書面に「最新の税額表・料率を確認」と明記する。
+   未設定・計算できない項目は推測で埋めず「未記録」と出す。 */
+const PAYROLL_LEGAL_DEFAULTS = {
+  overtimePercent: 25, nightPercent: 25, holidayPercent: 35,
+  statutoryHolidayDow: 0, weekStartDow: 0,
+  healthRateEmployee: 5.0, healthRateEmployer: 5.0,
+  pensionRateEmployee: 9.15, pensionRateEmployer: 9.15,
+  careRateEmployee: 0.795, careRateEmployer: 0.795,
+  employmentRateEmployee: 0.55, employmentRateEmployer: 0.9,
+  basicDeductionMonthly: 48334, dependentDeductionMonthly: 31667,
+  basicDeductionAnnual: 580000, dependentDeductionAnnual: 380000, spouseDeductionAnnual: 380000,
+};
+function payrollLegalEnsure() {
+  const p = ensurePayroll();
+  if (!p.profiles || typeof p.profiles !== 'object' || Array.isArray(p.profiles)) p.profiles = {};
+  if (!Array.isArray(p.paidLeave)) p.paidLeave = [];
+  if (!p.printedDocuments || typeof p.printedDocuments !== 'object' || Array.isArray(p.printedDocuments)) p.printedDocuments = {};
+  if (!p.legal || typeof p.legal !== 'object' || Array.isArray(p.legal)) p.legal = {};
+  for (const [k, v] of Object.entries(PAYROLL_LEGAL_DEFAULTS)) {
+    if (!Number.isFinite(Number(p.legal[k]))) p.legal[k] = v;
+  }
+  return p;
+}
+function payrollLegalSettings() { return { ...payrollLegalEnsure().legal }; }
+function payrollProfileOf(staffId) {
+  const p = payrollLegalEnsure();
+  const raw = (p.profiles && p.profiles[staffId]) || {};
+  const num = (v, d) => (Number.isFinite(Number(v)) && v !== '' && v != null ? Number(v) : d);
+  return {
+    hireDate: /^\d{4}-\d{2}-\d{2}$/.test(String(raw.hireDate || '')) ? raw.hireDate : '',
+    dependents: Math.max(0, Math.min(20, Math.floor(num(raw.dependents, 0)))),
+    spouseDeduction: raw.spouseDeduction === true,
+    taxColumn: raw.taxColumn === 'otsu' ? 'otsu' : 'kou',
+    residentTaxMonthly: Math.max(0, Math.floor(num(raw.residentTaxMonthly, 0))),
+    residentTaxStartMonth: /^\d{4}-(0[1-9]|1[0-2])$/.test(String(raw.residentTaxStartMonth || '')) ? raw.residentTaxStartMonth : '',
+    healthInsurance: raw.healthInsurance === true,
+    pensionInsurance: raw.pensionInsurance === true,
+    careInsurance: raw.careInsurance === true,
+    employmentInsurance: raw.employmentInsurance === true,
+    standardMonthlyRemuneration: Math.max(0, Math.floor(num(raw.standardMonthlyRemuneration, 0))),
+    weeklyDays: Math.max(0, Math.min(7, num(raw.weeklyDays, 5))),
+    weeklyHours: Math.max(0, Math.min(80, num(raw.weeklyHours, 40))),
+    scheduledDailyHours: Math.max(0, Math.min(24, num(raw.scheduledDailyHours, 8))),
+    scheduledMonthlyHours: Math.max(0, Math.min(400, num(raw.scheduledMonthlyHours, 0))),
+    attendanceRateOk: raw.attendanceRateOk !== false,
+    annualOtherDeductions: Math.max(0, Math.floor(num(raw.annualOtherDeductions, 0))),
+    jobDescription: String(raw.jobDescription || '').slice(0, 200),
+    workPlace: String(raw.workPlace || '').slice(0, 200),
+    contractType: String(raw.contractType || '').slice(0, 100),
+  };
+}
+function payrollLegalDow(date) { return new Date(String(date) + 'T00:00:00Z').getUTCDay(); }
+function payrollLegalAddMonths(date, months) {
+  const [y, m, d] = String(date).split('-').map(Number);
+  const idx = y * 12 + (m - 1) + months;
+  const ny = Math.floor(idx / 12), nm = (idx % 12) + 1;
+  const last = new Date(Date.UTC(ny, nm, 0)).getUTCDate();
+  return ny + '-' + String(nm).padStart(2, '0') + '-' + String(Math.min(d, last)).padStart(2, '0');
+}
+function payrollLegalAddDays(date, days) {
+  const dt = new Date(String(date) + 'T00:00:00Z');
+  dt.setUTCDate(dt.getUTCDate() + days);
+  return dt.toISOString().slice(0, 10);
+}
+const PAYROLL_PAID_LEAVE_NORMAL = [10, 11, 12, 14, 16, 18, 20];
+const PAYROLL_PAID_LEAVE_PROPORTIONAL = {
+  4: [7, 8, 9, 10, 12, 13, 15], 3: [5, 6, 6, 8, 9, 10, 11],
+  2: [3, 4, 4, 5, 6, 6, 7], 1: [1, 2, 2, 2, 3, 3, 3],
+};
+function payrollPaidLeaveGrantDays(profile, step) {
+  const i = Math.min(step, 6);
+  if (profile.weeklyDays >= 5 || profile.weeklyHours >= 30) return PAYROLL_PAID_LEAVE_NORMAL[i];
+  const table = PAYROLL_PAID_LEAVE_PROPORTIONAL[Math.max(1, Math.min(4, Math.floor(profile.weeklyDays) || 1))];
+  return table[i];
+}
+function payrollPaidLeaveBalance(staffId, asOf) {
+  const p = payrollLegalEnsure();
+  const profile = payrollProfileOf(staffId);
+  const today = asOf || payrollLegalToday();
+  if (!profile.hireDate) return { hireDate: '', grantedTotal: null, takenTotal: 0, balance: null, nextGrantDate: null, nextGrantDays: null, lots: [], unrecorded: true };
+  const lots = [];
+  for (let step = 0; step < 60; step++) {
+    const grantDate = payrollLegalAddMonths(profile.hireDate, 6 + step * 12);
+    if (grantDate > today) {
+      return finishPaidLeave(p, staffId, lots, today, grantDate, profile.attendanceRateOk ? payrollPaidLeaveGrantDays(profile, step) : 0);
+    }
+    lots.push({ grantDate, days: profile.attendanceRateOk ? payrollPaidLeaveGrantDays(profile, step) : 0,
+      expiresDate: payrollLegalAddMonths(grantDate, 24) });
+  }
+  return finishPaidLeave(p, staffId, lots, today, null, null);
+}
+function finishPaidLeave(p, staffId, lots, today, nextGrantDate, nextGrantDays) {
+  const taken = (p.paidLeave || []).filter((x) => x.staffId === staffId && String(x.date || '') <= today)
+    .sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  const lotState = lots.map((lot) => ({ ...lot, remaining: lot.days }));
+  let takenTotal = 0;
+  for (const rec of taken) {
+    let rest = Math.max(0, Number(rec.days) || 0);
+    takenTotal += rest;
+    for (const lot of lotState) {
+      if (rest <= 0) break;
+      if (lot.grantDate > rec.date || lot.expiresDate <= rec.date) continue;
+      const use = Math.min(lot.remaining, rest);
+      lot.remaining -= use; rest -= use;
+    }
+  }
+  const balance = lotState.filter((lot) => lot.expiresDate > today).reduce((a, lot) => a + lot.remaining, 0);
+  return { hireDate: payrollProfileOf(staffId).hireDate,
+    grantedTotal: lots.reduce((a, lot) => a + lot.days, 0), takenTotal,
+    balance: Math.round(balance * 10) / 10, nextGrantDate, nextGrantDays,
+    lots: lotState, unrecorded: false };
+}
+function payrollLegalHourlyBase(staffId, shift) {
+  const rate = payrollLegalRateOf(staffId);
+  if (rate && rate.type === 'monthly') {
+    const hours = payrollProfileOf(staffId).scheduledMonthlyHours;
+    return hours > 0 ? rate.amount / hours : null;
+  }
+  const r = payrollLegalHourlyRate(staffId, payrollLegalDayType(shift.date));
+  return r == null ? null : r;
+}
+function payrollLegalPremium(staffId, shifts) {
+  const legal = payrollLegalSettings();
+  const sorted = [...shifts].sort((a, b) => String(a.date).localeCompare(String(b.date))
+    || String(a.start || '').localeCompare(String(b.start || '')));
+  const items = sorted.map((sh) => ({ sh, work: payrollLegalWorkMinutes(sh),
+    rate: payrollLegalHourlyBase(staffId, sh),
+    holiday: payrollLegalDow(sh.date) === Number(legal.statutoryHolidayDow),
+    dailyOt: 0, weeklyOt: 0, holidayMin: 0, nightMin: 0 }));
+  for (const it of items) if (it.holiday) it.holidayMin = it.work;
+  const byDate = {};
+  for (const it of items) if (!it.holiday) (byDate[it.sh.date] = byDate[it.sh.date] || []).push(it);
+  for (const list of Object.values(byDate)) {
+    let excess = Math.max(0, list.reduce((a, x) => a + x.work, 0) - 480);
+    for (let i = list.length - 1; i >= 0 && excess > 0; i--) {
+      const use = Math.min(list[i].work, excess);
+      list[i].dailyOt = use; excess -= use;
+    }
+  }
+  const byWeek = {};
+  for (const it of items) {
+    if (it.holiday) continue;
+    const diff = (payrollLegalDow(it.sh.date) - Number(legal.weekStartDow) + 7) % 7;
+    const key = payrollLegalAddDays(it.sh.date, -diff);
+    (byWeek[key] = byWeek[key] || []).push(it);
+  }
+  for (const list of Object.values(byWeek)) {
+    let cumulative = 0;
+    for (const it of list) {
+      const counted = it.work - it.dailyOt;
+      const over = Math.max(0, cumulative + counted - 2400);
+      it.weeklyOt = Math.min(counted, over);
+      cumulative += counted;
+    }
+  }
+  const nightAlready = ensurePayroll().nightPremium && ensurePayroll().nightPremium.enabled;
+  let overtimeMinutes = 0, holidayMinutes = 0, nightMinutes = 0;
+  let overtimePay = 0, holidayPay = 0, nightPay = 0, rateUnrecorded = false;
+  for (const it of items) {
+    const ot = it.dailyOt + it.weeklyOt;
+    overtimeMinutes += ot; holidayMinutes += it.holidayMin;
+    if (!nightAlready) it.nightMin = payrollLegalNightMinutes(it.sh);
+    nightMinutes += it.nightMin;
+    if ((ot > 0 || it.holidayMin > 0 || it.nightMin > 0) && !(it.rate > 0)) rateUnrecorded = true;
+    if (it.rate > 0) {
+      overtimePay += it.rate * ot / 60 * Number(legal.overtimePercent) / 100;
+      holidayPay += it.rate * it.holidayMin / 60 * Number(legal.holidayPercent) / 100;
+      nightPay += it.rate * it.nightMin / 60 * Number(legal.nightPercent) / 100;
+    }
+  }
+  return { overtimeMinutes, holidayMinutes, nightMinutes,
+    overtimePay: Math.round(overtimePay), holidayPay: Math.round(holidayPay),
+    nightPay: Math.round(nightPay), rateUnrecorded };
+}
+function payrollEmploymentDeductionMonthly(a) {
+  if (a <= 158333) return 54167;
+  if (a <= 299999) return Math.ceil(a * 0.30 + 6667);
+  if (a <= 549999) return Math.ceil(a * 0.20 + 36667);
+  if (a <= 708330) return Math.ceil(a * 0.10 + 91667);
+  return 162500;
+}
+function payrollTaxBracketMonthly(b) {
+  if (b <= 0) return 0;
+  if (b <= 162500) return b * 0.05105;
+  if (b <= 275000) return b * 0.10210 - 8296;
+  if (b <= 579166) return b * 0.20420 - 36374;
+  if (b <= 750000) return b * 0.23483 - 54113;
+  if (b <= 1500000) return b * 0.33693 - 130688;
+  if (b <= 3333333) return b * 0.40840 - 237893;
+  return b * 0.45945 - 408061;
+}
+function payrollWithholdingKou(taxableAfterSocial, profile) {
+  const legal = payrollLegalSettings();
+  const a = Math.max(0, taxableAfterSocial);
+  const deductions = payrollEmploymentDeductionMonthly(a)
+    + Number(legal.basicDeductionMonthly)
+    + Number(legal.dependentDeductionMonthly) * (profile.dependents + (profile.spouseDeduction ? 1 : 0));
+  const b = Math.max(0, a - deductions);
+  return Math.max(0, Math.round(payrollTaxBracketMonthly(b) / 10) * 10);
+}
+function payrollWithholdingOtsu(taxableAfterSocial, profile) {
+  const a = Math.max(0, taxableAfterSocial);
+  let tax;
+  if (a < 105000) tax = Math.floor(a * 0.03063);
+  else if (a > 740000) {
+    tax = a < 1710000
+      ? Math.floor(259200 + (a - 740000) * 0.4084)
+      : Math.floor(655400 + (a - 1710000) * 0.45945);
+  } else {
+    const step = a <= 220999 ? 2000 : 3000;
+    const min = a <= 220999 ? 105000 : 221000;
+    const base = a === 740000 ? 740000 : a - ((a - min) % step);
+    const legal = payrollLegalSettings();
+    const calc = (x) => {
+      const income = Math.max(0, x - payrollEmploymentDeductionMonthly(x) - Number(legal.basicDeductionMonthly));
+      if (income <= 162500) return Math.floor(income * 0.05);
+      if (income <= 275000) return Math.floor(income * 0.10 - 8125);
+      if (income <= 579166) return Math.floor(income * 0.20 - 35625);
+      if (income <= 750000) return Math.floor(income * 0.23 - 53000);
+      if (income <= 1500000) return Math.floor(income * 0.33 - 128000);
+      return Math.floor(income * 0.40 - 233000);
+    };
+    const round100 = (v) => Math.round(v / 100) * 100;
+    tax = round100(round100(calc(base * 2.5) - calc(base * 1.5)) * 1.021);
+  }
+  return Math.max(0, tax - 1610 * profile.dependents);
+}
+function payrollResidentTaxForMonth(profile, month) {
+  if (!profile.residentTaxMonthly) return 0;
+  if (!profile.residentTaxStartMonth) return profile.residentTaxMonthly;
+  const idx = (m) => Number(m.slice(0, 4)) * 12 + Number(m.slice(5, 7)) - 1;
+  const diff = idx(month) - idx(profile.residentTaxStartMonth);
+  return diff >= 0 && diff < 12 ? profile.residentTaxMonthly : 0;
+}
+function payrollLegalEnrich(month, summaries, allShifts) {
+  const p = payrollLegalEnsure();
+  const legal = payrollLegalSettings();
+  for (const sum of summaries) {
+    const profile = payrollProfileOf(sum.staffId);
+    sum.profile = profile;
+    sum.paidLeave = payrollPaidLeaveBalance(sum.staffId, payrollLegalAddDays(payrollLegalAddMonths(month + '-01', 1), -1));
+    if (sum.staffId === 'owner') {
+      sum.grossTotal = sum.total; sum.netTotal = sum.total;
+      sum.legal = { ownerExcluded: true, overtimeMinutes: 0, overtimePay: 0, holidayMinutes: 0, holidayPay: 0,
+        nightMinutes: 0, nightPay: 0, paidLeaveDays: 0, paidLeavePay: 0,
+        insuranceEmployee: 0, insuranceEmployer: 0, insuranceBreakdown: {},
+        residentTax: 0, incomeTax: 0, deductionsTotal: 0 };
+      continue;
+    }
+    const mine = (allShifts || []).filter((sh) => sh.staffId === sum.staffId && !payrollShiftAfterRetirement(sh));
+    const premium = payrollLegalPremium(sum.staffId, mine);
+    const leaveRecords = (p.paidLeave || []).filter((x) => x.staffId === sum.staffId && String(x.date || '').slice(0, 7) === month);
+    const paidLeaveDays = leaveRecords.reduce((a, x) => a + Math.max(0, Number(x.days) || 0), 0);
+    let paidLeavePay = 0, paidLeaveRateUnrecorded = false;
+    const rate = payrollLegalRateOf(sum.staffId);
+    if (paidLeaveDays > 0 && !(rate && rate.type === 'monthly')) {
+      const hourly = payrollLegalHourlyRate(sum.staffId, 'weekday');
+      if (hourly > 0 && profile.scheduledDailyHours > 0) {
+        paidLeavePay = Math.round(hourly * profile.scheduledDailyHours * paidLeaveDays);
+      } else paidLeaveRateUnrecorded = true;
+    }
+    const grossTotal = sum.total + premium.overtimePay + premium.holidayPay + premium.nightPay + paidLeavePay;
+    const insuranceBase = profile.standardMonthlyRemuneration > 0 ? profile.standardMonthlyRemuneration : Math.max(0, grossTotal);
+    const breakdown = {};
+    const addInsurance = (key, enrolled, employeeRate, employerRate, base) => {
+      breakdown[key] = enrolled
+        ? { employee: Math.round(base * Number(employeeRate) / 100), employer: Math.round(base * Number(employerRate) / 100) }
+        : { employee: 0, employer: 0 };
+    };
+    addInsurance('health', profile.healthInsurance, legal.healthRateEmployee, legal.healthRateEmployer, insuranceBase);
+    addInsurance('pension', profile.pensionInsurance, legal.pensionRateEmployee, legal.pensionRateEmployer, insuranceBase);
+    addInsurance('care', profile.careInsurance, legal.careRateEmployee, legal.careRateEmployer, insuranceBase);
+    addInsurance('employment', profile.employmentInsurance, legal.employmentRateEmployee, legal.employmentRateEmployer, Math.max(0, grossTotal));
+    const insuranceEmployee = Object.values(breakdown).reduce((a, x) => a + x.employee, 0);
+    const insuranceEmployer = Object.values(breakdown).reduce((a, x) => a + x.employer, 0);
+    const residentTax = payrollResidentTaxForMonth(profile, month);
+    const taxableAfterSocial = Math.max(0, grossTotal - insuranceEmployee);
+    const incomeTax = grossTotal > 0
+      ? (profile.taxColumn === 'otsu' ? payrollWithholdingOtsu(taxableAfterSocial, profile)
+        : payrollWithholdingKou(taxableAfterSocial, profile)) : 0;
+    const deductionsTotal = insuranceEmployee + residentTax + incomeTax;
+    sum.grossTotal = grossTotal;
+    sum.netTotal = grossTotal - deductionsTotal;
+    sum.total = sum.netTotal;
+    sum.legal = { ...premium, paidLeaveDays, paidLeavePay, paidLeaveRateUnrecorded,
+      insuranceBase, insuranceBaseIsStandard: profile.standardMonthlyRemuneration > 0,
+      insuranceBreakdown: breakdown, insuranceEmployee, insuranceEmployer,
+      residentTax, incomeTax, taxableAfterSocial, deductionsTotal };
+  }
+  return summaries;
+}
+function payrollLegalStaffCount() {
+  return ensureStaffAccounts().filter((s) => s.enabled !== false && !staffRetired(s)).length;
+}
+function payrollLegalMeta(month) {
+  const p = payrollLegalEnsure();
+  const count = payrollLegalStaffCount();
+  return { legalSettings: payrollLegalSettings(),
+    profiles: Object.fromEntries(payrollLegalPeople().map((person) => [person.id, payrollProfileOf(person.id)])),
+    paidLeaveRecords: [...(p.paidLeave || [])].sort((a, b) => String(b.date).localeCompare(String(a.date))),
+    staffCount: count,
+    workRulesWarning: count >= 10
+      ? 'スタッフが10人以上います。就業規則を作成し、労働基準監督署へ届け出る必要があります。'
+      : count >= 8 ? 'スタッフが10人に近づいています（現在' + count + '人）。10人以上になると就業規則の作成・届け出が必要です。' : '',
+    unprintedDocuments: payrollUnprintedDocuments(),
+    unprintedDocumentCount: payrollUnprintedDocuments().length,
+    legalNote: '税額表・保険料率は年度で変わります。最新の税額表・料率を確認し、設定で直してください。' };
+}
+function payrollEmploymentDeductionAnnual(a) {
+  if (a <= 1900000) return Math.min(a, 650000);
+  if (a <= 3600000) return Math.ceil(a * 0.30 + 80000);
+  if (a <= 6600000) return Math.ceil(a * 0.20 + 440000);
+  if (a <= 8500000) return Math.ceil(a * 0.10 + 1100000);
+  return 1950000;
+}
+function payrollAnnualTax(taxable) {
+  const b = Math.max(0, Math.floor(taxable / 1000) * 1000);
+  let tax;
+  if (b <= 1950000) tax = b * 0.05;
+  else if (b <= 3300000) tax = b * 0.10 - 97500;
+  else if (b <= 6950000) tax = b * 0.20 - 427500;
+  else if (b <= 9000000) tax = b * 0.23 - 636000;
+  else if (b <= 18000000) tax = b * 0.33 - 1536000;
+  else if (b <= 40000000) tax = b * 0.40 - 2796000;
+  else tax = b * 0.45 - 4796000;
+  return Math.max(0, Math.floor(Math.max(0, tax) * 1.021 / 100) * 100);
+}
+function payrollYearEnd(year, staffId) {
+  const legal = payrollLegalSettings();
+  const profile = payrollProfileOf(staffId);
+  let gross = 0, socialEmployee = 0, socialEmployer = 0, withheld = 0, resident = 0, net = 0;
+  const months = [];
+  for (let m = 1; m <= 12; m++) {
+    const month = year + '-' + String(m).padStart(2, '0');
+    const sum = payrollLegalMonthSummaries(month).find((x) => x.staffId === staffId);
+    if (!sum) continue;
+    months.push({ month, gross: sum.grossTotal || 0, incomeTax: (sum.legal || {}).incomeTax || 0,
+      socialEmployee: (sum.legal || {}).insuranceEmployee || 0, net: sum.netTotal || 0 });
+    gross += sum.grossTotal || 0;
+    socialEmployee += (sum.legal || {}).insuranceEmployee || 0;
+    socialEmployer += (sum.legal || {}).insuranceEmployer || 0;
+    withheld += (sum.legal || {}).incomeTax || 0;
+    resident += (sum.legal || {}).residentTax || 0;
+    net += sum.netTotal || 0;
+  }
+  const employmentDeduction = payrollEmploymentDeductionAnnual(gross);
+  const deductions = employmentDeduction + socialEmployee + Number(legal.basicDeductionAnnual)
+    + Number(legal.dependentDeductionAnnual) * profile.dependents
+    + (profile.spouseDeduction ? Number(legal.spouseDeductionAnnual) : 0)
+    + profile.annualOtherDeductions;
+  const taxable = Math.max(0, gross - deductions);
+  const annualTax = payrollAnnualTax(taxable);
+  return { year, staffId, staffName: payrollLegalPersonName(staffId), profile, months,
+    gross, employmentDeduction, socialEmployee, socialEmployer, withheld, resident, net,
+    basicDeduction: Number(legal.basicDeductionAnnual),
+    dependentDeduction: Number(legal.dependentDeductionAnnual) * profile.dependents,
+    spouseDeduction: profile.spouseDeduction ? Number(legal.spouseDeductionAnnual) : 0,
+    otherDeductions: profile.annualOtherDeductions,
+    taxable, annualTax, difference: withheld - annualTax };
+}
+function payrollLegalYen(v) { return '¥' + Math.round(Number(v) || 0).toLocaleString('ja-JP'); }
+function payrollLegalHm(min) { return Math.floor(min / 60) + '時間' + String(Math.round(min % 60)).padStart(2, '0') + '分'; }
+function payrollLegalDocument(kind, month, staffId, year) {
+  const shopName = (db.settings && db.settings.shopName) || '未記録';
+  const summaries = payrollLegalMonthSummaries(month);
+  const targets = staffId ? summaries.filter((x) => x.staffId === staffId) : summaries;
+  const lines = [];
+  const note = '※税額表・保険料率は年度で変わります。最新の税額表・料率を確認してください。未設定の項目は「未記録」と表示しています。';
+  if (kind === 'payslip') {
+    lines.push(month + ' 給与明細（' + shopName + '）', note);
+    for (const s of targets) {
+      const l = s.legal || {};
+      lines.push('', '■ ' + s.staffName + ' 様',
+        '【支給】基本給 ' + payrollLegalYen(s.basePay)
+        + '／残業割増 ' + payrollLegalYen(l.overtimePay) + '（' + payrollLegalHm(l.overtimeMinutes || 0) + '）'
+        + '／法定休日割増 ' + payrollLegalYen(l.holidayPay)
+        + '／深夜割増 ' + payrollLegalYen((s.nightPremiumTotal || 0) + (l.nightPay || 0))
+        + '／有給 ' + payrollLegalYen(l.paidLeavePay) + '（' + (l.paidLeaveDays || 0) + '日）'
+        + '／手当 ' + payrollLegalYen(s.allowanceTotal)
+        + '／ボーナス ' + payrollLegalYen(s.bonusTotal)
+        + '／その他控除（勤務記録） ' + payrollLegalYen(s.deductionTotal),
+        '支給合計（総支給額） ' + payrollLegalYen(s.grossTotal),
+        '【控除】健康保険 ' + payrollLegalYen(((l.insuranceBreakdown || {}).health || {}).employee)
+        + '／厚生年金 ' + payrollLegalYen(((l.insuranceBreakdown || {}).pension || {}).employee)
+        + '／介護保険 ' + payrollLegalYen(((l.insuranceBreakdown || {}).care || {}).employee)
+        + '／雇用保険 ' + payrollLegalYen(((l.insuranceBreakdown || {}).employment || {}).employee)
+        + '／所得税（源泉徴収） ' + payrollLegalYen(l.incomeTax)
+        + '／住民税 ' + payrollLegalYen(l.residentTax),
+        '控除合計 ' + payrollLegalYen(l.deductionsTotal),
+        '差引支給額 ' + payrollLegalYen(s.netTotal),
+        '勤務 ' + s.days + '日・' + payrollLegalHm(s.workMinutes)
+        + '／有給残 ' + (s.paidLeave && s.paidLeave.balance != null ? s.paidLeave.balance + '日' : '未記録（入社日未登録）'));
+    }
+  } else if (kind === 'attendance') {
+    lines.push(month + ' 出勤簿（' + shopName + '）', '保存期間：労働関係書類は原則5年（当面3年）保存してください。', note);
+    for (const s of targets) {
+      lines.push('', '■ ' + s.staffName + '（入社日 ' + (s.profile.hireDate || '未記録') + '）');
+      const mine = payrollLegalMonthShifts(month).filter((sh) => sh.staffId === s.staffId);
+      if (!mine.length) lines.push('　勤務記録なし');
+      for (const sh of mine) {
+        lines.push('　' + sh.date + ' ' + (sh.start || '未記録') + '〜' + (sh.end || '勤務中')
+          + ' 休憩' + (sh.breakMinutes || 0) + '分 勤務' + payrollLegalHm(payrollLegalWorkMinutes(sh))
+          + (sh.note ? ' ' + sh.note : ''));
+      }
+      const leave = (payrollLegalEnsure().paidLeave || []).filter((x) => x.staffId === s.staffId && String(x.date).slice(0, 7) === month);
+      for (const x of leave) lines.push('　' + x.date + ' 年次有給休暇 ' + x.days + '日' + (x.note ? ' ' + x.note : ''));
+      lines.push('　合計 勤務' + s.days + '日・' + payrollLegalHm(s.workMinutes)
+        + '／残業' + payrollLegalHm((s.legal || {}).overtimeMinutes || 0)
+        + '／有給残 ' + (s.paidLeave && s.paidLeave.balance != null ? s.paidLeave.balance + '日' : '未記録'));
+    }
+  } else if (kind === 'ledger') {
+    lines.push(month + ' 賃金台帳（' + shopName + '）', '保存期間：賃金台帳は原則5年（当面3年）保存してください。', note);
+    for (const s of targets) {
+      const l = s.legal || {};
+      lines.push('', '■ ' + s.staffName + '（入社日 ' + (s.profile.hireDate || '未記録') + '）',
+        '　勤務日数 ' + s.days + '日／勤務時間 ' + payrollLegalHm(s.workMinutes)
+        + '／残業時間 ' + payrollLegalHm(l.overtimeMinutes || 0)
+        + '／法定休日労働 ' + payrollLegalHm(l.holidayMinutes || 0)
+        + '／深夜労働 ' + payrollLegalHm((s.nightMinutes || 0) + (l.nightMinutes || 0)),
+        '　基本給 ' + payrollLegalYen(s.basePay) + '／残業割増 ' + payrollLegalYen(l.overtimePay)
+        + '／法定休日割増 ' + payrollLegalYen(l.holidayPay)
+        + '／深夜割増 ' + payrollLegalYen((s.nightPremiumTotal || 0) + (l.nightPay || 0))
+        + '／有給 ' + payrollLegalYen(l.paidLeavePay)
+        + '／手当 ' + payrollLegalYen(s.allowanceTotal) + '／ボーナス ' + payrollLegalYen(s.bonusTotal),
+        '　総支給額 ' + payrollLegalYen(s.grossTotal)
+        + '／社会保険料（本人） ' + payrollLegalYen(l.insuranceEmployee)
+        + '／所得税 ' + payrollLegalYen(l.incomeTax) + '／住民税 ' + payrollLegalYen(l.residentTax)
+        + '／控除合計 ' + payrollLegalYen(l.deductionsTotal)
+        + '／差引支給額 ' + payrollLegalYen(s.netTotal));
+    }
+  } else if (kind === 'contract') {
+    const s = targets[0];
+    if (!s) return '対象のスタッフが見つかりません。';
+    const p = s.profile, legal = payrollLegalSettings();
+    const rate = payrollLegalRateOf(s.staffId);
+    const wage = rate && rate.type === 'monthly' ? '月給 ' + payrollLegalYen(rate.amount)
+      : '時給 平日' + payrollLegalYen(payrollLegalHourlyRate(s.staffId, 'weekday'))
+        + '／土日' + payrollLegalYen(payrollLegalHourlyRate(s.staffId, 'weekend'))
+        + '／祝日' + payrollLegalYen(payrollLegalHourlyRate(s.staffId, 'holiday'));
+    lines.push('労働条件通知書', '',
+      '事業場名：' + shopName,
+      '氏名：' + s.staffName + ' 様',
+      '入社日：' + (p.hireDate || '未記録'),
+      '雇用形態：' + (p.contractType || '未記録'),
+      '業務内容：' + (p.jobDescription || '未記録'),
+      '就業場所：' + (p.workPlace || '未記録'),
+      '所定労働日数：週' + p.weeklyDays + '日（週' + p.weeklyHours + '時間）',
+      '所定労働時間：1日' + p.scheduledDailyHours + '時間',
+      '休憩時間：労働時間が6時間を超える場合は45分以上、8時間を超える場合は1時間以上',
+      '休日：法定休日は' + ['日', '月', '火', '水', '木', '金', '土'][Number(legal.statutoryHolidayDow)] + '曜日、その他シフトによる',
+      '賃金：' + wage,
+      '割増賃金：時間外労働 ' + legal.overtimePercent + '%増し／深夜労働 ' + legal.nightPercent + '%増し／法定休日労働 ' + legal.holidayPercent + '%増し',
+      '賃金締切日・支払日：締め日 ' + (ensurePayroll().payday.closingDay === 0 ? '月末' : ensurePayroll().payday.closingDay + '日')
+        + '／支払日 ' + (ensurePayroll().payday.payMonthOffset ? '翌月' : '当月')
+        + (ensurePayroll().payday.payDay === 0 ? '月末' : ensurePayroll().payday.payDay + '日'),
+      '年次有給休暇：入社日から6か月継続勤務し、全労働日の8割以上出勤した場合に法定日数を付与します（週の勤務日数・時間により比例付与の場合があります）。',
+      '社会保険・雇用保険：健康保険' + (p.healthInsurance ? '加入' : '未加入')
+        + '／厚生年金' + (p.pensionInsurance ? '加入' : '未加入')
+        + '／介護保険' + (p.careInsurance ? '加入' : '未加入')
+        + '／雇用保険' + (p.employmentInsurance ? '加入' : '未加入'),
+      '退職・解雇：退職を希望する場合は原則として14日前までに申し出てください。解雇は労働基準法その他の法令に従います。',
+      '', '上記の労働条件を確認しました。', '', '事業主署名：＿＿＿＿＿＿＿＿＿＿　　労働者署名：＿＿＿＿＿＿＿＿＿＿',
+      '', note, '※雇入れ時にこの書面を渡し、控えを保存してください。未記録の項目は入れてから渡してください。');
+  } else if (kind === 'rules') {
+    const legal = payrollLegalSettings();
+    lines.push(shopName + ' 就業規則（雛形）', '',
+      '第1条（目的）この規則は、' + shopName + '（以下「事業場」）の労働者の労働条件、服務規律その他の就業に関する事項を定める。',
+      '第2条（適用範囲）この規則は、事業場に雇用されるすべての労働者に適用する。',
+      '第3条（労働時間・休憩）所定労働時間は原則として1日8時間以内、1週40時間以内とし、休憩は労働時間が6時間を超える場合は45分以上、8時間を超える場合は1時間以上とする。始業・終業時刻はシフト表により定める。',
+      '第4条（休日）法定休日は' + ['日', '月', '火', '水', '木', '金', '土'][Number(legal.statutoryHolidayDow)] + '曜日とし、その他の休日はシフト表により定める。',
+      '第5条（時間外・休日・深夜労働）業務上必要な場合は、労働基準法第36条の協定の範囲内で時間外労働・休日労働を命じることがある。割増賃金は時間外' + legal.overtimePercent + '%、深夜' + legal.nightPercent + '%、法定休日' + legal.holidayPercent + '%とする。',
+      '第6条（年次有給休暇）入社日から6か月継続勤務し、全労働日の8割以上出勤した労働者に、法定の年次有給休暇を付与する。週の勤務日数・時間により比例付与となる場合がある。',
+      '第7条（賃金）賃金は時給制又は月給制とし、金額は労働条件通知書に定める。締切日・支払日は労働条件通知書に定める。',
+      '第8条（服務規律）労働者は、業務上の指示に従い、職場の秩序を守り、顧客情報・個人情報を外部に漏らしてはならない。',
+      '第9条（退職・解雇）退職を希望する場合は原則14日前までに申し出る。解雇は労働基準法その他の法令に従う。',
+      '第10条（その他）この規則に定めのない事項は、労働基準法その他の法令による。',
+      '', '附則：この規則は　　年　　月　　日から施行する。',
+      '', '【労働者代表の意見書】',
+      '就業規則の作成・変更について、労働者の過半数を代表する者として意見を述べます。',
+      '意見：＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿',
+      '＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿＿',
+      '労働者代表氏名：＿＿＿＿＿＿＿＿＿＿　選出方法：＿＿＿＿＿＿＿＿＿＿',
+      '事業主氏名：＿＿＿＿＿＿＿＿＿＿',
+      '', '※常時10人以上の労働者を使用する場合は、労働者代表の意見を聴き、意見書を添えて労働基準監督署へ届け出てください。雛形のため、実態に合わせて直し、最新の法令を確認してください。');
+  } else if (kind === 'withholding') {
+    const ids = staffId ? [staffId] : payrollLegalPeople().filter((x) => x.id !== 'owner').map((x) => x.id);
+    lines.push(year + '年分 年末調整・源泉徴収票（' + shopName + '）', note);
+    for (const id of ids) {
+      const y = payrollYearEnd(year, id);
+      lines.push('', '■ ' + y.staffName + ' 様',
+        '支払金額（総支給額） ' + payrollLegalYen(y.gross),
+        '給与所得控除 ' + payrollLegalYen(y.employmentDeduction),
+        '社会保険料控除 ' + payrollLegalYen(y.socialEmployee),
+        '基礎控除 ' + payrollLegalYen(y.basicDeduction)
+        + '／扶養控除 ' + payrollLegalYen(y.dependentDeduction)
+        + '／配偶者控除 ' + payrollLegalYen(y.spouseDeduction)
+        + '／その他の控除 ' + payrollLegalYen(y.otherDeductions),
+        '課税所得 ' + payrollLegalYen(y.taxable),
+        '年税額 ' + payrollLegalYen(y.annualTax),
+        '源泉徴収済み額 ' + payrollLegalYen(y.withheld),
+        y.difference >= 0 ? '年末調整による還付額 ' + payrollLegalYen(y.difference)
+          : '年末調整による追加徴収額 ' + payrollLegalYen(-y.difference),
+        '住民税（特別徴収・年合計） ' + payrollLegalYen(y.resident),
+        '【源泉徴収票の記載】支払金額 ' + payrollLegalYen(y.gross)
+        + '／給与所得控除後の金額 ' + payrollLegalYen(Math.max(0, y.gross - y.employmentDeduction))
+        + '／所得控除の額の合計額 ' + payrollLegalYen(y.socialEmployee + y.basicDeduction + y.dependentDeduction + y.spouseDeduction + y.otherDeductions)
+        + '／源泉徴収税額 ' + payrollLegalYen(y.annualTax),
+        '住所・生年月日・マイナンバー：未記録（源泉徴収票の正式様式へ転記する際に入力してください）');
+    }
+  } else {
+    return '書面の種類を指定してください。';
+  }
+  return lines.join('\n');
+}
+
+const PAYROLL_PRINT_KINDS = { payslip: '給与明細', attendance: '出勤簿', ledger: '賃金台帳' };
+function payrollDocumentMonths() {
+  const p = payrollLegalEnsure();
+  const months = new Set();
+  for (const sh of p.shifts || []) if (/^\d{4}-\d{2}/.test(String(sh.date || ''))) months.add(String(sh.date).slice(0, 7));
+  for (const bn of p.bonuses || []) if (/^\d{4}-\d{2}$/.test(String(bn.month || ''))) months.add(bn.month);
+  for (const x of p.paidLeave || []) if (/^\d{4}-\d{2}/.test(String(x.date || ''))) months.add(String(x.date).slice(0, 7));
+  const current = payrollLegalToday().slice(0, 7);
+  return [...months].filter((m) => m <= current).sort();
+}
+function payrollUnprintedDocuments() {
+  const p = payrollLegalEnsure();
+  const out = [];
+  for (const month of payrollDocumentMonths()) {
+    for (const kind of Object.keys(PAYROLL_PRINT_KINDS)) {
+      if (!p.printedDocuments[kind + ':' + month]) out.push({ kind, kindLabel: PAYROLL_PRINT_KINDS[kind], month });
+    }
+  }
+  return out;
+}
+function payrollDocumentTextScoped(kind, month, staffId, year, scope) {
+  if (!PAYROLL_PRINT_KINDS[kind] || scope === 'month' || !scope) {
+    return { text: payrollLegalDocument(kind, month, staffId, year),
+      items: PAYROLL_PRINT_KINDS[kind] && !staffId ? [{ kind, month }] : [] };
+  }
+  let months = payrollDocumentMonths();
+  if (scope === 'unprinted') {
+    const unprinted = new Set(payrollUnprintedDocuments().filter((x) => x.kind === kind).map((x) => x.month));
+    months = months.filter((m) => unprinted.has(m));
+  }
+  if (!months.length) return { text: PAYROLL_PRINT_KINDS[kind] + '：印刷する分はありません。', items: [] };
+  return { text: months.map((m) => payrollLegalDocument(kind, m, staffId, year)).join('\n\n----------------\n\n'),
+    items: staffId ? [] : months.map((m) => ({ kind, month: m })) };
+}
+
+route('GET', '/api/admin/payroll/document', async (req, res) => {
+  if (!needOwner(req, res)) return;
+  const q = new URL(req.url, 'http://localhost').searchParams;
+  const kind = String(q.get('kind') || '');
+  if (!['payslip', 'attendance', 'ledger', 'contract', 'rules', 'withholding'].includes(kind)) {
+    return send(res, 400, { ok: false, error: '書面の種類を指定してください' });
+  }
+  const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(String(q.get('month') || ''))
+    ? q.get('month') : payrollLegalToday().slice(0, 7);
+  const yearRaw = parseInt(q.get('year'), 10);
+  const year = yearRaw >= 2000 && yearRaw <= 2100 ? yearRaw : Number(month.slice(0, 4));
+  const staffId = String(q.get('staffId') || '');
+  if (staffId && !payrollLegalPeople().some((x) => x.id === staffId)) {
+    return send(res, 404, { ok: false, error: 'スタッフが見つかりません' });
+  }
+  const scope = ['month', 'unprinted', 'all'].includes(String(q.get('scope') || '')) ? String(q.get('scope')) : 'month';
+  const scoped = payrollDocumentTextScoped(kind, month, staffId, year, scope);
+  send(res, 200, { ok: true, kind, month, year, staffId, scope,
+    printItems: scoped.items, text: scoped.text });
+});
+route('POST', '/api/admin/payroll/profile', async (req, res) => {
+  if (!needOwner(req, res)) return;
+  const b = await readBody(req);
+  const staffId = String(b.staffId || '');
+  if (!payrollLegalPeople().some((x) => x.id === staffId) || staffId === 'owner') {
+    return send(res, 404, { ok: false, error: 'スタッフが見つかりません' });
+  }
+  if (b.hireDate && !/^\d{4}-\d{2}-\d{2}$/.test(String(b.hireDate))) {
+    return send(res, 400, { ok: false, error: '入社日を正しく入力してください' });
+  }
+  const p = payrollLegalEnsure();
+  p.profiles[staffId] = {
+    hireDate: String(b.hireDate || ''), dependents: Math.max(0, Math.min(20, Math.floor(Number(b.dependents) || 0))),
+    spouseDeduction: b.spouseDeduction === true, taxColumn: b.taxColumn === 'otsu' ? 'otsu' : 'kou',
+    residentTaxMonthly: Math.max(0, Math.floor(Number(b.residentTaxMonthly) || 0)),
+    residentTaxStartMonth: /^\d{4}-(0[1-9]|1[0-2])$/.test(String(b.residentTaxStartMonth || '')) ? b.residentTaxStartMonth : '',
+    healthInsurance: b.healthInsurance === true, pensionInsurance: b.pensionInsurance === true,
+    careInsurance: b.careInsurance === true, employmentInsurance: b.employmentInsurance === true,
+    standardMonthlyRemuneration: Math.max(0, Math.floor(Number(b.standardMonthlyRemuneration) || 0)),
+    weeklyDays: Math.max(0, Math.min(7, Number(b.weeklyDays) || 0)),
+    weeklyHours: Math.max(0, Math.min(80, Number(b.weeklyHours) || 0)),
+    scheduledDailyHours: Math.max(0, Math.min(24, Number(b.scheduledDailyHours) || 0)),
+    scheduledMonthlyHours: Math.max(0, Math.min(400, Number(b.scheduledMonthlyHours) || 0)),
+    attendanceRateOk: b.attendanceRateOk !== false,
+    annualOtherDeductions: Math.max(0, Math.floor(Number(b.annualOtherDeductions) || 0)),
+    jobDescription: String(b.jobDescription || '').slice(0, 200),
+    workPlace: String(b.workPlace || '').slice(0, 200),
+    contractType: String(b.contractType || '').slice(0, 100),
+  };
+  saveDB();
+  req.adminLogNote = '給料の法律対応情報を保存「' + payrollLegalPersonName(staffId) + '」';
+  send(res, 200, { ok: true, staffId, profile: payrollProfileOf(staffId) });
+});
+route('POST', '/api/admin/payroll/legal-settings', async (req, res) => {
+  if (!needOwner(req, res)) return;
+  const b = await readBody(req);
+  const p = payrollLegalEnsure();
+  for (const k of Object.keys(PAYROLL_LEGAL_DEFAULTS)) {
+    if (b[k] === undefined) continue;
+    const v = Number(b[k]);
+    if (!Number.isFinite(v) || v < 0 || v > 10000000) {
+      return send(res, 400, { ok: false, error: '料率・控除額の指定が不正です' });
+    }
+    p.legal[k] = (k === 'statutoryHolidayDow' || k === 'weekStartDow')
+      ? Math.max(0, Math.min(6, Math.floor(v))) : v;
+  }
+  saveDB();
+  req.adminLogNote = '給料の割増率・保険料率・控除額の設定を保存';
+  send(res, 200, { ok: true, legalSettings: payrollLegalSettings() });
+});
+route('POST', '/api/admin/payroll/paid-leave', async (req, res) => {
+  if (!needOwner(req, res)) return;
+  const b = await readBody(req);
+  const staffId = String(b.staffId || '');
+  if (!payrollLegalPeople().some((x) => x.id === staffId) || staffId === 'owner') {
+    return send(res, 404, { ok: false, error: 'スタッフが見つかりません' });
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(b.date || ''))) {
+    return send(res, 400, { ok: false, error: '有給取得日を入力してください' });
+  }
+  const days = Number(b.days);
+  if (!Number.isFinite(days) || days <= 0 || days > 31) {
+    return send(res, 400, { ok: false, error: '有給日数を入力してください' });
+  }
+  const p = payrollLegalEnsure();
+  const record = { id: uid(), staffId, staffName: payrollLegalPersonName(staffId),
+    date: String(b.date), days, note: String(b.note || '').slice(0, 200), createdAt: new Date().toISOString() };
+  p.paidLeave.push(record);
+  saveDB();
+  req.adminLogNote = '有給取得を記録「' + record.staffName + '」' + record.date + ' ' + days + '日';
+  send(res, 200, { ok: true, record, balance: payrollPaidLeaveBalance(staffId) });
+});
+route('POST', '/api/admin/payroll/paid-leave/delete', async (req, res) => {
+  if (!needOwner(req, res)) return;
+  const b = await readBody(req);
+  const p = payrollLegalEnsure();
+  const idx = p.paidLeave.findIndex((x) => x.id === b.id);
+  if (idx < 0) return send(res, 404, { ok: false, error: '有給記録が見つかりません' });
+  const [removed] = p.paidLeave.splice(idx, 1);
+  saveDB();
+  req.adminLogNote = '有給記録を削除「' + (removed.staffName || '') + '」' + removed.date;
+  send(res, 200, { ok: true, deleted: { id: removed.id } });
+});
+
+route('POST', '/api/admin/payroll/document/printed', async (req, res) => {
+  if (!needOwner(req, res)) return;
+  const b = await readBody(req);
+  const items = Array.isArray(b.items) ? b.items : [{ kind: b.kind, month: b.month }];
+  const p = payrollLegalEnsure();
+  let count = 0;
+  for (const item of items) {
+    const kind = String((item && item.kind) || ''), month = String((item && item.month) || '');
+    if (!PAYROLL_PRINT_KINDS[kind] || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
+      return send(res, 400, { ok: false, error: '印刷済みにする書面・月を指定してください' });
+    }
+    p.printedDocuments[kind + ':' + month] = new Date().toISOString();
+    count++;
+  }
+  saveDB();
+  req.adminLogNote = '給料書面を印刷済みに記録（' + count + '件）';
+  send(res, 200, { ok: true, count, unprintedDocumentCount: payrollUnprintedDocuments().length,
+    unprintedDocuments: payrollUnprintedDocuments() });
+});
+
 function payrollCopyText(month) {
   const { shifts, summary, bonuses } = payrollMonthSummary(month);
   const hm = (min) => Math.floor(min / 60) + '時間' + String(min % 60).padStart(2, '0') + '分';
-  const lines = ['給料一覧 ' + month.replace('-', '年') + '月', '※税金・社会保険・手取りの計算は含まれていません'];
+  const lines = ['給料一覧 ' + month.replace('-', '年') + '月', '※残業割増・有給・社会保険・所得税・住民税を計算し、合計は差引支給額です。税額表・料率は最新のものを確認してください。'];
   for (const s of summary) {
     if (!s.workDays && !s.total && !s.bonusTotal) continue;
     lines.push('');
-    lines.push('■ ' + s.staffName + (s.roleName ? '（' + s.roleName + '）' : '') + (s.hourlyUnset ? ' ※時給未設定' : '')
+    lines.push('■ ' + s.staffName + (s.retirementDate ? '【退職者・退職日 ' + s.retirementDate + '】' : '') + (s.roleName ? '（' + s.roleName + '）' : '') + (s.hourlyUnset ? ' ※時給未設定' : '')
       + ' 勤務' + s.workDays + '日 ' + hm(s.workMinutes)
       + ' 基本給 ¥' + s.basePay.toLocaleString('ja-JP')
       + (s.nightPremiumTotal ? '（うち深夜割増 ¥' + s.nightPremiumTotal.toLocaleString('ja-JP') + '）' : '')
@@ -6000,6 +6728,7 @@ function payrollCopyText(month) {
       + ' 手当 ¥' + s.allowanceTotal.toLocaleString('ja-JP')
       + ' 控除 ¥' + s.deductionTotal.toLocaleString('ja-JP')
       + ' 合計 ¥' + s.total.toLocaleString('ja-JP') + (s.paid ? '（支払い済み）' : ''));
+    if (s.legal && !s.legal.ownerExcluded) lines.push('　残業割増 ¥' + s.legal.overtimePay.toLocaleString('ja-JP') + '／法定休日割増 ¥' + s.legal.holidayPay.toLocaleString('ja-JP') + '／有給 ¥' + s.legal.paidLeavePay.toLocaleString('ja-JP') + '／総支給額 ¥' + s.grossTotal.toLocaleString('ja-JP') + '／社会保険 ¥' + s.legal.insuranceEmployee.toLocaleString('ja-JP') + '／所得税 ¥' + s.legal.incomeTax.toLocaleString('ja-JP') + '／住民税 ¥' + s.legal.residentTax.toLocaleString('ja-JP') + '／差引支給額 ¥' + s.netTotal.toLocaleString('ja-JP'));
     const bank = (ensurePayroll().bankAccounts || {})[s.staffId];
     lines.push('　振込口座：' + (bank && bank.number ? bank.bank + ' ' + bank.branch + ' ' + bank.type + ' ' + bank.number + ' ' + bank.holder : '口座未登録'));
     lines.push('　平日 ' + hm(s.byDayType.weekday.minutes) + ' ¥' + s.byDayType.weekday.pay.toLocaleString('ja-JP')
@@ -6090,11 +6819,12 @@ route('POST', '/api/admin/payroll/bank-account', async (req, res) => {
 function payrollPeriodTotals(periodStart, periodEnd, forecastFrom) {
   const p = ensurePayroll();
   const inPeriod = (d) => d >= periodStart && d <= periodEnd;
-  const shifts = p.shifts.filter((sh) => inPeriod(String(sh.date || '')));
+  const shifts = p.shifts.filter((sh) => inPeriod(String(sh.date || '')) && !payrollShiftAfterRetirement(sh));
   const staffIds = new Set(shifts.map((sh) => sh.staffId));
   let scheduled = [];
   if (forecastFrom) {
     scheduled = ensureShiftSchedule().filter((e) => e.type === 'work' && inPeriod(String(e.date || ''))
+      && !(staffRetirementDateOf(e.staffId) && e.date >= staffRetirementDateOf(e.staffId))
       && e.date >= forecastFrom
       && !shifts.some((sh) => sh.staffId === e.staffId && sh.date === e.date));
     for (const e of scheduled) staffIds.add(e.staffId);
@@ -6106,7 +6836,7 @@ function payrollPeriodTotals(periodStart, periodEnd, forecastFrom) {
     const mySched = scheduled.filter((e) => e.staffId === staffId);
     let sum = 0;
     if (payrollIsMonthly(staffId)) {
-      if (mine.length || mySched.length) sum += Math.max(0, Math.floor(Number((p.rates[staffId] || {}).amount) || 0));
+      if (mine.length || mySched.length) sum += payrollMonthlyProrated(staffId, (p.rates[staffId] || {}).amount, periodStart, periodEnd);
     } else {
       for (const sh of mine) { const c = shiftPayOf(sh); sum += c.base + c.nightPremium; }
       for (const e of mySched) {
@@ -6119,6 +6849,31 @@ function payrollPeriodTotals(periodStart, periodEnd, forecastFrom) {
     total += sum;
   }
   return { total, perStaff };
+}
+/* §237 退職日の翌日に全て精算して払う人の未払い（退職日の翌日が支払い期限）。オーナー向けAPIにだけ含める */
+function payrollRetirementDues(today) {
+  const p = ensurePayroll();
+  const dues = [];
+  for (const st of ensureStaffAccounts()) {
+    const r = staffRetirementDate(st);
+    if (!r || staffRetirementPayTiming(st) !== 'nextDay') continue;
+    const months = [];
+    let total = 0;
+    const endIdx = Number(r.slice(0, 4)) * 12 + Number(r.slice(5, 7)) - 1;
+    for (let i = endIdx - 23; i <= endIdx; i++) {
+      const month = Math.floor(i / 12) + '-' + String((i % 12) + 1).padStart(2, '0');
+      if (p.paidMonths[st.id + ':' + month] === true) continue;
+      const sum = payrollMonthSummary(month).summary.find((x) => x.staffId === st.id);
+      if (sum && sum.total > 0) { months.push({ month, total: sum.total }); total += sum.total; }
+    }
+    if (total <= 0) continue;
+    const dueDate = new Date(Date.parse(r + 'T00:00:00Z') + 86400000).toISOString().slice(0, 10);
+    const daysUntil = Math.round((Date.parse(dueDate + 'T00:00:00Z') - Date.parse(today + 'T00:00:00Z')) / 86400000);
+    dues.push({ staffId: st.id, staffName: st.name, retirementDate: r, dueDate, daysUntil,
+      dueSoon: daysUntil <= 7, total, months,
+      bankAccount: (p.bankAccounts || {})[st.id] || null });
+  }
+  return dues;
 }
 function payrollBannerData() {
   const p = ensurePayroll();
@@ -6152,7 +6907,29 @@ function payrollBannerData() {
     .filter(([staffId, v]) => v.workDays > 0 && p.paidMonths[staffId + ':' + found.closingMonth] !== true).length;
   const hasFutureSchedule = ensureShiftSchedule().some((e) => e.type === 'work'
     && e.date >= today && e.date >= found.periodStart && e.date <= found.periodEnd);
-  return { payday: found.payday, daysLeft, daysUntil: daysLeft, show: daysLeft <= 7,
+  /* §236 支払日（翌月25日等）を過ぎても支払い済み未チェックなら通知を残す */
+  let overdueUnpaidCount = 0;
+  for (let k = -12; k <= -1; k++) {
+    const base = new Date(Date.UTC(ty, tm - 1 + k, 1));
+    const cy = base.getUTCFullYear(), cm = base.getUTCMonth() + 1;
+    const closingMonth = cy + '-' + String(cm).padStart(2, '0');
+    if (closingMonth >= found.closingMonth) continue;
+    const closing = dayOf(cy, cm, p.payday.closingDay);
+    const payBase = new Date(Date.UTC(cy, cm - 1 + p.payday.payMonthOffset, 1));
+    const payday = dayOf(payBase.getUTCFullYear(), payBase.getUTCMonth() + 1, p.payday.payDay);
+    if (payday >= today) continue;
+    const prevBase = new Date(Date.UTC(cy, cm - 2, 1));
+    const prevClosing = dayOf(prevBase.getUTCFullYear(), prevBase.getUTCMonth() + 1, p.payday.closingDay);
+    const past = payrollPeriodTotals(dateKeyAdd(prevClosing, 1), closing, null);
+    overdueUnpaidCount += Object.entries(past.perStaff)
+      .filter(([staffId, v]) => v.workDays > 0 && p.paidMonths[staffId + ':' + closingMonth] !== true).length;
+  }
+  const retirementDues = payrollRetirementDues(today);
+  const retirementDueSoonCount = retirementDues.filter((d) => d.dueSoon).length;
+  const unprintedDocumentCount = payrollUnprintedDocuments().length;
+  const badgeUnpaidCount = (daysLeft <= 7 ? unpaidCount : 0) + overdueUnpaidCount + retirementDueSoonCount + unprintedDocumentCount;
+  return { payday: found.payday, daysLeft, daysUntil: daysLeft, show: daysLeft <= 7 || overdueUnpaidCount > 0 || retirementDueSoonCount > 0,
+    overdueUnpaidCount, badgeUnpaidCount, unprintedDocumentCount, retirementDues, retirementDueSoonCount,
     periodStart: found.periodStart, periodEnd: found.periodEnd, closingMonth: found.closingMonth,
     isForecast, actualTotal: actual.total, forecastTotal: forecast.total, hasFutureSchedule,
     total: isForecast ? forecast.total : actual.total, bonusTotal, unpaidCount, paydaySetting: p.payday };
@@ -6195,7 +6972,7 @@ route('POST', '/api/admin/payroll/punch', async (req, res) => {
   const b = await readBody(req);
   const code = normalizeStaffBarcode(b.code);
   const target = code ? findStaffBarcodeTarget(code) : null;
-  if (!target || (target.role === 'staff' && target.staff.enabled === false)) {
+  if (!target || (target.role === 'staff' && (target.staff.enabled === false || staffRetired(target.staff)))) {
     req.adminLogNote = '打刻を拒否（使えないバーコード）';
     return send(res, 403, { ok: false, code: 'staff-barcode-unusable', error: 'この店員バーコードは使えません（無効化・再発行・削除済みの可能性があります）' });
   }
@@ -6584,7 +7361,7 @@ route('GET', '/api/admin/overview', async (req, res) => {
         rankCarryCount: st.carryCount, rankCarryAmount: st.carryAmount,
       };
     }),
-    settings: { shopName: db.settings.shopName, shopIcon: imageUrlOrEmpty(db.settings.shopIcon), headerDisplay: headerDisplay(), taxMode: taxModeOf(db.settings.taxMode), address: db.settings.address, hours: db.settings.hours, permitNumber: db.settings.permitNumber, shippingAddress: db.settings.shippingAddress, invoiceNumber: db.settings.invoiceNumber || '', label72295: normalizeLabel72295(db.settings.label72295), rankingEnabled: rankingEnabled() },
+    settings: { shopName: db.settings.shopName, shopIcon: imageUrlOrEmpty(db.settings.shopIcon), headerDisplay: headerDisplay(), taxMode: taxModeOf(db.settings.taxMode), address: db.settings.address, hours: db.settings.hours, permitNumber: db.settings.permitNumber, shippingAddress: db.settings.shippingAddress, invoiceNumber: db.settings.invoiceNumber || '', quickSheetShopName: db.settings.quickSheetShopName !== false, label72295: normalizeLabel72295(db.settings.label72295), rankingEnabled: rankingEnabled() },
     rankTiers: rankTiersView(), badges: BADGES, statuses: STATUSES,
   });
 });
@@ -7909,6 +8686,10 @@ route('PUT', '/api/admin/settings', async (req, res) => {
     db.settings.taxMode = b.taxMode;
   }
   if (b.label72295 !== undefined) db.settings.label72295 = normalizeLabel72295(b.label72295);
+  if (b.quickSheetShopName !== undefined) {
+    if (typeof b.quickSheetShopName !== 'boolean') return send(res, 400, { ok: false, error: 'ちょっとだけ買取の紙のショップ名表示設定が不正です' });
+    db.settings.quickSheetShopName = b.quickSheetShopName;
+  }
   if (b.rankingEnabled !== undefined) {
     if (typeof b.rankingEnabled !== 'boolean') return send(res, 400, { ok: false, error: 'ランキング表示設定が不正です' });
     db.settings.rankingEnabled = b.rankingEnabled;
