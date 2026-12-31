@@ -376,6 +376,9 @@ img.thumb-s{width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px
 .idprint th{width:160px;background:#f3f3f3;font-weight:700}
 .idprint img.idimg{width:100%;max-height:150mm;object-fit:contain;border:1px solid #999}
 .idprint .ip-note{font-size:12px;margin-top:12px}
+/* §223 別のファイルで保管しても取引と照合できるよう、会員番号と申込番号を大きく出す */
+.idprint .ip-memberNo{font-size:28px;font-weight:800;text-align:center;letter-spacing:.04em;margin:0 0 12px;font-variant-numeric:tabular-nums}
+.idprint .ip-apps{font-size:16px;font-weight:700;margin:0 0 16px;line-height:1.6;overflow-wrap:anywhere}
 /* 保護者同意書（A4・未成年者の買取申込用）。
    §139 独立印刷ページで使う。生年月日・氏名＋続柄・記入日は1行固定（flex・折り返し禁止）で、
    空欄は残り幅に伸縮させる（固定mm幅の合計がセル幅を超えて折り返すのを防ぐ） */
@@ -1109,6 +1112,7 @@ tr.memberHit td{background:var(--acc-soft)}
     <label>番地 *</label><input id="cAddressLine" autocomplete="street-address" placeholder="例：〇〇町1-2-3">
     <label>建物名・部屋番号（任意）</label><input id="cBuilding" placeholder="例：〇〇マンション101号室">
     <label>振込先（銀行・支店・口座番号・名義）</label><input id="cBank">
+    <p class="mut"><b>※振込は、買取をお申し込みいただいたご本人名義の口座にのみ行います。ご家族など他の方名義の口座には振り込めません。</b></p>
     <label>備考</label><textarea id="cNote" rows="2"></textarea>
     <p class="mut">お申し込みをもって、<a href="#" onclick="show('terms');return false;">利用規約</a>に同意したものとみなします。個人情報の取り扱いについては<a href="#" onclick="show('privacy');return false;">プライバシーポリシー</a>をご確認ください。</p>
     <div id="mailIdvNotice" class="err hidden"></div>
@@ -1215,6 +1219,7 @@ tr.memberHit td{background:var(--acc-soft)}
     <label>職業（任意・買取申込時に必須。古物商の帳簿に必要な項目です）</label><select id="rOccupation" onchange="occToggle('rOccupation')"><option value="">選択してください</option><option value="会社員">会社員</option><option value="公務員">公務員</option><option value="自営業">自営業</option><option value="学生">学生</option><option value="パート・アルバイト">パート・アルバイト</option><option value="主婦・主夫">主婦・主夫</option><option value="無職">無職</option><option value="その他">その他</option></select><input id="rOccupationOther" maxlength="50" placeholder="具体的な職業を入力してください" class="hidden" style="margin-top:6px">
     <label>生年月日（任意・買取申込時に必須）</label><input id="rBirthDate" type="date">
     <label>振込先（任意・銀行・支店・口座番号・名義）</label><input id="rBank">
+    <p class="mut"><b>※振込は、買取をお申し込みいただいたご本人名義の口座にのみ行います。ご家族など他の方名義の口座には振り込めません。</b></p>
     <label>パスワード（8文字以上）</label><input id="rPass" type="password">
     <label><input type="checkbox" id="rAgree" style="width:auto"> <a href="#" onclick="show('terms');return false;">利用規約</a>と<a href="#" onclick="show('privacy');return false;">プライバシーポリシー</a>を確認し、同意します（必須）</label>
     <button class="btn primary" id="regBtn">登録する</button>
@@ -1299,7 +1304,7 @@ tr.memberHit td{background:var(--acc-soft)}
       <h3>第6条（お品物の発送・お持ち込み）</h3>
       <p>郵送買取の送料はお客様のご負担です。お品物は元払いで当店の宅配送付先へご発送ください（着払いはお受けできません）。送料を査定額・お支払い額から差し引くことはありません。発送の際は、輸送中の破損・水濡れ・紛失を防ぐため、カードを保護したうえで十分な梱包をお願いします。梱包が不十分であったことによる破損等について、当店は責任を負いかねます。店頭買取の場合は、営業時間内に店舗へお持ち込みください（店頭買取に送料はかかりません）。</p>
       <h3>第7条（代金のお支払い）</h3>
-      <p>1. 買取代金は、買取契約の成立後、お客様がご登録された金融機関口座への振込によりお支払いします。振込が完了した際は、本サイトのマイページ上でお知らせします。</p>
+      <p>1. 買取代金は、買取契約の成立後、お客様がご登録された金融機関口座への振込によりお支払いします。振込は、買取をお申し込みいただいたご本人名義の口座にのみ行います。ご家族など他の方名義の口座には振り込めません。振込が完了した際は、本サイトのマイページ上でお知らせします。</p>
       <p>2. 振込先口座の情報に誤りがあり振込ができなかった場合、再振込に要する手数料はお客様のご負担となる場合があります。</p>
       <p>3. お客様は、買取のお申込の際に、適格請求書発行事業者であるかどうかを申告するものとします。適格請求書発行事業者である場合は登録番号を申告し、当店が求めたときは適格請求書を交付するものとします。申告内容に虚偽があった場合、当店は買取をお断りし、または買取契約を取り消すことがあります。</p>
       <h3>第8条（本人確認・古物営業法に関する事項）</h3>
@@ -1646,7 +1651,7 @@ tr.memberHit td{background:var(--acc-soft)}
       </div>
       <div id="aSecPayments">
       <h3>振込待ち一覧</h3>
-      <p class="mut">お客様がサイン承諾した申込がここに溜まります。実際に振り込んだら、振込明細などの写真を添付して「振込完了にする」を押してください（写真がないと完了できません）。</p>
+      <p class="mut">お客様がサイン承諾した申込がここに溜まります。実際に振り込んだら、振込明細などの写真を添付して「振込完了にする」を押してください（写真がないと完了できません）。<b>振込は買取申込者ご本人名義の口座のみ（家族など他人名義は不可）。名義が申込者と違う場合は振り込まず、お客様に確認してください。</b></p>
       <div id="aPayments"></div>
       </div>
       <div id="aSecReturns">
@@ -2990,6 +2995,7 @@ function appHtml(a,respond){
     <div class="row" style="margin-top:8px"><button class="btn" onclick="respondApp('${a.id}','decline')">全部辞退する（店頭で返却してもらう）</button></div></div>`
     :`<div style="margin-top:10px">
     <p class="mut">査定内容をご確認のうえ、下のサイン欄をタップして全画面でサインを描き、「サインして承諾する」を押してください。サインをもって承諾が成立し、振込手続きが開始されます。</p>
+    <p class="mut"><b>※振込は、買取をお申し込みいただいたご本人名義の口座にのみ行います。ご家族など他の方名義の口座には振り込めません。</b></p>
     <canvas class="sigpad" id="sig-${a.id}" data-sigid="${a.id}" width="900" height="420" style="width:100%;height:min(52vh,340px);min-height:260px;border:2px solid var(--line);border-radius:8px;background:#fff;touch-action:none;display:block"></canvas>
     <div class="row"><button class="btn" onclick="clearSig('${a.id}')" style="font-size:17px;padding:12px 18px">サインを消す（書き直し）</button>
     <button class="btn green" onclick="acceptWithSign('${a.id}')">サインして承諾する</button>
@@ -3199,6 +3205,14 @@ function adminMessageTemplate(kind,ctx){
     return {subject:'本人確認書類のお願い',
       body:name+'お取引にあたり、本人確認書類のご提出をお願いいたします。\nマイページの「本人確認」から、運転免許証などの書類画像をご提出ください。\nマイナンバーカードの場合は表面のみで、裏面は送らないでください。\nご不明な点があれば、このメッセージへご返信ください。'};
   }
+  if(kind==='idblurry'){
+    return {subject:'本人確認書類の再提出のお願い',
+      body:name+'本人確認書類をご提出いただき、ありがとうございます。\n申し訳ございませんが、ご提出いただいた画像が不鮮明で、文字が読み取れませんでした。\nお手数ですが、明るい場所で、カード全体・四隅まで入るように撮り直して、マイページの「本人確認」から再提出をお願いいたします。光が反射して文字が見えにくい場合は、角度を少し変えてお撮りください。\nマイナンバーカードの場合は表面のみで、裏面は送らないでください。\nご不明な点があれば、このメッセージへご返信ください。'};
+  }
+  if(kind==='bankname'){
+    return {subject:'振込口座の名義についてのお願い',
+      body:name+'買取をお申し込みいただき、ありがとうございます。\n申し訳ございませんが、ご登録の振込口座の名義が、お申込者様のお名前と異なっております。\n振込は、買取をお申し込みいただいたご本人名義の口座にのみ行います。ご家族など他の方名義の口座には振り込めません。\nお手数ですが、マイページの登録情報から、ご本人名義の口座をご登録ください。登録が完了しましたら、このメッセージへご返信いただけますと幸いです。\nご不明な点があれば、このメッセージへご返信ください。'};
+  }
   const number=c.applicationNumber?String(c.applicationNumber):'';
   const total=(c.totalAmount!=null&&c.totalAmount!=='')?Number(c.totalAmount):null;
   const payable=(c.payableAmount!=null&&c.payableAmount!=='')?Number(c.payableAmount):null;
@@ -3221,7 +3235,7 @@ function insertAdminMessageTemplate(subjectEl,bodyEl,kind,ctx){
 /* ADMIN-MSG-TEMPLATE-END */
 function adminMsgTemplateButtonsHtml(onclickPrefix){
   const call=kind=>onclickPrefix.endsWith(',')?`${onclickPrefix}'${kind}')`:`${onclickPrefix}('${kind}')`;
-  return `<div class="row" style="align-items:center;margin:6px 0"><span class="mut">定型文：</span><button type="button" class="btn" onclick="${call('assessment')}">査定結果のご案内</button><button type="button" class="btn" onclick="${call('idverify')}">本人確認書類のお願い</button><span class="mut">本文の末尾に追加されます。送信前に自由に編集できます。</span></div>`;
+  return `<div class="row" style="align-items:center;margin:6px 0"><span class="mut">定型文：</span><button type="button" class="btn" onclick="${call('assessment')}">査定結果のご案内</button><button type="button" class="btn" onclick="${call('idverify')}">本人確認書類のお願い</button><button type="button" class="btn" onclick="${call('idblurry')}">身分証の画像が不鮮明です</button><button type="button" class="btn" onclick="${call('bankname')}">口座名義が違います</button><span class="mut">本文の末尾に追加されます。送信前に自由に編集できます。</span></div>`;
 }
 window.sendInqReply=async()=>{
   const body=$('#qReplyBody').value.trim();
@@ -3769,6 +3783,7 @@ function renderMemberProfile(m){
     <label>口座種別</label><select id="pBankType"><option value="">選択してください</option><option value="普通" ${bd.type==='普通'?'selected':''}>普通</option><option value="当座" ${bd.type==='当座'?'selected':''}>当座</option></select>
     <label>口座番号</label><input id="pBankNumber" value="${escAttr(bd.number)}">
     <label>口座名義</label><input id="pBankHolder" value="${escAttr(bd.holder)}">
+    <p class="mut"><b>※振込は、買取をお申し込みいただいたご本人名義の口座にのみ行います。ご家族など他の方名義の口座には振り込めません。</b></p>
     <button class="btn primary" id="pSave">登録情報を保存</button>`;
   bindPostalLookup('p');
   $('#pSave').onclick=async()=>{try{const bankDetail={name:$('#pBankName').value,branch:$('#pBankBranch').value,type:$('#pBankType').value,number:$('#pBankNumber').value,holder:$('#pBankHolder').value};const r=await api('/api/member/profile',{method:'PUT',headers:mHead(),body:JSON.stringify({name:$('#pName').value,nickname:$('#pNickname').value,rankingOptOut:$('#pRankingOptOut').checked,phone:$('#pPhone').value,occupation:occValue('pOccupation'),birthDate:$('#pBirthDate').value,...readAddressFields('p'),bankDetail})});myMember=r.member;msg('登録情報を保存しました',1);loadMypage();}catch(e){msg(e.message);}};
@@ -3778,11 +3793,29 @@ function renderMemberProfile(m){
 function renderIdVerify(m){
   const el=$('#myIdVerify'); if(!el)return;
   const iv=m.idVerify||{status:'none'};
+  /* §224 身分証はカメラで撮る画面。大きな「カメラで撮る」ボタン（capture付き）＋枠ガイド＋
+     プレビューと撮り直し。画像を選ぶ形も残す */
   const formHtml=`<label>書類の種類</label><select id="idvDocType">${['運転免許証','マイナンバーカード','パスポート','その他'].map(t=>`<option>${t}</option>`).join('')}</select>
-    <label>書類の画像（JPEG/PNG）</label><input id="idvFile" type="file" accept="image/jpeg,image/png">
+    <div style="border:2px dashed var(--line);border-radius:12px;padding:14px;margin:10px 0;text-align:center">
+      <div style="border:2px solid var(--line);border-radius:10px;aspect-ratio:1.586;max-width:420px;margin:0 auto;display:flex;align-items:center;justify-content:center;padding:12px">
+        <span class="mut" style="font-size:15px;line-height:1.7">この枠にカード全体が入るように<br>まっすぐ撮ってください</span>
+      </div>
+      <p style="text-align:left;margin:12px 0 0;line-height:1.8">
+        ・カード全体が入るように、四隅まで写してください<br>
+        ・光の反射で文字が読めなくならないように、角度を少し変えてください<br>
+        ・マイナンバーカードは<b>表面だけ</b>。裏面は撮らないでください
+      </p>
+    </div>
+    <label class="btn primary" style="display:block;text-align:center;font-size:20px;font-weight:800;padding:18px;cursor:pointer">📷 カメラで撮る<input id="idvFile" type="file" accept="image/*" capture="environment" class="hidden"></label>
+    <label class="btn" style="display:block;text-align:center;font-size:16px;padding:14px;margin-top:8px;cursor:pointer">画像を選ぶ<input id="idvFilePick" type="file" accept="image/jpeg,image/png" class="hidden"></label>
+    <div id="idvPreviewWrap" class="hidden" style="margin-top:12px;text-align:center">
+      <img id="idvPreview" alt="撮影した本人確認書類" style="width:100%;max-width:480px;border:1px solid var(--line);border-radius:10px">
+      <p class="mut" style="margin:8px 0">文字が読めるか確かめてください。読めないときは撮り直してください。</p>
+      <button type="button" class="btn" id="idvRetake" style="font-size:16px;padding:14px 22px">撮り直す</button>
+    </div>
     <div class="err" style="margin:8px 0">マイナンバーカードは<b>表面のみ</b>をアップロードしてください。裏面には個人番号が記載されているため、<b>裏面は絶対にアップロードしないでください</b>。</div>
     <p class="mut">アップロードいただいた画像は、本人確認および取引記録（古物営業法に基づく本人確認の記録）のため、店舗で保管されます。</p>
-    <button class="btn primary" id="idvSubmit">本人確認書類を提出する</button><div id="idvMsg"></div>`;
+    <button class="btn primary" id="idvSubmit" style="font-size:18px;padding:16px">本人確認書類を提出する</button><div id="idvMsg"></div>`;
   if(iv.status==='verified'){
     el.innerHTML=`<p><span class="badge">本人確認済み</span></p>
     <p class="mut">書類：${esc(iv.docType||'')} ｜ 確認日：${fmtDate(iv.verifiedAt)}</p>
@@ -3801,15 +3834,33 @@ function renderIdVerify(m){
     bindIdvSubmit();
   }
 }
+let idvSelectedFile=null, idvPreviewUrl='';
 function bindIdvSubmit(){
   const btn=$('#idvSubmit'); if(!btn)return;
+  idvSelectedFile=null;
+  /* §224 カメラ撮影・画像選択のどちらでもプレビューを出し、撮り直しできる */
+  const onPick=inp=>{
+    const f=inp&&inp.files&&inp.files[0]; if(!f)return;
+    idvSelectedFile=f;
+    if(idvPreviewUrl)URL.revokeObjectURL(idvPreviewUrl);
+    idvPreviewUrl=URL.createObjectURL(f);
+    const img=$('#idvPreview'),wrap=$('#idvPreviewWrap');
+    if(img)img.src=idvPreviewUrl;
+    if(wrap)wrap.classList.remove('hidden');
+    const m=$('#idvMsg'); if(m)m.innerHTML='';
+  };
+  const cam=$('#idvFile'),pick=$('#idvFilePick');
+  if(cam)cam.onchange=()=>onPick(cam);
+  if(pick)pick.onchange=()=>onPick(pick);
+  const retake=$('#idvRetake');
+  if(retake)retake.onclick=()=>{ if(cam){cam.value='';cam.click();} };
   btn.onclick=async()=>{
-    const inp=$('#idvFile');
-    if(!inp||!inp.files||!inp.files[0]){$('#idvMsg').innerHTML='<div class="err">画像ファイルを選んでください</div>';return;}
+    const file=idvSelectedFile||($('#idvFile')&&$('#idvFile').files&&$('#idvFile').files[0]);
+    if(!file){$('#idvMsg').innerHTML='<div class="err">「カメラで撮る」から身分証を撮影してください</div>';return;}
     btn.disabled=true;
     try{
       // 既存の写真アップロードと同じく、送信前にクライアント側で圧縮する
-      const data=await fileToDataURLCompressed(inp.files[0]);
+      const data=await fileToDataURLCompressed(file);
       const r=await api('/api/member/id-verify',{method:'POST',headers:mHead(),body:JSON.stringify({docType:$('#idvDocType').value,data})});
       myMember=r.member;
       msg('本人確認書類を提出しました。店舗の確認をお待ちください',1);
@@ -7970,7 +8021,7 @@ function recordSheetHtml(a,opts){
       ['返却完了日時',txt(a.returnedCompletedAt&&fmtDate(a.returnedCompletedAt))],
     ])+
     (o.includeIdImage
-      ? (o.idImageUrl?`<p style="margin:3mm 0 0"><img class="rcIdImg" src="${escAttr(absPrintUrl(o.idImageUrl))}" alt="本人確認書類"></p>`
+      ? (o.idImageUrl?`<div style="margin:3mm 0 0;break-inside:avoid"><p style="margin:0 0 1mm;font-size:11pt;font-weight:800">本人確認書類（申込番号：${esc(a.number)}${(a.memberNumber||(member&&member.memberNumber))?`／会員番号：${esc(a.memberNumber||member.memberNumber)}`:''}）</p><img class="rcIdImg" src="${escAttr(absPrintUrl(o.idImageUrl))}" alt="本人確認書類"></div>`
         :'<p style="margin:3mm 0 0">本人確認書類の画像はありません。</p>')
       :'<p style="margin:3mm 0 0">本人確認書類の画像は含めていません（印刷時の選択）。</p>')+
     `<h2>申込明細・査定結果</h2>`+itemsHtml+
@@ -8948,7 +8999,7 @@ async function loadIdVerifications(){
     $('#aIdvPending').innerHTML=r.pending.length? r.pending.map(v=>`<div class="card"><b>${esc(v.name)}</b>${v.memberNumber?` ｜ 会員番号：${esc(v.memberNumber)}`:''} ｜ 書類：${esc(v.docType)} ｜ 提出：${fmtDate(v.submittedAt)}<br><span class="mut">電話：${esc(v.phone)} ｜ メール：${esc(v.email)}</span>
       <div class="row" style="margin-top:8px"><button class="btn" onclick="viewIdImage('${v.id}')">画像を見る</button>
       <button class="btn green" onclick="approveIdv('${v.id}')">承認する（本人確認済みにする）</button></div>
-      <div class="row"><input id="idv-note-${v.id}" placeholder="却下理由（任意・お客様に表示されます）" style="flex:1"><button class="btn danger" onclick="rejectIdv('${v.id}')">却下する</button></div></div>`).join('') : '<p class="mut">確認待ちはありません。</p>';
+      <div class="row"><input id="idv-note-${v.id}" placeholder="却下理由（任意・お客様に表示されます）" style="flex:1"><button class="btn" onclick="fillIdBlurryNote('${v.id}')">定型文：画像が不鮮明です</button><button class="btn danger" onclick="rejectIdv('${v.id}')">却下する</button></div></div>`).join('') : '<p class="mut">確認待ちはありません。</p>';
     $('#aIdvVerified').innerHTML=r.verified.length? '<table><tr><th>会員番号</th><th>氏名</th><th>書類</th><th>提出日</th><th>確認日</th><th>確認方法</th><th>操作</th></tr>'+
       r.verified.map(v=>`<tr><td class="memberNumberCell">${esc(v.memberNumber||'-')}</td><td>${esc(v.name)}</td><td>${esc(v.docType)}</td><td>${fmtDate(v.submittedAt)}</td><td>${fmtDate(v.verifiedAt)}</td><td>${esc(v.method||'')}</td><td><button class="btn" onclick="viewIdImage('${v.id}')">画像を見る</button> <button class="btn" onclick="printIdDoc('${v.id}')">A4印刷</button></td></tr>`).join('')+'</table>'
       : '<p class="mut">本人確認済みの会員はまだいません。</p>';
@@ -8976,6 +9027,12 @@ window.approveIdv=async mid=>{
     msg('本人確認を承認しました',1); loadAdmin();
   }catch(e){msg(e.message);}
 };
+/* §225 却下理由の定型文（画像不鮮明）。メッセージ定型文 idblurry の短い版を理由欄に入れる */
+window.fillIdBlurryNote=mid=>{
+  const el=$('#idv-note-'+mid); if(!el)return;
+  el.value='ご提出いただいた画像が不鮮明で、文字が読み取れませんでした。お手数ですが、明るい場所でカード全体・四隅まで入るように撮り直して、マイページの「本人確認」から再提出をお願いいたします。マイナンバーカードの場合は表面のみで、裏面は送らないでください。';
+  el.focus();
+};
 window.rejectIdv=async mid=>{
   const note=($('#idv-note-'+mid)||{}).value||'';
   if(!confirm('この書類を却下しますか？（提出された画像は削除されます）'))return;
@@ -8996,10 +9053,25 @@ window.printIdDoc=async mid=>{
     const url=URL.createObjectURL(blob);
     standalonePrintBlobUrls.push(url); /* 印刷ページを開いている間は消さない */
     const shop=(adminData&&adminData.settings&&adminData.settings.shopName)||'';
+    /* §223 会員番号と買取申込番号（取引ID）を大きく入れる。別のファイルで保管しても照合できる。
+       申込番号はサーバー（直近10件＋総件数）優先、無ければ管理データから拾う */
+    let appNums=Array.isArray(v.applicationNumbers)?v.applicationNumbers.slice():[];
+    let appCount=typeof v.applicationCount==='number'?v.applicationCount:appNums.length;
+    if(!appNums.length&&adminData&&adminData.applications){
+      const mine=adminData.applications.filter(a=>a.memberId===mid)
+        .sort((x,y)=>String(y.createdAt||'').localeCompare(String(x.createdAt||'')));
+      appNums=mine.slice(0,10).map(a=>a.number); appCount=mine.length;
+    }
+    const appsText=appNums.length
+      ? esc(appNums.join('、'))+(appCount>appNums.length?`（他${appCount-appNums.length}件）`:'')
+      : 'なし';
     const html=`<div class="idprint">
       <h1>本人確認書類（コピー）</h1>
+      <p class="ip-memberNo">会員番号：${esc(v.memberNumber||'―')}</p>
+      <p class="ip-apps">買取申込番号（取引ID）：${appsText}</p>
       <table>
         <tr><th>店舗名</th><td>${esc(shop)}</td></tr>
+        <tr><th>会員番号</th><td>${esc(v.memberNumber||'―')}</td></tr>
         <tr><th>お客様氏名</th><td>${esc(v.name)}</td></tr>
         <tr><th>書類種別</th><td>${esc(v.docType)}</td></tr>
         <tr><th>提出日時</th><td>${esc(fmtDate(v.submittedAt))}</td></tr>
