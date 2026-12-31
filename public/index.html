@@ -161,6 +161,7 @@ main{max-width:960px;margin:0 auto;padding:16px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px}
 /* 店舗管理ナビの選択中ボタン（ドロワー内・タブ切り替え） */
 #adminNav button.on{background:#5a0d1a;color:#fff;border-color:#5a0d1a;font-weight:700}
+#adminNav .navIcon{display:inline-block;width:1.6em;text-align:center;font-size:19px;vertical-align:-3px;margin-right:2px}
 /* 店舗管理用ドロワーの見出し（お客様用ドロワーとは別物） */
 .drawerShop.adminTitle{color:#5a0d1a;cursor:default}
 /* 買取リストは3列固定（列数選択なし。過去の保存済み列数設定は無視する） */
@@ -1031,27 +1032,27 @@ tr.memberHit td{background:var(--acc-soft)}
     <button id="adminDrawerClose" class="drawerClose" aria-label="メニューを閉じる">×</button>
   </div>
   <nav id="adminNav">
-    <button data-t="aSecMembers">店頭受付・査定</button>
-    <button data-t="aSecQuick">ちょっとだけ買取</button>
-    <button data-t="aSecApps">申込一覧 <span id="aAppsBadge"></span> <span id="aQueueBadge"></span></button>
-    <button data-t="aSecCards">カード管理</button>
-    <button data-t="aSecPriceSheet">買取表画像</button>
-    <button data-t="aSecHistory">履歴</button>
-    <button data-t="aSecAnalytics">買取集計</button>
-    <button data-t="aSecPayments">振込待ち一覧 <span id="aPayBadge"></span></button>
-    <button data-t="aSecReturns">返送一覧 <span id="aRetBadge"></span></button>
-    <button data-t="aSecShelves">棚</button>
-    <button data-t="aSecPunch">出勤・退勤</button>
-    <button data-t="aSecShift">シフト表</button>
-    <button data-t="aSecIdVerify">本人確認 <span id="aIdvBadge"></span></button>
-    <button data-t="aSecInquiries">お問い合わせ <span id="aInqBadge"></span></button>
-    <button data-t="aSecCoupons">クーポン（作る・配る）</button>
-    <button data-t="aSecNotices">お知らせ</button>
-    <button data-t="aSecSettings">ランク・店舗情報</button>
-    <button data-t="aSecSecurity">セキュリティ・給料 <span id="aPayrollBadge"></span></button>
-    <button id="sisterAdminLink" class="hidden">販売サイトの管理画面へ</button>
-    <button id="adminBack">お客様画面に戻る</button>
-    <button id="adminLogout2">管理ログアウト</button>
+    <button data-t="aSecMembers"><span class="navIcon" aria-hidden="true">🔍</span> 店頭受付・査定</button>
+    <button data-t="aSecQuick"><span class="navIcon" aria-hidden="true">⚡</span> ちょっとだけ買取</button>
+    <button data-t="aSecApps"><span class="navIcon" aria-hidden="true">📋</span> 申込一覧 <span id="aAppsBadge"></span> <span id="aQueueBadge"></span></button>
+    <button data-t="aSecCards"><span class="navIcon" aria-hidden="true">🃏</span> カード管理</button>
+    <button data-t="aSecPriceSheet"><span class="navIcon" aria-hidden="true">🖼️</span> 買取表画像</button>
+    <button data-t="aSecHistory"><span class="navIcon" aria-hidden="true">🕘</span> 履歴</button>
+    <button data-t="aSecAnalytics"><span class="navIcon" aria-hidden="true">📊</span> 買取集計</button>
+    <button data-t="aSecPayments"><span class="navIcon" aria-hidden="true">🏦</span> 振込待ち一覧 <span id="aPayBadge"></span></button>
+    <button data-t="aSecReturns"><span class="navIcon" aria-hidden="true">📮</span> 返送一覧 <span id="aRetBadge"></span></button>
+    <button data-t="aSecShelves"><span class="navIcon" aria-hidden="true">🗄️</span> 棚</button>
+    <button data-t="aSecPunch"><span class="navIcon" aria-hidden="true">🕐</span> 出勤・退勤</button>
+    <button data-t="aSecShift"><span class="navIcon" aria-hidden="true">📅</span> シフト表</button>
+    <button data-t="aSecIdVerify"><span class="navIcon" aria-hidden="true">🪪</span> 本人確認 <span id="aIdvBadge"></span></button>
+    <button data-t="aSecInquiries"><span class="navIcon" aria-hidden="true">💬</span> お問い合わせ <span id="aInqBadge"></span></button>
+    <button data-t="aSecCoupons"><span class="navIcon" aria-hidden="true">🎟️</span> クーポン（作る・配る）</button>
+    <button data-t="aSecNotices"><span class="navIcon" aria-hidden="true">📢</span> お知らせ</button>
+    <button data-t="aSecSettings"><span class="navIcon" aria-hidden="true">🏪</span> ランク・店舗情報</button>
+    <button data-t="aSecSecurity"><span class="navIcon" aria-hidden="true">🔐</span> セキュリティ・給料 <span id="aPayrollBadge"></span></button>
+    <button id="sisterAdminLink" class="hidden"><span class="navIcon" aria-hidden="true">🔄</span> 販売サイトの管理画面へ</button>
+    <button id="adminBack"><span class="navIcon" aria-hidden="true">👀</span> お客様画面に戻る</button>
+    <button id="adminLogout2"><span class="navIcon" aria-hidden="true">🚪</span> 管理ログアウト</button>
   </nav>
 </aside>
 <main>
