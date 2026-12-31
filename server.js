@@ -2246,7 +2246,7 @@ function ledgerInfoRequired(app) {
   const buyQty = (app.assessmentItems || []).reduce((n, x) => n + assessBuyQty(x), 0);
   return buyQty > 0 && appTaxExcluded(app) >= 10000;
 }
-/* 帳簿項目の不足一覧（§253）：氏名・住所（郵便番号〜番地）・職業・生年月日・
+/* 帳簿項目の不足一覧（§253・§265）：氏名・住所（郵便番号〜番地）・職業・生年月日・適格請求書発行事業者かどうか・
    本人確認（店頭は目視確認の書類種別＋記録、郵送は身分証画像の提出）・
    買取物の内容（品名・個数・金額）・未成年は保護者同意。
    申込スナップショットを優先し、空欄は会員情報で補う。取引日時は完了時に記録される */
@@ -2282,6 +2282,10 @@ function ledgerMissingAll(app, visualOverride) {
   else if (buyLines.some((x) => !String(x.name || '').trim() || x.price == null || !Number.isFinite(Number(x.price))))
     missing.push('買取物の品名・金額');
   if (!(payableAmount(app) > 0)) missing.push('買取金額');
+  /* §265 税抜1万円以上は適格請求書発行事業者かどうかの申告も必須（ですなら登録番号も） */
+  if (app.invoiceIssuer === null || app.invoiceIssuer === undefined) missing.push('適格請求書発行事業者かどうか（です／違います）');
+  else if (app.invoiceIssuer === true && !/^T\d{13}$/.test(String(app.invoiceRegNumber || '')))
+    missing.push('適格請求書発行事業者の登録番号（T＋13桁）');
   const age = ageAtDate(normalizeBirthDate(ledgerSrc.birthDate) || '', app.paidAt || app.acceptedAt || app.createdAt);
   if ((app.minor || (age != null && age < 18)) && !app.guardianConsentCheckedAt) missing.push('保護者同意書の確認');
   return missing;
@@ -7981,13 +7985,14 @@ route('POST', '/api/admin/quick-buyback', async (req, res) => {
     if (miss.length) return send(res, 400, { ok: false, error: '振込先の' + miss.join('・') + 'を入力してください', missing: miss });
     bankDetail = parsed.value;
   }
-  let customer = { name: '', phone: '', email: '', address: '', postal: '', prefecture: '', city: '', addressLine: '', building: '', bank: '', note: '', occupation: '', birthDate: '' };
+  let customer = { name: '', nameKana: '', phone: '', email: '', address: '', postal: '', prefecture: '', city: '', addressLine: '', building: '', bank: '', note: '', occupation: '', birthDate: '' };
   /* §241 税抜1万円未満でも名前などは任意で入れられる（必須にはしない）。
      入力した分だけ記録と紙に出る。入力しなければ今まで通り空白 */
   const optCust = (b.customer && typeof b.customer === 'object') ? b.customer : {};
   const optClean = (v, max) => String(v == null ? '' : v).replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, max);
-  const optionalInfo = { name: optClean(optCust.name, 100), phone: optClean(optCust.phone, 30), note: optClean(optCust.note, 500) };
+  const optionalInfo = { name: optClean(optCust.name, 100), nameKana: optClean(optCust.nameKana, 100), phone: optClean(optCust.phone, 30), note: optClean(optCust.note, 500) }; /* §266 カナ */
   let idVisualCheck = null;
+  const invoice = parseInvoiceIssuer(b); /* §265 手順4のチェック */
   let minor = false;
   let guardianConsentCheckedAt = null;
   if (infoRequired) {
@@ -7997,6 +8002,9 @@ route('POST', '/api/admin/quick-buyback', async (req, res) => {
     /* §253 不足項目は全部まとめて示す（1つ直すたびに次が出る形にしない） */
     const missing = [];
     if (!name) missing.push('氏名');
+    if (!optionalInfo.nameKana) missing.push('氏名（カナ）'); /* §266 */
+    if (invoice.error) missing.push(invoice.error.includes('登録番号') ? '適格請求書発行事業者の登録番号（T＋13桁）' : '適格請求書発行事業者かどうか（です／違います）');
+    else if (invoice.value === null) missing.push('適格請求書発行事業者かどうか（です／違います）');
     if (addr.postal.replace(/[^0-9]/g, '').length !== 7) missing.push('郵便番号');
     if (!addr.prefecture) missing.push('都道府県');
     if (!addr.city) missing.push('市区町村');
@@ -8011,11 +8019,14 @@ route('POST', '/api/admin/quick-buyback', async (req, res) => {
       return send(res, 400, { ok: false, code: 'quick-info-required', taxExcluded, infoRequired: true,
         error: '合計が税抜1万円以上のため、古物商の帳簿に必要な項目が揃うまで完了できません（不足：' + missing.join('・') + '。会員登録は不要です）', missing });
     if (minor) guardianConsentCheckedAt = new Date().toISOString();
-    customer = { name, phone: optionalInfo.phone, email: '', address: composeAddress(addr), ...addr, bank: composeBank(bankDetail), bankDetail, note: optionalInfo.note, occupation: ledger.occupation, birthDate: ledger.birthDate };
+    customer = { name, nameKana: optionalInfo.nameKana, phone: optionalInfo.phone, email: '', address: composeAddress(addr), ...addr, bank: composeBank(bankDetail), bankDetail, note: optionalInfo.note, occupation: ledger.occupation, birthDate: ledger.birthDate };
     idVisualCheck = { docType: b.idDocType, checkedAt: new Date().toISOString(),
       checkedBy: (req.adminActor && req.adminActor.name) || '' };
   }
-  if (!infoRequired) customer = { ...customer, ...optionalInfo };
+  if (!infoRequired) {
+    if (invoice.error) return send(res, 400, { ok: false, error: invoice.error });
+    customer = { ...customer, ...optionalInfo };
+  }
   /* 承諾書・サインは任意（海斗「買取承諾書などもいらない？」）：無くても完了できる。
      タブレットでサインをもらった場合だけ送られてきて、記録に残る */
   let signatureParsed = null;
@@ -8063,7 +8074,7 @@ route('POST', '/api/admin/quick-buyback', async (req, res) => {
       grade: ['極美品', 'A', 'B', 'C', 'D'].includes(x.grade) ? x.grade : '', price: x.price, note: x.note, photos: x.photoUrls, returnStatus: null, declineQty: 0 })),
     status: '受付済み', totalAmount: total, createdAt: now,
     minor, guardianConsentCheckedAt,
-    invoiceIssuer: null, invoiceRegNumber: '',
+    invoiceIssuer: invoice.value, invoiceRegNumber: invoice.regNumber, /* §265 */
     recordPrintedAt: null,
     taxMode: 'incl', taxableBase: 0, taxAmount: 0,
     rankTierId: null, rankTierName: '', rankBonusPercent: 0,
@@ -9614,7 +9625,8 @@ function buildReceptionSlip(app, copyLabel) {
   ]);
 }
 /* 査定結果票スリップ（レシートプリンター用・幅48文字）。A4版と同じ内容：
-   返却・辞退分は価格も示して別枠にまとめ、お支払い予定額と承諾サイン欄（日付・ご署名）付き */
+   返却・辞退分は価格も示して別枠にまとめ、お支払い予定額を出す。
+   §262 印刷する紙にサイン欄・サイン画像は出さない */
 function buildAssessmentSheetSlip(app) {
   const member = app.memberId ? db.members.find((m) => m.id === app.memberId) : null;
   const memberName = (member && !member.withdrawn && member.name) || (app.customer && app.customer.name) || '';
@@ -9681,9 +9693,6 @@ function buildAssessmentSheetSlip(app) {
   if (paid && app.paidAt) parts.push({ text: `支払い完了日時：${cpJstDateTime(new Date(app.paidAt))}` });
   parts.push({ text: '査定額はカードの状態により変わります。返却・辞退分はお支払い額に含まれません。' });
   if (app.acceptedAt) parts.push({ text: `承諾日時：${cpJstDateTime(new Date(app.acceptedAt))}（サイン承諾済み）` });
-  parts.push({ align: 2 }, { feed: 1 }, { text: '上記査定額に承諾します' });
-  parts.push({ text: '日付：＿＿＿＿＿＿＿＿＿＿' });
-  parts.push({ text: 'ご署名：＿＿＿＿＿＿＿＿＿＿' });
   parts.push({ align: 1 }, { feed: 1 }, { barcode: app.number }, { text: app.number });
   parts.push({ text: 'ありがとうございました' });
   return buildStarPrnt(parts);
