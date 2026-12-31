@@ -6506,8 +6506,9 @@ function adminMemberDetail(m) {
   const st = memberStats(m.id);
   const apps = db.applications.filter((a) => a.memberId === m.id)
     .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
-  const summary = apps.slice(0, 20).map((a) => ({
+  const summarizeApp = (a) => ({
     id: a.id, number: a.number, method: a.method, channel: a.channel || 'online', status: a.status,
+    ticketDate: a.ticketDate || null, ticketDailyNo: a.ticketDailyNo != null ? a.ticketDailyNo : null,
     createdAt: a.createdAt, totalAmount: a.totalAmount, payableAmount: payableAmount(a),
     rankTierId: a.rankTierId || null, rankTierName: a.rankTierName || '', rankBonusPercent: rankBonusPercentOf(a),
     taxMode: a.taxMode, taxAmount: a.taxAmount || 0, paidAt: a.paidAt || null, paidAmount: a.paidAmount != null ? a.paidAmount : null,
@@ -6515,13 +6516,27 @@ function adminMemberDetail(m) {
     idCheckedAt: a.idCheckedAt || null, returnedCompletedAt: a.returnedCompletedAt || null,
     assessmentItems: (a.assessmentItems || []).map((x) => ({ itemIndex: x.itemIndex, unitIndex: x.unitIndex, qty: assessQty(x), name: x.name, grade: x.grade || '', price: x.price, note: x.note || '', photos: assessPhotosOf(x.photos), returnStatus: x.returnStatus || null, declineQty: assessDeclineQty(x) })), /* 写真・備考も会員詳細へ（§108：要約で落とさない） */
     returnCount: (a.assessmentItems || []).reduce((n, x) => n + assessDeclineQty(x), 0),
-    items: (a.items || []).map((i) => ({ name: i.name, kind: i.kind || 'raw', qty: i.qty, unitListPrice: i.unitListPrice, taxMode: i.taxMode || 'incl' })),
-  }));
+    items: (a.items || []).map((i) => ({ cardId: i.cardId || null, name: i.name, kind: i.kind || 'raw', qty: i.qty, unitListPrice: i.unitListPrice, taxMode: i.taxMode || 'incl' })),
+  });
+  const summary = apps.slice(0, 20).map(summarizeApp);
+  /* §230 店頭で会員証を読み取ったときの申込選択用：未完了の店頭申込を
+     直近20件の要約とは別に全件返す（古い未完了申込が要約から漏れて
+     選択できず、新しい受付を重複して作る事故を防ぐ）。完了の定義は
+     画面側 appIsFinished と同じ（辞退でも返却が残っていれば未完了） */
+  const openStoreApplications = apps
+    .filter((a) => a.method === 'store'
+      && !(['支払い完了', '返送済み', 'キャンセル'].includes(a.status)
+        || (a.status === '辞退（返送）'
+          && !(a.assessmentItems || []).some((x) => assessDeclineQty(x) > 0 && x.returnStatus !== '返送済み'))))
+    .sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || ''))
+      || String(a.number || '').localeCompare(String(b.number || '')))
+    .map(summarizeApp);
   if (m.withdrawn) {
     return {
       id: m.id, memberNumber: m.memberNumber || '', withdrawn: true, withdrawnAt: m.withdrawnAt || '',
       appCount: apps.length, paidCount: st.count, totalAmount: st.amount,
       rankCarryCount: st.carryCount, rankCarryAmount: st.carryAmount, applications: summary,
+      openStoreApplications,
     };
   }
   const iv = m.idVerify || defaultIdVerify();
@@ -6539,6 +6554,7 @@ function adminMemberDetail(m) {
     // うち複製引き継ぎで繰り越したランク実績（paidCount／totalAmount とランク判定に含む。
     // 申込履歴・ランキングには含まれない）。管理画面の会員詳細で内訳として表示する
     rankCarryCount: st.carryCount, rankCarryAmount: st.carryAmount, applications: summary,
+    openStoreApplications,
     // この会員とのメッセージ・お問い合わせの要約（直近20件・店舗管理のみ）
     messages: db.inquiries.filter((t) => t.memberId === m.id)
       .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt))).slice(0, 20).map(inquirySummary),
