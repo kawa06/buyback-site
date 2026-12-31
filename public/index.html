@@ -12703,6 +12703,69 @@ function quickSyncRows(){
     quickRows[i].price=el.querySelector('.qPrice').value;
   });
 }
+/* §244 物の名前の候補：登録カード名＋過去の買取品名から出す。
+   ひらがな・カタカナ・全角半角・小さいかな・空白や記号の違いでも当たるように寄せる */
+function quickNameNorm(s){
+  return String(s==null?'':s).normalize('NFKC').toLowerCase()
+    .replace(/[ぁ-ん]/g,ch=>String.fromCharCode(ch.charCodeAt(0)+0x60))
+    .replace(/ー/g,'ウ')
+    .replace(/[ァィゥェォッャュョヮヵヶ]/g,ch=>'アイウエオツヤユヨワカケ'['ァィゥェォッャュョヮヵヶ'.indexOf(ch)])
+    .replace(/[\s\-_()（）\[\]【】・･/／]/g,'');
+}
+let quickCandCache={};
+function quickNameCandidates(query,cards,apps){
+  const q=quickNameNorm(query);
+  if(!q)return [];
+  const byNorm=new Map();
+  const put=(name,src,price,note,rank)=>{
+    const nm=String(name||'').trim(); if(!nm)return;
+    const key=quickNameNorm(nm); if(!key||!key.includes(q))return;
+    const prev=byNorm.get(key);
+    if(prev){prev.count++; if(rank<prev.rank){prev.name=nm;prev.src=src;prev.price=price;prev.note=note;prev.rank=rank;} return;}
+    byNorm.set(key,{name:nm,src,price:price==null?null:Number(price),note:note||'',rank,count:1,starts:key.startsWith(q)?0:1});
+  };
+  (cards||[]).forEach(c=>{
+    if(c.badge==='郵送買取限定')return; /* ちょっとだけ買取は店頭 */
+    put(c.name,'登録カード',c.storePrice,c.category||'',c.active?0:2);
+  });
+  (apps||[]).forEach(a=>{
+    (a.assessmentItems||[]).forEach(x=>put(x.name,'過去の買取',x.price,'',1));
+    (a.items||[]).forEach(x=>put(x.name,'過去の買取',x.unitListPrice,'',1));
+  });
+  return [...byNorm.values()]
+    .filter(c=>c.name!==String(query||'').trim()) /* 入力と表記まで同じ名前は候補に出さない（かな違いは出す） */
+    .sort((x,y)=>x.starts-y.starts||x.rank-y.rank||y.count-x.count||x.name.length-y.name.length)
+    .slice(0,8);
+}
+function quickCandHtml(i,query){
+  const list=quickNameCandidates(query,adminData&&adminData.cards,adminData&&adminData.applications);
+  quickCandCache[i]=list;
+  if(!list.length)return '';
+  return list.map((c,n)=>
+    '<button type="button" class="btn" style="width:100%;text-align:left;font-size:17px;padding:12px 14px;margin-top:6px" onmousedown="event.preventDefault()" onclick="quickPickName('+i+','+n+')">'
+    +'<b>'+esc(c.name)+'</b> <span class="mut">'+esc(c.src)+(c.note?'・'+esc(c.note):'')+'</span>'
+    +(c.price!=null&&c.price>0?'<span style="float:right;font-weight:800">'+yen(c.price)+'</span>':'')
+    +'</button>').join('');
+}
+window.quickNameInput=(i,el)=>{
+  quickSyncRows(); updateQuickTotal();
+  const box=document.getElementById('quickCand-'+i);
+  if(box)box.innerHTML=quickCandHtml(i,el.value);
+};
+window.quickPickName=(i,n)=>{
+  const c=(quickCandCache[i]||[])[n]; if(!c)return;
+  quickSyncRows();
+  if(quickRows[i])quickRows[i].name=c.name;
+  const row=document.querySelectorAll('#quickRows .quickRow')[i];
+  if(row){
+    const nameEl=row.querySelector('.qName'); if(nameEl)nameEl.value=c.name;
+    const box=document.getElementById('quickCand-'+i); if(box)box.innerHTML='';
+    const priceEl=row.querySelector('.qPrice');
+    if(priceEl&&String(priceEl.value).trim()==='')priceEl.focus();
+    else if(nameEl)nameEl.focus();
+  }
+  quickSyncRows(); updateQuickTotal();
+};
 function renderQuickBuyback(){
   const box=document.getElementById('quickBody'); if(!box)return;
   if(!hasPerm('finalize')){box.innerHTML='<p class="err">ちょっとだけ買取は「確定・支払い」権限があるスタッフだけ使えます。</p>';return;}
@@ -12721,7 +12784,8 @@ function renderQuickBuyback(){
   +'<div class="card"><h4 style="margin-top:0">買取する物と金額</h4>'
   +'<div id="quickRows">'+quickRows.map((r,i)=>
     '<div class="quickRow card" style="margin:8px 0">'
-    +'<label>物の名前 *</label><input class="qName" maxlength="200" placeholder="例：ピカチュウSAR" value="'+escAttr(r.name)+'" oninput="quickInput()">'
+    +'<label>物の名前 *</label><input class="qName" maxlength="200" autocomplete="off" placeholder="例：ピカチュウSAR（入力すると候補が出ます）" value="'+escAttr(r.name)+'" oninput="quickNameInput('+i+',this)" onfocus="quickNameInput('+i+',this)">'
+    +'<div id="quickCand-'+i+'"></div>'
     +'<div class="row" style="align-items:end;flex-wrap:wrap;gap:10px">'
     +'<span><label>個数</label><input class="qQty" type="number" min="1" max="999" step="1" value="'+escAttr(r.qty)+'" style="width:110px" oninput="quickInput()"></span>'
     +'<span><label>金額（1点分・円）*</label><input class="qPrice" type="number" min="0" step="1" placeholder="例：3000" value="'+escAttr(r.price)+'" style="width:180px" oninput="quickInput()"></span>'
