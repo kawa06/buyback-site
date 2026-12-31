@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>トレカ買取</title>
-<link rel="icon" type="image/png" href="/icon-512.png?v=267" id="faviconLink">
-<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=267" id="appleTouchIconLink">
-<link rel="manifest" href="/manifest.json?v=267" id="manifestLink">
+<link rel="icon" type="image/png" href="/icon-512.png?v=270" id="faviconLink">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=270" id="appleTouchIconLink">
+<link rel="manifest" href="/manifest.json?v=270" id="manifestLink">
 <meta name="apple-mobile-web-app-title" content="トレカ買取" id="appleTitleMeta">
 <script>/* 管理画面判定。/shop-admin 配信時はサーバーが __SHOP_ADMIN__ を true に書き換え、
    manifest/apple-touch-icon も管理用に差し替えたHTMLを返す（§79。iOSはJS差し替え前の
@@ -20,11 +20,12 @@ window.__SHOP_ADMIN__=false;
 if(location.hash==='#shop-admin'&&location.pathname!=='/shop-admin'&&location.pathname!=='/shop-admin/'){location.replace('/shop-admin/'+location.search);}
 function isShopAdminPath(){return window.__SHOP_ADMIN__===true||location.pathname==='/shop-admin'||location.pathname==='/shop-admin/';}
 if(isShopAdminPath())document.documentElement.classList.add('shop-admin-boot');
-if(isShopAdminPath()&&location.hash!=='#shop-admin'){try{history.replaceState(null,'',location.pathname+location.search+'#shop-admin');}catch(e){location.hash='shop-admin';}}
+/* §270 管理画面のURLは /shop-admin/ のままにする（#を付けるとiOSがお客様用として掴むことがある） */
+if(isShopAdminPath()&&location.hash==='#shop-admin'){try{history.replaceState(null,'',location.pathname+location.search);}catch(e){}}
 function applyHomeIconLinks(){var admin=location.hash==='#shop-admin'||isShopAdminPath();
-var f=document.getElementById('faviconLink');if(f)f.href=admin?'/icon-admin-512.png?v=267':'/icon-512.png?v=267';
-var a=document.getElementById('appleTouchIconLink');if(a)a.href=admin?'/apple-touch-icon-admin.png?v=267':'/apple-touch-icon.png?v=267';
-var m=document.getElementById('manifestLink');if(m)m.href=admin?'/manifest-admin.json?v=267':'/manifest.json?v=267';
+var f=document.getElementById('faviconLink');if(f)f.href=admin?'/shop-admin/icon-512.png?v=270':'/icon-512.png?v=270';
+var a=document.getElementById('appleTouchIconLink');if(a)a.href=admin?'/shop-admin/apple-touch-icon.png?v=270':'/apple-touch-icon.png?v=270';
+var m=document.getElementById('manifestLink');if(m)m.href=admin?'/shop-admin/manifest.webmanifest?v=270':'/manifest.json?v=270';
 var t=document.getElementById('appleTitleMeta');if(t)t.content=admin?'トレカ買取管理':'トレカ買取';}
 applyHomeIconLinks();window.addEventListener('hashchange',function(){
 if(location.hash==='#shop-admin'&&location.pathname!=='/shop-admin'&&location.pathname!=='/shop-admin/'){location.replace('/shop-admin/'+location.search);return;}
@@ -2290,6 +2291,13 @@ const aHead=()=>({Authorization:'Bearer '+adminToken});
 function show(view){
   /* §170 バグ点検：存在しない画面名でも全画面を隠して真っ白にしない */
   if(!document.getElementById('view-'+view))view='list';
+  /* §270 見えている画面とURL・manifestを必ず合わせる。バーコード等で管理画面を開いた状態で
+     ホーム画面に追加しても、お客様用manifestを掴まないようにする */
+  try{
+    if(view==='admin'&&location.pathname!=='/shop-admin'&&location.pathname!=='/shop-admin/')history.replaceState(null,'','/shop-admin/'+location.search);
+    if(view!=='admin'&&(location.pathname==='/shop-admin'||location.pathname==='/shop-admin/'))history.replaceState(null,'','/'+location.search);
+    if(typeof applyHomeIconLinks==='function')applyHomeIconLinks();
+  }catch(e){}
   document.documentElement.classList.remove('shop-admin-boot');
   document.querySelectorAll('main>section').forEach(s=>s.classList.add('hidden'));
   $('#view-'+view).classList.remove('hidden'); msg('');
@@ -2488,8 +2496,9 @@ function priceOfKind(c,kind){
 }
 /* その種類の価格が設定されているか（店頭・郵送どちらか一方でも設定があれば表示対象にする） */
 function kindConfigured(c,kind){const d=kindDefOf(kind);return d.key==='raw'||c[d.storeField]!=null||c[d.mailField]!=null;}
-/* 申込明細の種類表示（自由記入の明細には付けない） */
-function kindLabel(it){return it&&it.cardId?'（'+kindDefOf(it.kind).label+'）':'';}
+/* 申込明細の種類表示。登録カードは素体も含めて付け、自由記入（ちょっとだけ買取等）は
+   素体以外（PSA10・パック等）を選んだときだけ付ける（§270） */
+function kindLabel(it){return it&&(it.cardId||(it.kind&&it.kind!=='raw'))?'（'+kindDefOf(it.kind).label+'）':'';}
 /* バッジの色ルール: 強化買取=黄、店頭/郵送限定=薄赤、その他=黄、受付終了=グレー */
 function badgeClass(b){return (b==='店頭買取限定'||b==='郵送買取限定')?'badge limit':'badge';}
 
@@ -10744,7 +10753,7 @@ $('#eMarketBtn').onclick=async()=>{
     if(r.snkrdunk)h+='<p style="margin:2px 0"><b>スニダン最安値 '+yen(r.snkrdunk.lowPrice)+'</b>（出品'+r.snkrdunk.offerCount+'件） <a href="'+escAttr(r.snkrdunk.url)+'" target="_blank" rel="noopener">商品ページ</a></p>';
     else if(r.snkrdunkError)h+='<p style="margin:2px 0" class="mut">スニダン：取れませんでした（'+esc(r.snkrdunkError)+'）</p>';
     else h+='<p style="margin:2px 0" class="mut">スニダン：商品URLを入れると最安値が出ます</p>';
-    h+=marketLatestHtml(r.latest); /* §256 素体・PSA10の最新売れた価格 */
+    h+=marketLatestHtml(r.latest,r.fetchedAt); /* §256・§270 素体・PSA10の一番最近とひとつ前・売れ行き */
     if(r.mercari)h+='<p style="margin:2px 0" class="mut">メルカリ販売中'+(r.mercari.onSaleMin?'最安 '+yen(r.mercari.onSaleMin):'')+' <a href="'+escAttr(r.mercari.searchUrl)+'" target="_blank" rel="noopener">売れた検索結果</a></p>';
     else if(r.mercariError)h+='<p style="margin:2px 0" class="mut">メルカリ：取れませんでした（'+esc(r.mercariError)+'）</p>';
     h+='<p class="mut" style="margin:2px 0">'+(r.cached?'前に調べた結果です（1時間以内）':'今調べた結果です')+'。参考表示だけです。</p></div>';
@@ -11140,7 +11149,24 @@ function shopLogoSquareDataUrl(file,admin){
   });
 }
 /* SHOP-LOGO-END */
+let shopIconSquareRepairKey='';
+async function ensureShopIconSquare(){
+  const st=adminData&&adminData.settings; if(!st||!st.shopIcon)return;
+  if(st.shopIconSquare&&st.shopIconSquareAdmin)return;
+  const key=st.shopIcon; if(shopIconSquareRepairKey===key)return; shopIconSquareRepairKey=key;
+  try{
+    const res=await fetch(st.shopIcon); if(!res.ok)return;
+    const blob=await res.blob(); const file=new File([blob],'shop-icon',{type:blob.type||'image/png'});
+    const squareData=await shopLogoSquareDataUrl(file);
+    const squareAdminData=await shopLogoSquareDataUrl(file,true);
+    if(!squareData||!squareAdminData)return;
+    const r=await api('/api/admin/shop-icon-square',{method:'POST',headers:aHead(),body:JSON.stringify({squareData,squareAdminData})});
+    if(adminData&&adminData.settings){adminData.settings.shopIconSquare=r.shopIconSquare||'';adminData.settings.shopIconSquareAdmin=r.shopIconSquareAdmin||'';}
+    if(typeof applyHomeIconLinks==='function')applyHomeIconLinks();
+  }catch(e){/* 失敗しても管理画面は止めない。次回開いたときに再試行する */}
+}
 function renderShopIconAdmin(){
+  ensureShopIconSquare(); /* §270 前の管理アイコン（ロゴ＋管理帯）を既存ロゴから自動で作り直す */
   const url=(adminData&&adminData.settings&&adminData.settings.shopIcon)||'';
   const pv=$('#sIconPreview'); if(pv)pv.innerHTML=url?`<img class="shopIconPreview" src="${esc(url)}" alt="">`:'<span class="mut">未設定</span>';
   const del=$('#sIconDel'); if(del)del.classList.toggle('hidden',!url);
@@ -12871,7 +12897,7 @@ function couponUpliftText(a){
    税抜1万円以上になったときだけ情報入力欄が出る。承諾書・タブレットサインは
    任意ボタン（押さなくても完了できる）。買取金額の明細はいつも通り印刷でき、
    完了後は通常の買取と同じ履歴・期間印刷に入る */
-let quickRows=[{name:'',qty:1,grade:'',price:'',photos:[],declineQty:0}]; /* §248 状態（極美品/A〜D・任意） */
+let quickRows=[{name:'',qty:1,kind:'raw',grade:'',price:'',photos:[],declineQty:0}]; /* §248 状態（極美品/A〜D・任意） */
 /* §241 買い取った人の名前など（任意）。税抜1万円未満でも入れられ、紙に出る */
 let quickOptional={name:'',nameKana:'',phone:'',note:''};
 function quickSyncOptional(){
@@ -13000,6 +13026,7 @@ function quickSyncRows(){
     quickRows[i].name=el.querySelector('.qName').value;
     quickRows[i].qty=el.querySelector('.qQty').value;
     quickRows[i].price=el.querySelector('.qPrice').value;
+    const qk=el.querySelector('.qKind'); if(qk)quickRows[i].kind=KIND_DEFS.some(k=>k.key===qk.value)?qk.value:'raw'; /* §270 種類 */
     const qg=el.querySelector('.qGrade'); if(qg)quickRows[i].grade=qg.value;
     quickRows[i].declineQty=quickDeclineQty(quickRows[i]); /* §261 個数を減らしたらやめる枚数も合わせる */
   });
@@ -13010,21 +13037,38 @@ function quickSyncRows(){
    取れなかったときは画面に分かる表示を出し、失敗はキャッシュしない。
    選んだときの入れ方は画面ごとに onPick で決める。写真は相手サイトの画像URLをそのまま表示する */
 const marketCandTimers={}; const marketCandCache={}; const marketCandSeq={};
-/* §256 素体・PSA10の一番最新の売れた価格。前の1.5倍以上かつ500円以上高いと警告（止めない） */
+/* §256・§270 素体・PSA10の売れた価格は「一番最近」と「ひとつ前」を出す。
+   ひとつ前の1.5倍以上かつ500円以上高いときは警告（止めない）。
+   §270 売れ行きも出す：直近7日・30日の取引件数から良い／普通／ゆっくり／あまり売れていない */
+function marketVelocityHtml(x){
+  if(!x)return '<p style="margin:0 0 4px 14px" class="mut">売れ行き：× あまり売れていない（取引が見つかりません）</p>';
+  const s7=Number(x.sales7)||0, s30=Number(x.sales30)||0;
+  let mark,label,color;
+  if(s7>=3||s30>=10){mark='◎';label='良い';color='#137333';}
+  else if(s7>=1||s30>=3){mark='○';label='普通';color='#137333';}
+  else if(s30>=1){mark='△';label='ゆっくり';color='#b06000';}
+  else{mark='×';label='あまり売れていない';color='#c8102e';}
+  const unit=x.salesUnit==='days'?'日':'件';
+  return '<p style="margin:0 0 4px 14px"><span style="color:'+color+';font-weight:900">売れ行き '+mark+' '+label+'</span>'
+    +' <span class="mut">（直近7日 '+s7+unit+'・30日 '+s30+unit+(x.salesUnit==='days'?'に取引あり':'')+'）</span></p>';
+}
 function marketLatestLine(label,x){
-  if(!x)return '<p style="margin:2px 0" class="mut">'+label+'：最新の売れた価格が見つかりませんでした</p>';
-  const d=x.date?new Date(x.date):null;
-  const ds=d&&!isNaN(d)?(d.getMonth()+1)+'/'+d.getDate():'';
-  let h='<p style="margin:2px 0"><b>'+label+' 最新 '+yen(x.price)+'</b>'+(ds?'（'+ds+'）':'')
-    +(x.prevPrice?' <span class="mut">前 '+yen(x.prevPrice)+'</span>':'')+'</p>';
-  if(x.warning)h+='<p style="margin:2px 0;color:#c8102e;font-weight:800">⚠ 前の価格よりかなり高いです（'+(x.ratio?x.ratio+'倍':'')+'）。参考価格として注意してください。</p>';
+  if(!x)return '<p style="margin:2px 0" class="mut">'+label+'：売れた価格が見つかりませんでした</p>'+marketVelocityHtml(null);
+  const fmt=v=>{const d=v?new Date(v):null;return d&&!isNaN(d)?(d.getMonth()+1)+'/'+d.getDate():'';};
+  const ds=fmt(x.date), ps=fmt(x.prevDate);
+  let h='<p style="margin:2px 0"><b>'+label+' 一番最近 '+yen(x.price)+'</b>'+(ds?'（'+ds+'）':'')
+    +(x.prevPrice?' <span class="mut">ひとつ前 '+yen(x.prevPrice)+(ps?'（'+ps+'）':'')+'</span>':' <span class="mut">ひとつ前は見つかりませんでした</span>')+'</p>'
+    +marketVelocityHtml(x);
+  if(x.warning)h+='<p style="margin:2px 0;color:#c8102e;font-weight:800">⚠ ひとつ前の価格よりかなり高いです（'+(x.ratio?x.ratio+'倍':'')+'）。参考価格として注意してください。</p>';
   return h;
 }
-function marketLatestHtml(latest){
+function marketLatestHtml(latest,fetchedAt){
   if(!latest)return '';
-  let h='<div style="border-top:1px solid var(--line);margin-top:6px;padding-top:6px"><b>一番最新の売れた価格</b>';
-  if(latest.snkrdunk){h+='<p style="margin:4px 0 0" class="mut">スニダン</p>'+marketLatestLine('素体（A）',latest.snkrdunk.raw)+marketLatestLine('PSA10',latest.snkrdunk.psa10);}
-  if(latest.mercari){h+='<p style="margin:4px 0 0" class="mut">メルカリ</p>'+marketLatestLine('素体',latest.mercari.raw)+marketLatestLine('PSA10',latest.mercari.psa10);}
+  const ft=fetchedAt?new Date(fetchedAt):null;
+  const fts=ft&&!isNaN(ft)?' <span class="mut">（'+ft.getHours()+':'+String(ft.getMinutes()).padStart(2,'0')+'取得）</span>':'';
+  let h='<div style="border-top:1px solid var(--line);margin-top:6px;padding-top:6px"><b>売れた価格（一番最近とひとつ前）・売れ行き</b>'+fts;
+  if(latest.snkrdunk){h+='<p style="margin:4px 0 0" class="mut">スニダン'+(latest.snkrdunk.offerCount!=null?'（出品 '+latest.snkrdunk.offerCount+'件）':'')+'</p>'+marketLatestLine('素体（A）',latest.snkrdunk.raw)+marketLatestLine('PSA10',latest.snkrdunk.psa10);}
+  if(latest.mercari){const li=latest.mercari.listing||{};h+='<p style="margin:4px 0 0" class="mut">メルカリ'+((li.raw!=null||li.psa10!=null)?'（出品 素体 '+(li.raw||0)+(li.rawCapped?'件以上':'件')+'・PSA10 '+(li.psa10||0)+(li.psa10Capped?'件以上':'件')+'）':'')+'</p>'+marketLatestLine('素体',latest.mercari.raw)+marketLatestLine('PSA10',latest.mercari.psa10);}
   return h+'</div>';
 }
 async function marketLatestShow(box,c){
@@ -13032,16 +13076,16 @@ async function marketLatestShow(box,c){
   const id=box.id||'';
   const target=()=>document.getElementById(id)||box;
   let el=target(); if(!el||!el.isConnected)return;
-  el.insertAdjacentHTML('beforeend','<p class="mut marketLatestLoading" style="margin:6px 0">素体・PSA10の最新の売れた価格を調べています…</p>');
+  el.insertAdjacentHTML('beforeend','<p class="mut marketLatestLoading" style="margin:6px 0">素体・PSA10の一番最近とひとつ前の売れた価格・売れ行きを調べています…</p>');
   try{
     const r=await api('/api/admin/market-latest',{method:'POST',headers:aHead(),body:JSON.stringify({keyword:c.name,url:c.source==='snkrdunk'?c.url:''})});
     el=target(); if(!el||!el.isConnected)return;
     el.querySelectorAll('.marketLatestLoading').forEach(x=>x.remove());
-    el.insertAdjacentHTML('beforeend',marketLatestHtml(r));
+    el.insertAdjacentHTML('beforeend',marketLatestHtml(r,r.fetchedAt));
   }catch(e){
     el=target(); if(!el||!el.isConnected)return;
     el.querySelectorAll('.marketLatestLoading').forEach(x=>x.remove());
-    el.insertAdjacentHTML('beforeend','<p class="mut" style="margin:6px 0">最新の売れた価格を取れませんでした（'+esc(e.message)+'）</p>');
+    el.insertAdjacentHTML('beforeend','<p class="mut" style="margin:6px 0">売れた価格を取れませんでした（'+esc(e.message)+'）</p>');
   }
 }
 function marketCandHtml(list,onclickName){
@@ -13059,11 +13103,12 @@ function marketCandSchedule(key,keyword,box,onPick){
   marketCandTimers[key]=setTimeout(async()=>{
     if(!box.isConnected||marketCandSeq[key]!==seq)return;
     let data=marketCandCache[kw];
+    if(data&&Date.now()-data._at>10*60*1000)data=null; /* §270 候補価格も古いままにしない */
     if(!data){
       box.innerHTML='<p class="mut" style="margin:6px 0">スニダン・メルカリの候補を調べています…</p>';
       try{
         data=await api('/api/admin/market-search',{method:'POST',headers:aHead(),body:JSON.stringify({keyword:kw})});
-        if((data.snkrdunk||[]).length||(data.mercari||[]).length)marketCandCache[kw]=data; /* §252 失敗・0件はキャッシュしない */
+        if((data.snkrdunk||[]).length||(data.mercari||[]).length){data._at=Date.now();marketCandCache[kw]=data;} /* §252 失敗・0件はキャッシュしない */
       }catch(e){
         if(box.isConnected&&marketCandSeq[key]===seq)
           box.innerHTML='<p class="mut" style="margin:6px 0">スニダン・メルカリの候補を取れませんでした（'+esc(e.message)+'）。名前をもう少し入れるか、少し待って試してください。</p>';
@@ -13094,20 +13139,22 @@ function quickNameCandidates(query,cards,apps){
   const q=quickNameNorm(query);
   if(!q)return [];
   const byNorm=new Map();
-  const put=(name,src,price,note,rank)=>{
+  const put=(name,src,price,note,rank,kind,prices)=>{
     const nm=String(name||'').trim(); if(!nm)return;
     const key=quickNameNorm(nm); if(!key||!key.includes(q))return;
     const prev=byNorm.get(key);
-    if(prev){prev.count++; if(rank<prev.rank){prev.name=nm;prev.src=src;prev.price=price;prev.note=note;prev.rank=rank;} return;}
-    byNorm.set(key,{name:nm,src,price:price==null?null:Number(price),note:note||'',rank,count:1,starts:key.startsWith(q)?0:1});
+    if(prev){prev.count++; if(rank<prev.rank){prev.name=nm;prev.src=src;prev.price=price;prev.note=note;prev.rank=rank;prev.kind=kind||'';prev.prices=prices||null;} return;}
+    byNorm.set(key,{name:nm,src,price:price==null?null:Number(price),note:note||'',rank,count:1,starts:key.startsWith(q)?0:1,kind:kind||'',prices:prices||null});
   };
   (cards||[]).forEach(c=>{
     if(c.badge==='郵送買取限定')return; /* ちょっとだけ買取は店頭 */
-    put(c.name,'登録カード',c.storePrice,c.category||'',c.active?0:2);
+    /* §270 種類ごとの店頭価格を持たせ、選んでいる種類（PSA10・パック等）の価格を入れる */
+    const prices={}; KIND_DEFS.forEach(k=>{prices[k.key]=c[k.storeField];});
+    put(c.name,'登録カード',c.storePrice,c.category||'',c.active?0:2,'',prices);
   });
   (apps||[]).forEach(a=>{
-    (a.assessmentItems||[]).forEach(x=>put(x.name,'過去の買取',x.price,'',1));
-    (a.items||[]).forEach(x=>put(x.name,'過去の買取',x.unitListPrice,'',1));
+    (a.assessmentItems||[]).forEach(x=>{const it=(a.items||[])[x.itemIndex];put(x.name,'過去の買取',x.price,'',1,x.kind||(it&&it.kind)||'');});
+    (a.items||[]).forEach(x=>put(x.name,'過去の買取',x.unitListPrice,'',1,x.kind||''));
   });
   return [...byNorm.values()]
     .filter(c=>c.name!==String(query||'').trim()) /* 入力と表記まで同じ名前は候補に出さない（かな違いは出す） */
@@ -13120,7 +13167,7 @@ function quickCandHtml(i,query){
   if(!list.length)return '';
   return list.map((c,n)=>
     '<button type="button" class="btn" style="width:100%;text-align:left;font-size:17px;padding:12px 14px;margin-top:6px" onmousedown="event.preventDefault()" onclick="quickPickName('+i+','+n+')">'
-    +'<b>'+esc(c.name)+'</b> <span class="mut">'+esc(c.src)+(c.note?'・'+esc(c.note):'')+'</span>'
+    +'<b>'+esc(c.name)+'</b>'+(c.kind&&c.kind!=='raw'?' <span class="mut">（'+esc(kindDefOf(c.kind).label)+'）</span>':'')+' <span class="mut">'+esc(c.src)+(c.note?'・'+esc(c.note):'')+'</span>'
     +(c.price!=null&&c.price>0?'<span style="float:right;font-weight:800">'+yen(c.price)+'</span>':'')
     +'</button>').join('');
 }
@@ -13146,17 +13193,23 @@ window.quickPickName=(i,n)=>{
   quickSyncRows();
   /* §245: 候補を選んだら値段も自動で入れる（登録カードは店頭価格、過去の買取は過去の査定額）。
      入った金額は後から直せる */
+  let pickPrice=c.price;
   if(quickRows[i]){
     quickRows[i].name=c.name;
-    if(c.price!=null&&Number(c.price)>0)quickRows[i].price=Math.floor(Number(c.price));
+    /* §270 登録カード候補は選んでいる種類を変えず、その種類の価格を入れる。
+       過去の買取候補は、そのときの種類（PSA10・パック等）も一緒に入れる */
+    if(c.prices){const kp=c.prices[quickRows[i].kind||'raw']; if(kp!=null&&Number(kp)>0)pickPrice=kp;}
+    else if(c.kind&&KIND_DEFS.some(k=>k.key===c.kind))quickRows[i].kind=c.kind;
+    if(pickPrice!=null&&Number(pickPrice)>0)quickRows[i].price=Math.floor(Number(pickPrice));
   }
   const row=document.querySelectorAll('#quickRows .quickRow')[i];
   if(row){
     const nameEl=row.querySelector('.qName'); if(nameEl)nameEl.value=c.name;
+    const kindEl=row.querySelector('.qKind'); if(kindEl&&quickRows[i])kindEl.value=quickRows[i].kind||'raw';
     const box=document.getElementById('quickCand-'+i); if(box)box.innerHTML='';
     const priceEl=row.querySelector('.qPrice');
-    if(priceEl&&c.price!=null&&Number(c.price)>0)priceEl.value=Math.floor(Number(c.price));
-    if(priceEl){priceEl.focus(); if(priceEl.select)priceEl.select();}
+    if(priceEl&&pickPrice!=null&&Number(pickPrice)>0)priceEl.value=Math.floor(Number(pickPrice));
+    if(priceEl&&(pickPrice!=null&&Number(pickPrice)>0)){priceEl.focus(); if(priceEl.select)priceEl.select();}
     else if(nameEl)nameEl.focus();
   }
   quickSyncRows(); updateQuickTotal();
@@ -13191,7 +13244,7 @@ function renderQuickBuyback(){
       const allOut=dq>=qty;
       return '<div style="display:flex;gap:14px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:12px;margin:8px 0'+(allOut?';opacity:.55;background:#fafafa':'')+'">'
       +(r.photos&&r.photos[0]?'<img src="'+r.photos[0]+'" alt="カード画像" style="width:90px;height:126px;object-fit:contain;background:#fff;border:1px solid var(--line);border-radius:8px;flex:none">':'')
-      +'<div style="flex:1;min-width:0"><p style="font-size:21px;font-weight:900;margin:2px 0'+(allOut?';text-decoration:line-through':'')+'">'+esc(r.name.trim())+'</p>'
+      +'<div style="flex:1;min-width:0"><p style="font-size:21px;font-weight:900;margin:2px 0'+(allOut?';text-decoration:line-through':'')+'">'+esc(r.name.trim())+'（'+esc(kindDefOf(r.kind).label)+'）</p>'
       +(r.grade?'<p class="mut" style="margin:2px 0;font-size:16px">状態：'+esc(r.grade)+'</p>':'')
       +'<p style="margin:2px 0;font-size:18px">'+yen(price)+' × '+qty+'点</p>'
       +(dq?'<p style="margin:2px 0;font-size:17px;font-weight:800;color:#c8102e">'+(allOut?'全点辞退（合計に含まれません）':'辞退 '+dq+'点 ／ 買取 '+bq+'点')+'</p>':'')
@@ -13341,6 +13394,7 @@ function renderQuickBuyback(){
     +'<div id="quickCand-'+i+'"></div><div id="quickMarketCand-'+i+'"></div>'
     +'<div class="row" style="align-items:end;flex-wrap:wrap;gap:10px">'
     +'<span><label>個数</label><input class="qQty" type="number" min="1" max="999" step="1" value="'+escAttr(r.qty)+'" style="width:110px" oninput="quickInput()"></span>'
+    +'<span><label>種類</label><select class="qKind" style="width:140px" onchange="quickInput()">'+KIND_DEFS.map(k=>'<option value="'+k.key+'"'+((r.kind||'raw')===k.key?' selected':'')+'>'+esc(k.label)+'</option>').join('')+'</select></span>'
     +'<span><label>状態（任意）</label><select class="qGrade" style="width:130px" onchange="quickInput()">'+['','極美品','A','B','C','D'].map(g=>'<option value="'+g+'"'+(r.grade===g?' selected':'')+'>'+(g||'状態')+'</option>').join('')+'</select></span>'
     +'<span><label>金額（1点分・円）*</label><input class="qPrice" type="number" min="0" step="1" placeholder="例：3000" value="'+escAttr(r.price)+'" style="width:180px" oninput="quickInput()"></span>'
     +'<span class="mut qLineTotal" style="font-size:17px;font-weight:800"></span>'
@@ -13407,8 +13461,8 @@ function updateQuickTotal(){
       :'<div class="ok">必要な項目は揃っています。'+(quickStage==='info'?'サインへ進めます。':quickStage==='sign'?'次へ進めます。':'完了できます。')+'</div>';}
   else if(mb)mb.innerHTML='';
 }
-window.quickAddRow=()=>{quickSyncRows();if(quickRows.length>=50){msg('物は50行までです');return;}quickRows.push({name:'',qty:1,grade:'',price:'',photos:[],declineQty:0});renderQuickBuyback();};
-window.quickRemoveRow=i=>{quickSyncRows();quickRows.splice(i,1);if(!quickRows.length)quickRows=[{name:'',qty:1,grade:'',price:'',photos:[],declineQty:0}];renderQuickBuyback();};
+window.quickAddRow=()=>{quickSyncRows();if(quickRows.length>=50){msg('物は50行までです');return;}quickRows.push({name:'',qty:1,kind:'raw',grade:'',price:'',photos:[],declineQty:0});renderQuickBuyback();};
+window.quickRemoveRow=i=>{quickSyncRows();quickRows.splice(i,1);if(!quickRows.length)quickRows=[{name:'',qty:1,kind:'raw',grade:'',price:'',photos:[],declineQty:0}];renderQuickBuyback();};
 window.quickPhoto=async(i,input)=>{
   quickSyncRows();
   try{
@@ -13425,7 +13479,7 @@ window.quickRemovePhoto=(i,n)=>{
   if(!confirm('この写真を削除しますか？'))return;
   quickRows[i].photos.splice(n,1); renderQuickBuyback();
 };
-window.quickNext=()=>{quickPostalLookupDigits='';quickDoneApp=null;quickStage='input';quickRows=[{name:'',qty:1,grade:'',price:'',photos:[],declineQty:0}];quickOptional={name:'',nameKana:'',phone:'',note:''};quickInfo={postal:'',prefecture:'',city:'',addressLine:'',building:'',occupation:'',birthDate:'',idDocType:'',idChecked:false,guardian:false,shopName:null,invoiceIssuer:'',invoiceRegNumber:''};quickSignatureData='';quickPayMethod='cash';quickBankDetail={code:'',name:'',branchCode:'',branch:'',type:'',number:'',holder:''};if(sigState.quick)sigState.quick.drawn=false;renderQuickBuyback();window.scrollTo(0,0);};
+window.quickNext=()=>{quickPostalLookupDigits='';quickDoneApp=null;quickStage='input';quickRows=[{name:'',qty:1,kind:'raw',grade:'',price:'',photos:[],declineQty:0}];quickOptional={name:'',nameKana:'',phone:'',note:''};quickInfo={postal:'',prefecture:'',city:'',addressLine:'',building:'',occupation:'',birthDate:'',idDocType:'',idChecked:false,guardian:false,shopName:null,invoiceIssuer:'',invoiceRegNumber:''};quickSignatureData='';quickPayMethod='cash';quickBankDetail={code:'',name:'',branchCode:'',branch:'',type:'',number:'',holder:''};if(sigState.quick)sigState.quick.drawn=false;renderQuickBuyback();window.scrollTo(0,0);};
 /* 買取金額の明細・承諾書の印刷：完了前は入力中の内容で、完了後は記録の内容で
    いつも通りの査定結果票／確定票（お客様用＋店用）を出す */
 function quickPseudoApp(){
@@ -13438,8 +13492,9 @@ function quickPseudoApp(){
     quickInfoRequired:quickInfoRequired(),status:'支払い完了',
     customer:{name:custName.trim(),nameKana:String(quickOptional.nameKana||'').trim(),phone:(quickOptional.phone||'').trim(),note:(quickOptional.note||'').trim()},
     /* §261 やめる分は紙・記録に入れない（買取分だけ） */
-    items:quickRows.filter(r=>quickBuyQty(r)>0).map(r=>({cardId:null,name:r.name.trim(),qty:quickBuyQty(r),kind:'raw',taxMode:'incl'})),
+    items:quickRows.filter(r=>quickBuyQty(r)>0).map(r=>({cardId:null,name:r.name.trim(),qty:quickBuyQty(r),kind:KIND_DEFS.some(k=>k.key===r.kind)?r.kind:'raw',taxMode:'incl'})),
     assessmentItems:quickRows.filter(r=>quickBuyQty(r)>0).map((r,i)=>({itemIndex:i,qty:quickBuyQty(r),name:r.name.trim(),
+      kind:KIND_DEFS.some(k=>k.key===r.kind)?r.kind:'raw',
       grade:r.grade||'',price:Math.max(0,Math.floor(Number(r.price)||0)),note:'',photos:r.photos.slice(),returnStatus:null,declineQty:0})),
     totalAmount:total,payableAmount:total,taxMode:'incl',taxAmount:0,rankBonusPercent:0,
     invoiceIssuer:quickInfo.invoiceIssuer==='yes'?true:quickInfo.invoiceIssuer==='no'?false:null,invoiceRegNumber:quickInfo.invoiceIssuer==='yes'?String(quickInfo.invoiceRegNumber||'').trim():'',acceptedAt:null,signature:null,paperSignedAt:null,tabletSignedAt:null,
@@ -13491,7 +13546,7 @@ window.completeQuickBuyback=async()=>{
   const payMethod=need&&quickPayMethod==='bank'?'bank':'cash';
   if(payMethod==='bank'){const miss=bankDetailMissingClient(quickBankDetail);
     if(miss.length){msg('振込先の'+miss.join('・')+'を入力してください');return;}}
-  const body={items:rows.filter(r=>quickBuyQty(r)>0).map(r=>({name:r.name.trim(),qty:quickBuyQty(r),grade:r.grade||'',price:Number(r.price),photos:r.photos.slice(0,6)})), /* §261 やめる分は記録に入らない */
+  const body={items:rows.filter(r=>quickBuyQty(r)>0).map(r=>({name:r.name.trim(),qty:quickBuyQty(r),kind:KIND_DEFS.some(k=>k.key===r.kind)?r.kind:'raw',grade:r.grade||'',price:Number(r.price),photos:r.photos.slice(0,6)})), /* §261 やめる分は記録に入らない */
     paymentMethod:payMethod,bankDetail:payMethod==='bank'?quickBankDetail:undefined,
     invoiceIssuer:quickInfo.invoiceIssuer||'',invoiceRegNumber:quickInfo.invoiceIssuer==='yes'?String(quickInfo.invoiceRegNumber||'').trim():'', /* §265 */
     customer:{name:(quickOptional.name||'').trim(),nameKana:String(quickOptional.nameKana||'').trim(),phone:(quickOptional.phone||'').trim(),note:(quickOptional.note||'').trim()}};
@@ -13518,7 +13573,7 @@ window.completeQuickBuyback=async()=>{
     const r=await api('/api/admin/quick-buyback',{method:'POST',headers:aHead(),body:JSON.stringify(body)});
     quickDoneApp=r.application;
     quickStage='input';
-    quickRows=[{name:'',qty:1,grade:'',price:'',photos:[],declineQty:0}];
+    quickRows=[{name:'',qty:1,kind:'raw',grade:'',price:'',photos:[],declineQty:0}];
     quickOptional={name:'',nameKana:'',phone:'',note:''};
     quickInfo={postal:'',prefecture:'',city:'',addressLine:'',building:'',occupation:'',birthDate:'',idDocType:'',idChecked:false,guardian:false,shopName:null,invoiceIssuer:'',invoiceRegNumber:''};
     quickSignatureData='';quickPayMethod='cash';quickBankDetail={code:'',name:'',branchCode:'',branch:'',type:'',number:'',holder:''};
