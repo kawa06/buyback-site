@@ -8310,11 +8310,23 @@ function marketStats(prices){
 async function marketFetchText(url,opts){
   const ctrl=new AbortController(); const t=setTimeout(()=>ctrl.abort(),12000);
   try{
-    const r=await fetch(url,{...(opts||{}),signal:ctrl.signal,headers:{'User-Agent':'Mozilla/5.0',...((opts&&opts.headers)||{})}});
+    /* §252 本番（海外IP）でも日本語ページを返してもらえるよう言語・UAを明示する */
+    const r=await fetch(url,{...(opts||{}),signal:ctrl.signal,headers:{
+      'User-Agent':'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
+      'Accept-Language':'ja-JP,ja;q=0.9','Accept':'text/html,application/json;q=0.9,*/*;q=0.8',
+      ...((opts&&opts.headers)||{})}});
     const text=await r.text();
     if(!r.ok) throw new Error('HTTP '+r.status);
     return text;
   }finally{ clearTimeout(t); }
+}
+/* §252 検索キーワードの寄せ：ひらがな→カタカナ（「ぴか」だとスニダンで当たらないため）、
+   全角英数→半角、空白の整理。カード名はカタカナ表記が基本 */
+function marketKeywordOf(v){
+  return String(v||'').trim().slice(0,100)
+    .replace(/[ぁ-ゖ]/g,c=>String.fromCharCode(c.charCodeAt(0)+0x60))
+    .replace(/[Ａ-Ｚａ-ｚ０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0))
+    .replace(/\s+/g,' ');
 }
 async function marketSnkrdunk(url){
   const html=await marketFetchText(url);
@@ -8342,7 +8354,8 @@ async function marketMercariSearch(keyword,status){
       shippingFromArea:[],shippingMethod:[],colorId:[],hasCoupon:false,attributes:[],itemTypes:[],skuIds:[],shopIds:[]},
     defaultDatasets:['DATASET_TYPE_MERCARI'],serviceFrom:'suruga'};
   const text=await marketFetchText(url,{method:'POST',
-    headers:{'Content-Type':'application/json','X-Platform':'web','DPoP':marketMercariDpop(url)},
+    headers:{'Content-Type':'application/json','X-Platform':'web','DPoP':marketMercariDpop(url),
+      'Origin':'https://jp.mercari.com','Referer':'https://jp.mercari.com/'}, /* §252 */
     body:JSON.stringify(body)});
   const j=JSON.parse(text);
   return (j.items||[]).map(it=>({name:String(it.name||''),price:Number(it.price)||0,image:String((it.thumbnails&&it.thumbnails[0])||''),
@@ -8360,7 +8373,7 @@ route('POST', '/api/admin/market-price', async (req, res) => {
   if (!needAdmin(req, res)) return;
   const b = await readBody(req);
   const snkUrl = marketSnkrdunkUrlOf(b.snkrdunkUrl);
-  const keyword = String(b.keyword || '').trim().slice(0, 100);
+  const keyword = marketKeywordOf(b.keyword); /* §252 */
   if (!snkUrl && !keyword) return send(res, 400, { ok: false, error: 'スニダンの商品URLか、メルカリの検索キーワードを入れてください' });
   const key = snkUrl + '|' + keyword;
   const cached = marketCache.get(key);
@@ -8373,7 +8386,7 @@ route('POST', '/api/admin/market-price', async (req, res) => {
   if ((snkUrl && !data.snkrdunk) && (keyword && !data.mercari)) {
     return send(res, 502, { ok: false, error: '相場が取れませんでした（スニダン：' + (data.snkrdunkError || '-') + '／メルカリ：' + (data.mercariError || '-') + '）' });
   }
-  marketCache.set(key, { at: Date.now(), data });
+  if (!data.snkrdunkError && !data.mercariError) marketCache.set(key, { at: Date.now(), data }); /* §252 失敗はキャッシュしない */
   send(res, 200, { ok: true, cached: false, fetchedAt: new Date().toISOString(), ...data });
 });
 /* §247 候補検索：カード名を打つとスニダン商品（名前・写真・最安値）と
@@ -8383,13 +8396,24 @@ async function marketSnkrdunkSearch(keyword){
   const url='https://snkrdunk.com/search?keywords='+encodeURIComponent(keyword);
   const html=await marketFetchText(url);
   const out=[]; const seen=new Set();
-  const re=/<a href="https:\/\/snkrdunk\.com\/apparels\/(\d+)"[^>]*aria-label="([^"]+?) - ¥([\d,]+)"[^>]*>[\s\S]{0,400}?<img[^>]*src="(https:\/\/cdn\.snkrdunk\.com\/[^"]+)"/g;
+  const clean=s=>String(s||'').replace(/&quot;/g,'"').replace(/&#x27;|&#39;/g,"'").replace(/&amp;/g,'&').trim();
+  const push=(id,name,price,image)=>{
+    if(!id||seen.has(id)||out.length>=8)return; seen.add(id);
+    out.push({source:'snkrdunk',name:clean(name),price:Number(String(price||'').replace(/,/g,''))||0,
+      image:clean(image),url:'https://snkrdunk.com/apparels/'+id});
+  };
+  /* §252 href が相対・aria-label の通貨表記が違う場合でも読めるよう緩める */
+  const re=/<a href="(?:https:\/\/snkrdunk\.com)?\/apparels\/(\d+)"[^>]*aria-label="([^"]+?) - [¥￥]([\d,]+)"[^>]*>[\s\S]{0,600}?<img[^>]*src="(https:\/\/cdn\.snkrdunk\.com\/[^"]+)"/g;
   let m;
-  while((m=re.exec(html))&&out.length<8){
-    if(seen.has(m[1]))continue; seen.add(m[1]);
-    const name=m[2].replace(/&quot;/g,'"').replace(/&amp;/g,'&').replace(/&#39;/g,"'");
-    out.push({source:'snkrdunk',name,price:Number(m[3].replace(/,/g,'')),
-      image:m[4].replace(/&amp;/g,'&'),url:'https://snkrdunk.com/apparels/'+m[1]});
+  while((m=re.exec(html))&&out.length<8)push(m[1],m[2],m[3],m[4]);
+  if(!out.length){
+    /* 予備の読み方：aria-label だけ先に拾い、写真は同じ商品IDの近くから探す */
+    const re2=/<a href="(?:https:\/\/snkrdunk\.com)?\/apparels\/(\d+)"[^>]*aria-label="([^"]+?) - [¥￥]([\d,]+)"/g;
+    while((m=re2.exec(html))&&out.length<8){
+      const around=html.slice(m.index,m.index+1500);
+      const img=around.match(/<img[^>]*src="(https:\/\/cdn\.snkrdunk\.com\/[^"]+)"/);
+      push(m[1],m[2],m[3],img?img[1]:'');
+    }
   }
   return out;
 }
@@ -8400,20 +8424,29 @@ route('POST', '/api/admin/market-search', async (req, res) => {
     return send(res, 403, { ok: false, error: 'この操作の権限がありません' });
   }
   const b = await readBody(req);
-  const keyword = String(b.keyword || '').trim().slice(0, 100);
-  if (keyword.length < 2) return send(res, 400, { ok: false, error: '2文字以上入れてください' });
+  const keyword = marketKeywordOf(b.keyword); /* §252 ひらがな→カタカナ等 */
+  if (!keyword) return send(res, 400, { ok: false, error: 'カード名を入れてください' });
   const key = 'search|' + keyword;
   const cached = marketCache.get(key);
   if (cached && Date.now() - cached.at < 60 * 60 * 1000) {
     return send(res, 200, { ok: true, cached: true, ...cached.data });
   }
   const data = { snkrdunk: [], snkrdunkError: '', mercari: [], mercariError: '' };
-  try { data.snkrdunk = await marketSnkrdunkSearch(keyword); } catch (e) { data.snkrdunkError = e.message; }
+  try {
+    const snk = await marketSnkrdunkSearch(keyword);
+    /* §252 名前にキーワードを含む商品を優先する（「ピカ」でバッグ等が上に出るため） */
+    const hit = snk.filter(c => marketKeywordOf(c.name).includes(keyword));
+    data.snkrdunk = hit.length ? hit : snk;
+  } catch (e) { data.snkrdunkError = e.message; }
   try {
     const items = await marketMercariSearch(keyword, 'STATUS_ON_SALE');
-    data.mercari = items.slice(0, 5).map(it => ({ source: 'mercari', name: it.name, price: it.price, image: it.image || '', url: it.url }));
+    /* §252 1文字など短い入力では、名前にその文字を含む出品だけに絞る（無関係な出品を出さない） */
+    const hit = items.filter(it => marketKeywordOf(it.name).includes(keyword));
+    const use = keyword.length < 2 ? hit : (hit.length ? hit : items);
+    data.mercari = use.slice(0, 5).map(it => ({ source: 'mercari', name: it.name, price: it.price, image: it.image || '', url: it.url }));
   } catch (e) { data.mercariError = e.message; }
-  marketCache.set(key, { at: Date.now(), data });
+  /* §252 取れなかった結果はキャッシュしない（1時間ずっと出ない状態にしない） */
+  if (data.snkrdunk.length || data.mercari.length) marketCache.set(key, { at: Date.now(), data });
   send(res, 200, { ok: true, cached: false, ...data });
 });
 
@@ -10147,6 +10180,8 @@ function adminIndexBody(body) {
     .replace('href="/icon-192.png"', 'href="/icon-admin-192.png"')
     .replace('href="/apple-touch-icon.png"', 'href="/apple-touch-icon-admin.png"')
     .replace('href="/manifest.json"', 'href="/manifest-admin.json"')
+    .replace('content="トレカ買取" id="appleTitleMeta"', 'content="トレカ買取管理" id="appleTitleMeta"')
+    .replace('<title>トレカ買取</title>', '<title>トレカ買取管理</title>')
     .replace('<meta name="theme-color" content="#c8102e">', '<meta name="theme-color" content="#222222">'), 'utf8');
 }
 function getIndex() {
@@ -10222,7 +10257,10 @@ function serveManifest(req, res, admin) {
   const baseName = (db.settings && db.settings.shopName && String(db.settings.shopName).trim()) || 'トレカ買取';
   const name = admin ? baseName + '管理' : baseName;
   const body = Buffer.from(JSON.stringify({
-    name, short_name: name, start_url: admin ? '/shop-admin' : '/', scope: '/', display: 'standalone',
+    /* §251 id/scopeも分ける。scopeが両方 '/' だとiOSが同じアプリとして扱い、
+       お客様用のstart_urlで開いてしまうことがある */
+    id: admin ? '/shop-admin' : '/', name, short_name: name,
+    start_url: admin ? '/shop-admin' : '/', scope: admin ? '/shop-admin' : '/', display: 'standalone',
     background_color: '#ffffff', theme_color: admin ? '#222222' : '#c8102e',
     icons: admin ? [
       { src: '/icon-admin-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
