@@ -1087,7 +1087,7 @@ tr.memberHit td{background:var(--acc-soft)}
       <button data-m="mail">郵送買取</button>
     </div>
     <p class="mut">表示価格は選択中の買取方法の価格です。限定バッジのあるカードは、その方法でのみ申し込めます。カートは店頭・郵送で別々に持てます。</p>
-    <p class="mut" id="methodShippingNote">店頭買取に送料はかかりません。辞めるカードは店頭でそのままお返しします。</p>
+    <p class="mut" id="methodShippingNote">店頭買取に送料はかかりません。辞退されるカードは店頭でそのままお返しします。</p>
     <div class="viewSeg" id="viewSeg"><select id="badgeSel" aria-label="バナーで絞り込み" style="width:auto;margin:0;padding:8px;font-size:14px;min-height:40px"><option value="">バナー：すべて</option></select><select id="sortSel" aria-label="並び順" style="width:auto;margin:0;padding:8px;font-size:14px;min-height:40px"><option value="">並び順：おすすめ</option><option value="likes">いいね数順</option></select></div>
     <div class="activeFilterBar hidden" id="activeFilterBar"></div>
     <div class="pager" id="cardPagerTop"></div>
@@ -1142,8 +1142,8 @@ tr.memberHit td{background:var(--acc-soft)}
     <p class="mut"><b>買取申込には、氏名・住所（郵便番号〜番地）が必須です。</b>郵便番号を入れると住所を自動入力できます。</p>
     <label>郵便番号 *</label><div class="row"><input id="cPostal" inputmode="numeric" autocomplete="postal-code" placeholder="例：670-0000" style="flex:1"><button type="button" class="btn" data-postal-lookup="c">住所を自動入力</button></div><div id="cPostalMsg" class="mut"></div>
     <label>都道府県 *</label><select id="cPrefecture" class="prefSel"><option value="">選択してください</option></select>
-    <label>市区町村 *</label><input id="cCity" autocomplete="address-level2" placeholder="例：姫路市">
-    <label>番地 *</label><input id="cAddressLine" autocomplete="street-address" placeholder="例：〇〇町1-2-3">
+    <label>市区町村・町名 *</label><input id="cCity" autocomplete="address-level2" placeholder="例：姫路市〇〇町">
+    <label>番地 *</label><input id="cAddressLine" autocomplete="street-address" placeholder="例：1-2-3">
     <label>建物名・部屋番号（任意）</label><input id="cBuilding" placeholder="例：〇〇マンション101号室">
     <div id="mailBankWrap" class="hidden">
     <h4 style="margin:12px 0 4px">振込先（郵送買取は必須）</h4><div id="cBankFields"></div><div id="cBankOld" class="mut"></div>
@@ -1249,8 +1249,8 @@ tr.memberHit td{background:var(--acc-soft)}
     <p class="mut">住所は登録時は任意ですが、<b>買取申込の前に必須</b>です。郵便番号を入れると住所を自動入力できます。</p>
     <label>郵便番号（任意）</label><div class="row"><input id="rPostal" inputmode="numeric" autocomplete="postal-code" placeholder="例：670-0000" style="flex:1"><button type="button" class="btn" data-postal-lookup="r">住所を自動入力</button></div><div id="rPostalMsg" class="mut"></div>
     <label>都道府県（任意）</label><select id="rPrefecture" class="prefSel"><option value="">選択してください</option></select>
-    <label>市区町村（任意）</label><input id="rCity" autocomplete="address-level2" placeholder="例：姫路市">
-    <label>番地（任意）</label><input id="rAddressLine" autocomplete="street-address" placeholder="例：〇〇町1-2-3">
+    <label>市区町村・町名（任意）</label><input id="rCity" autocomplete="address-level2" placeholder="例：姫路市〇〇町">
+    <label>番地（任意）</label><input id="rAddressLine" autocomplete="street-address" placeholder="例：1-2-3">
     <label>建物名・部屋番号（任意）</label><input id="rBuilding" placeholder="例：〇〇マンション101号室">
     <label>職業（任意・買取申込時に必須。古物商の帳簿に必要な項目です）</label><select id="rOccupation" onchange="occToggle('rOccupation')"><option value="">選択してください</option><option value="会社員">会社員</option><option value="公務員">公務員</option><option value="自営業">自営業</option><option value="学生">学生</option><option value="パート・アルバイト">パート・アルバイト</option><option value="主婦・主夫">主婦・主夫</option><option value="無職">無職</option><option value="その他">その他</option></select><input id="rOccupationOther" maxlength="50" placeholder="具体的な職業を入力してください" class="hidden" style="margin-top:6px">
     <label>生年月日（任意・買取申込時に必須）</label><input id="rBirthDate" type="date">
@@ -2899,7 +2899,7 @@ function syncMethodSegs(){
   });
   const sn=$('#methodShippingNote'); if(sn)sn.textContent=method==='mail'
     ?'郵送買取の送料はお客様のご負担です（元払いでお送りください。着払いはお受けできません）。辞退・買取できない場合の返送料もお客様のご負担で、着払いで返送します。送料を査定額・お支払い額から差し引くことはありません。'
-    :'店頭買取に送料はかかりません。辞めるカードは店頭でそのままお返しします。';
+    :'店頭買取に送料はかかりません。辞退されるカードは店頭でそのままお返しします。';
 }
 window.setBuybackMethod=(m)=>{
   const next=m==='mail'?'mail':'store';
@@ -2940,8 +2940,8 @@ function addressFieldsHtml(prefix,v,required){
   v=v||{}; const star=required?' *':'（任意）';
   return `<label>郵便番号${star}</label><div class="row"><input id="${prefix}Postal" inputmode="numeric" autocomplete="postal-code" placeholder="例：670-0000" value="${escAttr(v.postal||'')}" style="flex:1"><button type="button" class="btn" data-postal-lookup="${prefix}">住所を自動入力</button></div><div id="${prefix}PostalMsg" class="mut"></div>
     <label>都道府県${star}</label><select id="${prefix}Prefecture">${prefOptionsHtml(v.prefecture||'')}</select>
-    <label>市区町村${star}</label><input id="${prefix}City" autocomplete="address-level2" placeholder="例：姫路市" value="${escAttr(v.city||'')}">
-    <label>番地${star}</label><input id="${prefix}AddressLine" autocomplete="street-address" placeholder="例：〇〇町1-2-3" value="${escAttr(v.addressLine||'')}">
+    <label>市区町村・町名${star}</label><input id="${prefix}City" autocomplete="address-level2" placeholder="例：姫路市〇〇町" value="${escAttr(v.city||'')}">
+    <label>番地${star}</label><input id="${prefix}AddressLine" autocomplete="street-address" placeholder="例：1-2-3" value="${escAttr(v.addressLine||'')}">
     <label>建物名・部屋番号（任意）</label><input id="${prefix}Building" value="${escAttr(v.building||'')}">`;
 }
 function readAddressFields(prefix){
@@ -2954,8 +2954,8 @@ function fillAddressFields(prefix,v){
   set('Postal',v.postal);set('Prefecture',v.prefecture);set('City',v.city);set('AddressLine',v.addressLine);set('Building',v.building);
 }
 function postalDigits(v){return String(v||'').replace(/[０-９]/g,ch=>String.fromCharCode(ch.charCodeAt(0)-0xFEE0)).replace(/[^0-9]/g,'');}
-/* §263 郵便番号を打ったら（7桁になったら）都道府県・市区町村・町名まで自動で入る。
-   番地の続きは手入力。町名を入れ替えても、入力済みの番地は消さない */
+/* §263・§269 郵便番号を打ったら（7桁になったら）都道府県と市区町村・町名まで自動で入る。
+   町名（地区名）は市区町村・町名欄へ入れ、番地欄には入れない。番地だけ手入力し、入力済みの番地は消さない */
 async function lookupPostal(prefix){
   const inp=document.getElementById(prefix+'Postal'), msgEl=document.getElementById(prefix+'PostalMsg');
   if(!inp)return;
@@ -2972,17 +2972,18 @@ async function lookupPostal(prefix){
     const hit=j&&Array.isArray(j.results)&&j.results[0];
     if(!hit){delete inp.dataset.postalLookupDigits;if(msgEl)msgEl.textContent='住所が見つかりませんでした。都道府県・市区町村・番地を手入力してください。';return;}
     const set=(id,val)=>{const el=document.getElementById(prefix+id);if(el)el.value=val||'';};
-    set('Prefecture',hit.address1);set('City',hit.address2);
+    /* §269 町名（地区名）は市区町村・町名欄へ。番地欄には入れない */
+    set('Prefecture',hit.address1);set('City',(hit.address2||'')+(hit.address3||''));
     const line=document.getElementById(prefix+'AddressLine');
     if(line){
       let rest=line.value.trim();
       const prevTown=line.dataset.postalTown||'';
       if(prevTown&&rest.startsWith(prevTown))rest=rest.slice(prevTown.length);
       else if(hit.address3&&rest.startsWith(hit.address3))rest=rest.slice(hit.address3.length);
-      line.value=(hit.address3||'')+rest;
-      line.dataset.postalTown=hit.address3||'';
+      line.value=rest;
+      delete line.dataset.postalTown;
     }
-    if(msgEl)msgEl.textContent='住所を自動入力しました。番地（丁目・番地・号）の続きを入力してください。';
+    if(msgEl)msgEl.textContent='住所を自動入力しました。番地欄に番地（丁目・番地・号）だけを入力してください。';
     if(line)line.focus();
   }catch(e){delete inp.dataset.postalLookupDigits;if(msgEl)msgEl.textContent='住所検索ができませんでした。都道府県・市区町村・番地を手入力してください。';}
 }
@@ -3080,7 +3081,7 @@ function updateMailIdvNotice(){
 /* 送料の案内（§172）：郵送は往復ともお客様負担（送付は元払い・返送は着払い）で、
    査定額・お支払い額から差し引かない。店頭は送料なし。規約第5条・第6条と一致させる */
 const SHIPPING_NOTE_MAIL='郵送買取の送料はお客様のご負担です。お品物は元払いでお送りください（着払いはお受けできません）。辞退された場合や買取できないカードがある場合の返送料もお客様のご負担で、着払いで返送します。送料を査定額・お支払い額から差し引くことはありません。';
-const SHIPPING_NOTE_STORE='店頭買取に送料はかかりません。辞めるカードは店頭でそのままお返しします。';
+const SHIPPING_NOTE_STORE='店頭買取に送料はかかりません。辞退されるカードは店頭でそのままお返しします。';
 function renderCart(){
   syncMethodSegs();
   updateCartMethodUI();
@@ -5830,7 +5831,7 @@ function renderStoreWizard(){
     extra=`<button type="button" class="btn" style="width:100%;font-size:17px;padding:13px;margin-top:8px" onclick="wizardPrintSheet('${app.id}')">査定結果票を印刷する（A4・1枚）</button>`;
   }else if(step===4){
     title=`4 辞める選択：番号札${esc(queueTicketNo(app))}（${esc(app.customer?app.customer.name:'')} 様）`;
-    desc='タブレットで辞めるカードと枚数を選んでもらってください。「確認」を押すと辞めた分が消えて、残りだけが表示されます。';
+    desc='タブレットで辞退するカードと枚数を選んでもらってください。「確認」を押すと辞退分が消えて、残りだけが表示されます。';
     action=big('タブレットで辞める分を選ぶ',`openTabletFlow('${app.id}')`);
     extra=(()=>{const dq=(app.assessmentItems||[]).reduce((n,x)=>n+assessDeclineQty(x),0);const da=(app.assessmentItems||[]).reduce((n,x)=>n+assessDeclineTotal(x),0);
       return `<button type="button" id="wizardStageNextBtn" data-decline-confirm="${app.id}" class="btn green" style="width:100%;font-size:21px;padding:18px;font-weight:800;margin-top:8px" onclick="confirmDeclineSelection('${app.id}')">${dq?`辞める分を確定して次へ（辞める ${dq}枚・−${yen(da)}）`:'辞める分なしで確定して次へ'} ▶</button>`;})();
@@ -7380,7 +7381,7 @@ function assessmentSheetHtml(app,shopName,nowText,opts){
     ? 'こちらが買取金額の明細です。ありがとうございました。'
     : o.final
     ? 'こちらが確定内容です。返却・辞退分はお支払い額に含まれません。査定内容はマイページの申込履歴でもご確認いただけます。'
-    : '査定額はカードの状態により変わります。辞めるカードがある場合はお知らせください。辞める分を除いた確定票を、あらためて2枚（お客様用・店用）印刷します。')+shipNote;
+    : '査定額はカードの状態により変わります。辞退されるカードがある場合はお知らせください。辞退分を除いた確定票を、あらためて2枚（お客様用・店用）印刷します。')+shipNote;
   /* §262 印刷する紙にサイン欄・サイン画像は出さない。承諾日時だけ文字で残す */
   const signBlock=(app.signature||app.paperSignedAt||app.tabletSignedAt)
     ? `<p class="asNote">承諾日時：${esc(fmtDate(app.acceptedAt))}（サイン承諾済み）</p>` : '';
@@ -7586,7 +7587,7 @@ async function drawAssessmentSheetCanvases(app,shopName,nowText,opts){
     ?'こちらが買取金額の明細です。ありがとうございました。'
     :o.final
     ?'こちらが確定内容です。返却・辞退分はお支払い額に含まれません。査定内容はマイページの申込履歴でもご確認いただけます。'
-    :'査定額はカードの状態により変わります。辞めるカードがある場合はお知らせください。辞める分を除いた確定票を、あらためて2枚（お客様用・店用）印刷します。')+shipNote;
+    :'査定額はカードの状態により変わります。辞退されるカードがある場合はお知らせください。辞退分を除いた確定票を、あらためて2枚（お客様用・店用）印刷します。')+shipNote;
   textBlock(note,30,false,44);
   /* §262 印刷する紙にサイン欄・サイン画像は出さない。承諾日時だけ文字で残す */
   if(app.signature||app.paperSignedAt||app.tabletSignedAt){
@@ -7700,24 +7701,24 @@ function tabletCardHtml(a,x,i,mode){
   const imgHtml=img?itemPhotoImgHtml(img,x.name,'width:100%;height:100%;object-fit:contain;border-radius:10px;background:#f7f7f7')
     :`<div class="tfNoImg">${esc(String(x.name||'').slice(0,1))}</div>`;
   let control='';
-  if(mode==='result'||mode==='confirm'){ /* §261 確認画面でも何枚やめるか選べる */
+  if(mode==='result'||mode==='confirm'){ /* §261 確認画面でも辞退する枚数を選べる。§268 文言は「辞退する枚数」 */
     if(q>1){
-      control=`<div class="tfDecline"><div class="tfDeclineLabel">何枚辞める？</div>
+      control=`<div class="tfDecline"><div class="tfDeclineLabel">辞退する枚数</div>
         <div class="tfStepper">
-          <button type="button" class="tfStepBtn" ${dq<=0?'disabled':''} onclick="setDeclineQty('${a.id}',${i},${dq-1})" aria-label="辞める枚数を減らす">−</button>
+          <button type="button" class="tfStepBtn" ${dq<=0?'disabled':''} onclick="setDeclineQty('${a.id}',${i},${dq-1})" aria-label="辞退する枚数を減らす">−</button>
           <span class="tfDeclineCount">${dq}<small>枚</small></span>
-          <button type="button" class="tfStepBtn" ${dq>=q?'disabled':''} onclick="setDeclineQty('${a.id}',${i},${dq+1})" aria-label="辞める枚数を増やす">＋</button>
+          <button type="button" class="tfStepBtn" ${dq>=q?'disabled':''} onclick="setDeclineQty('${a.id}',${i},${dq+1})" aria-label="辞退する枚数を増やす">＋</button>
         </div>
-        <div class="tfDeclineState">${dq?`辞める ${dq}枚 ／ 買取 ${bq}枚`:`買取 ${q}枚（辞める分なし）`}</div>
+        <div class="tfDeclineState">${dq?`辞退 ${dq}枚 ／ 買取 ${bq}枚`:`買取 ${q}枚（辞退なし）`}</div>
         <div class="row" style="justify-content:center">
-          ${dq<q?`<button type="button" class="btn tfSubBtn" onclick="setDeclineQty('${a.id}',${i},${q})">全部辞める</button>`:''}
-          ${dq>0?`<button type="button" class="btn tfSubBtn" onclick="setDeclineQty('${a.id}',${i},0)">全部買取に戻す</button>`:''}
+          ${dq<q?`<button type="button" class="btn tfSubBtn" onclick="setDeclineQty('${a.id}',${i},${q})">全枚辞退</button>`:''}
+          ${dq>0?`<button type="button" class="btn tfSubBtn" onclick="setDeclineQty('${a.id}',${i},0)">買取に戻す</button>`:''}
         </div></div>`;
     }else{
       control=dq
-        ?`<div class="tfDecline"><div class="tfDeclinedBadge">辞める（返却）</div>
+        ?`<div class="tfDecline"><div class="tfDeclinedBadge">辞退（返却）</div>
           <button type="button" class="btn tfSubBtn" onclick="setReturnItem('${a.id}',${i},null,undefined,{preserveScroll:true})">買取に戻す</button></div>`
-        :`<div class="tfDecline"><button type="button" class="btn tfDeclineBtn" onclick="setReturnItem('${a.id}',${i},'返送待ち',undefined,{preserveScroll:true})">このカードを辞める</button></div>`;
+        :`<div class="tfDecline"><button type="button" class="btn tfDeclineBtn" onclick="setReturnItem('${a.id}',${i},'返送待ち',undefined,{preserveScroll:true})">このカードを辞退する</button></div>`;
     }
   }
   const shownQty=q; /* §261 確認画面でも全枚数を出し、やめる分・買取分が分かる形 */
@@ -7727,7 +7728,7 @@ function tabletCardHtml(a,x,i,mode){
       <div class="tfName">${esc(x.name)}${esc(kindLabel(it))}${x.grade?` <span class="tfGrade">状態 ${esc(x.grade)}</span>`:''}</div>
       ${x.note?`<div class="tfNote">備考：${esc(x.note)}</div>`:''}
       <div class="tfPriceRow"><span>1枚 ${yen(unit)}${itemTaxExcl(a,it)?'（税別）':''}</span><span>× ${shownQty}枚</span><b>${yen(unit*shownQty)}</b></div>
-      ${dq>0?`<div class="tfBuyLine">${bq>0?`買取分：1枚 ${yen(unit)} × ${bq}枚 ＝ <b>${yen(unit*bq)}</b>`:'全部やめる分です（合計に入りません）'}</div>`:''}
+      ${dq>0?`<div class="tfBuyLine">${bq>0?`買取分：1枚 ${yen(unit)} × ${bq}枚 ＝ <b>${yen(unit*bq)}</b>`:'全枚辞退（合計に含まれません）'}</div>`:''}
       ${control}
     </div></div>`;
 }
@@ -7812,18 +7813,18 @@ function renderTabletFlow(){
   const stage=tabletFlow.stage;
   let body='';
   if(stage==='result'){
-    body=`<p class="tfLead">査定結果です。辞めるカードがあれば、何枚辞めるかタップで選んでください。画像を押すと大きく表示されます。</p>
+    body=`<p class="tfLead">査定結果です。辞退されるカードがございましたら、辞退する枚数をお選びください。画像を押すと大きく表示されます。</p>
       <div class="tfGrid">${(a.assessmentItems||[]).map((x,i)=>tabletCardHtml(a,x,i,'result')).join('')}</div>
-      <div class="tfFooter"><div class="tfTotal">お支払い額 <b>${yen(t.payable)}</b>${t.declQty?`<span class="tfDeclineTotal">（辞める ${t.declQty}枚・−${yen(t.declAmt)}を除く）</span>`:''}</div>
+      <div class="tfFooter"><div class="tfTotal">お支払い額 <b>${yen(t.payable)}</b>${t.declQty?`<span class="tfDeclineTotal">（辞退 ${t.declQty}枚・−${yen(t.declAmt)}を除く）</span>`:''}</div>
       <label style="font-size:19px;font-weight:800;display:block;margin:14px 0;padding:16px;border:2px solid var(--line);border-radius:12px;text-align:left"><input type="checkbox" id="tfSheetShopName" style="width:auto;transform:scale(1.6);margin-right:10px" ${tabletFlow.shopName!==false?'checked':''} onchange="tabletFlow.shopName=this.checked"> 明細・承諾書にショップ名を出す（外すとショップ名なし）</label>
       <div class="tfBtnRow"><button type="button" class="btn tfBigBtn" onclick="closeTabletFlow()">← 戻る</button>
       <button type="button" class="btn green tfBigBtn" onclick="tabletGoConfirm()">確認</button></div></div>`;
   }else if(stage==='confirm'){
     /* §261 確認画面でもやめるカード・何枚やめるかを選べる。やめた分も消さずに表示し、戻せる */
     const remain=(a.assessmentItems||[]).filter(x=>assessBuyQty(x)>0);
-    body=`<p class="tfLead">${remain.length?'買取金額の確認です。やめるカードがあれば、何枚やめるかタップで選んでください。やめた分は合計から外れます。':'買取する物が無くなりました。やめた分は全部返します。買取に戻す場合は「全部買取に戻す」を押してください。'}</p>
+    body=`<p class="tfLead">${remain.length?'買取金額の確認です。辞退されるカードがございましたら、辞退する枚数をお選びください。辞退分は合計に含まれません。':'買取する物が無くなりました。辞退分は全てお返しします。買取に戻す場合は「買取に戻す」を押してください。'}</p>
         <div class="tfGrid">${(a.assessmentItems||[]).map((x,i)=>tabletCardHtml(a,x,i,'confirm')).join('')}</div>
-        <div class="tfFooter"><div class="tfTotal">お支払い額 <b>${yen(t.payable)}</b>${t.declQty?`<span class="tfDeclineTotal">（やめる ${t.declQty}枚・−${yen(t.declAmt)}を除く）</span>`:''}</div>
+        <div class="tfFooter"><div class="tfTotal">お支払い額 <b>${yen(t.payable)}</b>${t.declQty?`<span class="tfDeclineTotal">（辞退 ${t.declQty}枚・−${yen(t.declAmt)}を除く）</span>`:''}</div>
         <div class="tfBtnRow"><button type="button" class="btn tfBigBtn" onclick="tabletSetStage('result')">← 戻る</button>
         ${remain.length?"<button type=\"button\" class=\"btn green tfBigBtn\" onclick=\"tabletSetStage('paper')\">完了</button>"
           :"<button type=\"button\" class=\"btn green tfBigBtn\" onclick=\"tabletGoReturnCheck()\">身分証確認・返却へ</button>"}</div></div>`;
@@ -8098,7 +8099,7 @@ function adminFinalCheckHtml(a,ctx){
   if(!canPaper&&!accepted&&!decl.length&&!nothing)return '';
   const checkedN=decl.filter(x=>x.returnStatus==='返送済み').length;
   const checks=decl.length?`<div style="background:#fff7e6;border:1px solid #e5c07b;border-radius:8px;padding:10px;margin-top:8px">
-    <b>辞めるカードを返しましたか？</b><br><span class="mut">全部返したら「全部返却した」だけでOKです（チェック不要）。1つずつ確認したいときだけチェックしてください。チェックだけでは確定・移動しません。</span>
+    <b>辞退カードを返しましたか？</b><br><span class="mut">全部返したら「全部返却した」だけでOKです（チェック不要）。1つずつ確認したいときだけチェックしてください。チェックだけでは確定・移動しません。</span>
     ${ctx!=='wiz'||nothing?`<button type="button" class="btn green" id="retAllBtn-${ctx}-${a.id}" style="width:100%;font-size:21px;padding:16px;font-weight:800;margin:10px 0" onclick="returnAllAndConfirm('${ctx}','${a.id}')">全部返却した</button>`:''}
     ${assessPhotoNoteHtml(a,true)}
     ${decl.map(x=>`<label class="retCheckRow" for="retCheck-${ctx}-${a.id}-${x._i}"><input type="checkbox" id="retCheck-${ctx}-${a.id}-${x._i}" class="retCheck-${ctx}-${a.id}" data-idx="${x._i}" ${x.returnStatus==='返送済み'?'checked':''} onchange="onReturnCheckTap(this,'${ctx}','${a.id}')"><span class="retCheckText">${esc(x.name)}${x.grade?`（状態${esc(x.grade)}）`:''} × ${assessDeclineQty(x)}枚 を返した</span></label>`).join('')}
@@ -10409,7 +10410,7 @@ function storeStepsHtml(a){
   else if((a.assessmentItems||[]).length)cur=2;
   else cur=1;
   const labels=['受付','査定','査定結果','辞める選択','確認・サイン','完了'];
-  const hint={1:'番号札を渡して、査定するカードを追加してください',2:'カードを追加して状態・査定額を入れ、「査定を保存して提示する」を押してください',3:'タブレットで査定結果を見せ、辞めるカードと枚数を選んでもらってください',4:'「確認」を押すと辞めた分が消えて残りだけが表示されます',5:'明細の紙いる/いらないを選んで、タブレット画面にサインをもらってください。買取する物が無い場合は身分証を確認して返却完了にしてください',6:'完了しています'}[cur];
+  const hint={1:'番号札を渡して、査定するカードを追加してください',2:'カードを追加して状態・査定額を入れ、「査定を保存して提示する」を押してください',3:'タブレットで査定結果を見せ、辞退するカードと枚数を選んでもらってください',4:'「確認」を押すと辞退分が消えて残りだけが表示されます',5:'明細の紙いる/いらないを選んで、タブレット画面にサインをもらってください。買取する物が無い場合は身分証を確認して返却完了にしてください',6:'完了しています'}[cur];
   return `<div style="margin:8px 0"><div class="row" style="gap:4px;flex-wrap:nowrap;overflow-x:auto">`+
     labels.map((label,i)=>{
       const n=i+1, done=n<cur, now=n===cur;
@@ -10421,7 +10422,7 @@ function assessForm(a,prefix){
   const p=prefix||'';
   const addItemsHtml=addAppItemsHtml(a,p);
   const rankNote=a.memberRankBonusPercent?`<p class="mut">会員ランク「${esc(a.memberRank||'')}」の買取アップ率 +${a.memberRankBonusPercent}% は、査定保存時に返送分を除く査定合計へ自動加算されます。査定額はアップ前の金額で入力してください。</p>`:'';
-  const flowNote=a.totalAmount!=null?`<p class="mut">査定が終わったら「タブレットで見せる」を押してください。査定結果の表示・辞める枚数の選択・確認・明細の紙いる/いらない・サインまでタブレットで完結します。全部辞める場合はサイン不要で、身分証を確認して返却完了にしてください。</p>`:'';
+  const flowNote=a.totalAmount!=null?`<p class="mut">査定が終わったら「タブレットで見せる」を押してください。査定結果の表示・辞退する枚数の選択・確認・明細の紙いる/いらない・サインまでタブレットで完結します。全て辞退する場合はサイン不要で、身分証を確認して返却完了にしてください。</p>`:'';
   if(!a.assessmentItems.length)return storeStepsHtml(a)+addItemsHtml+rankNote+flowNote+'<p class="mut">明細がまだありません。上の「査定するカードを追加」からカードを追加してください。</p>';
   const gradeOf=(x,i)=>(assessDrafts[a.id]&&assessDrafts[a.id][i]&&assessDrafts[a.id][i].grade)||x.grade||'';
   /* 空の下書きでサーバーの値（査定額・備考）を消して表示しない（§110：古いフォーム対策） */
@@ -10446,17 +10447,17 @@ function assessForm(a,prefix){
       <div class="row" style="margin-top:4px"><button type="button" class="btn" style="padding:6px 10px" onclick="fullPrice('${a.id}',${i},'${p}')">満額</button>
       ${i>0?`<button type="button" class="btn" style="padding:6px 10px" onclick="copyPrevAssess('${a.id}','${p}',${i})">前と同じ</button>`:''}</div></td>
     <td style="white-space:nowrap">${(()=>{const dq=assessDeclineQty(x),bq=assessBuyQty(x),q=assessQty(x);
-      if(q>1&&x.returnStatus!=='返送済み')return `<b>何枚辞める？</b><div data-decline-stepper tabindex="-1" style="display:flex;align-items:center;gap:6px;margin:4px 0">`+
+      if(q>1&&x.returnStatus!=='返送済み')return `<b>辞退する枚数</b><div data-decline-stepper tabindex="-1" style="display:flex;align-items:center;gap:6px;margin:4px 0">`+
         `<button type="button" data-return-btn id="dqMinus-${p}${a.id}-${i}" class="btn" style="padding:10px 16px;font-size:20px" ${dq<=0?'disabled':''} onclick="setDeclineQty('${a.id}',${i},${dq-1})">−</button>`+
-        `<span style="display:inline-flex;align-items:center;gap:2px"><input type="number" inputmode="numeric" pattern="[0-9]*" min="0" max="${q}" step="1" id="dq-${p}${a.id}-${i}" data-decline-qty-input="${a.id}-${i}" value="${dq}" aria-label="辞める枚数（0〜${q}枚、数字で入力できます）" style="width:64px;margin:0;padding:8px 4px;font-size:20px;font-weight:700;text-align:center" onfocus="this.select()" onchange="setDeclineQtyInput('${a.id}',${i},this)" onkeydown="declineQtyKey(event,'${a.id}',${i},this)"><b>枚</b></span>`+
+        `<span style="display:inline-flex;align-items:center;gap:2px"><input type="number" inputmode="numeric" pattern="[0-9]*" min="0" max="${q}" step="1" id="dq-${p}${a.id}-${i}" data-decline-qty-input="${a.id}-${i}" value="${dq}" aria-label="辞退する枚数（0〜${q}枚、数字で入力できます）" style="width:64px;margin:0;padding:8px 4px;font-size:20px;font-weight:700;text-align:center" onfocus="this.select()" onchange="setDeclineQtyInput('${a.id}',${i},this)" onkeydown="declineQtyKey(event,'${a.id}',${i},this)"><b>枚</b></span>`+
         `<button type="button" data-return-btn id="dqPlus-${p}${a.id}-${i}" class="btn" style="padding:10px 16px;font-size:20px" ${dq>=q?'disabled':''} onclick="setDeclineQty('${a.id}',${i},${dq+1})">＋</button></div>`+
-        `<span class="${dq?'badge stop':'mut'}">${dq?`辞める ${dq}枚／買取 ${bq}枚`:`買取 ${q}枚（辞める分なし）`}</span><br>`+
-        (dq<q?`<button type="button" data-return-btn id="dqAll-${p}${a.id}-${i}" class="btn" style="padding:8px 10px;margin-top:4px" onclick="setDeclineQty('${a.id}',${i},${q})">全部辞める</button>`:'')+
+        `<span class="${dq?'badge stop':'mut'}">${dq?`辞退 ${dq}枚／買取 ${bq}枚`:`買取 ${q}枚（辞退なし）`}</span><br>`+
+        (dq<q?`<button type="button" data-return-btn id="dqAll-${p}${a.id}-${i}" class="btn" style="padding:8px 10px;margin-top:4px" onclick="setDeclineQty('${a.id}',${i},${q})">全枚辞退</button>`:'')+
         (dq>0?`<button type="button" data-return-btn id="dqReturned-${p}${a.id}-${i}" class="btn" style="padding:8px 10px;margin-top:4px" onclick="setReturnItem('${a.id}',${i},'返送済み',undefined,{preserveScroll:true})">返却済み</button>`:'');
       return (dq?`<span class="badge stop">${assessDeclineLabel(x)}（${x.returnStatus}）</span><br>`:'<span class="mut">買取対象</span><br>')+
-        (x.returnStatus!=='返送待ち'?`<button type="button" data-return-btn id="dqDecline-${p}${a.id}-${i}" class="btn" style="padding:8px 10px" onclick="setReturnItem('${a.id}',${i},'返送待ち',undefined,{preserveScroll:true})">辞める</button>`:'')+
+        (x.returnStatus!=='返送待ち'?`<button type="button" data-return-btn id="dqDecline-${p}${a.id}-${i}" class="btn" style="padding:8px 10px" onclick="setReturnItem('${a.id}',${i},'返送待ち',undefined,{preserveScroll:true})">辞退</button>`:'')+
         (x.returnStatus==='返送待ち'?`<button type="button" data-return-btn id="dqReturned-${p}${a.id}-${i}" class="btn" style="padding:8px 10px" onclick="setReturnItem('${a.id}',${i},'返送済み',undefined,{preserveScroll:true})">返却済み</button>`:'')+
-        (x.returnStatus?`<button type="button" data-return-btn id="dqBack-${p}${a.id}-${i}" class="btn" style="padding:8px 10px" onclick="setReturnItem('${a.id}',${i},null,undefined,{preserveScroll:true})">${q>1?'全部買取に戻す':'買取に戻す'}</button>`:'');
+        (x.returnStatus?`<button type="button" data-return-btn id="dqBack-${p}${a.id}-${i}" class="btn" style="padding:8px 10px" onclick="setReturnItem('${a.id}',${i},null,undefined,{preserveScroll:true})">${q>1?'買取に戻す':'買取に戻す'}</button>`:'');
     })()}</td>
     </tr>`;
   }).join('');
@@ -12906,7 +12907,7 @@ function quickSyncInfo(){
   const invReg=document.getElementById('quickInvoiceRegNumber'); if(invReg)quickInfo.invoiceRegNumber=invReg.value;
   quickSyncOptional();
 }
-/* §263 ちょっとだけ買取も郵便番号を打ったら住所が自動で入る（都道府県・市区町村・町名まで。番地は手入力） */
+/* §263・§269 ちょっとだけ買取も郵便番号を打ったら住所が自動で入る（都道府県と市区町村・町名まで。番地欄は番地だけ手入力） */
 let quickPostalLookupDigits='';
 window.quickPostalInput=()=>{quickSyncInfo();updateQuickTotal();quickLookupPostal(false);};
 window.quickLookupPostal=async(force)=>{
@@ -12927,18 +12928,19 @@ window.quickLookupPostal=async(force)=>{
     const hit=j&&Array.isArray(j.results)&&j.results[0];
     if(!hit){quickPostalLookupDigits='';if(msgEl)msgEl.textContent='住所が見つかりませんでした。都道府県・市区町村・番地を手入力してください。';return;}
     const pref=document.getElementById('quickCustPref'); if(pref)pref.value=hit.address1||'';
-    const city=document.getElementById('quickCustCity'); if(city)city.value=hit.address2||'';
+    /* §269 町名（地区名）は市区町村・町名欄へ。番地欄には入れない */
+    const city=document.getElementById('quickCustCity'); if(city)city.value=(hit.address2||'')+(hit.address3||'');
     const line=document.getElementById('quickCustLine');
     if(line){
       let rest=line.value.trim();
       const prevTown=line.dataset.postalTown||'';
       if(prevTown&&rest.startsWith(prevTown))rest=rest.slice(prevTown.length);
       else if(hit.address3&&rest.startsWith(hit.address3))rest=rest.slice(hit.address3.length);
-      line.value=(hit.address3||'')+rest;
-      line.dataset.postalTown=hit.address3||'';
+      line.value=rest;
+      delete line.dataset.postalTown;
     }
     quickSyncInfo(); updateQuickTotal();
-    if(msgEl)msgEl.textContent='住所を自動入力しました。番地（丁目・番地・号）の続きを入力してください。';
+    if(msgEl)msgEl.textContent='住所を自動入力しました。番地欄に番地（丁目・番地・号）だけを入力してください。';
     if(line)line.focus();
   }catch(e){quickPostalLookupDigits='';if(msgEl)msgEl.textContent='住所検索ができませんでした。都道府県・市区町村・番地を手入力してください。';}
 };
@@ -12956,7 +12958,7 @@ function quickValidateRows(){
     if(!Number.isInteger(Number(r.qty))||Number(r.qty)<1||Number(r.qty)>999){msg('「'+r.name.trim()+'」の個数は1〜999の整数で入力してください');return null;}
     if(String(r.price).trim()===''||!Number.isInteger(Number(r.price))||Number(r.price)<0){msg('「'+r.name.trim()+'」の金額は0円以上の整数で入力してください');return null;}
   }
-  if(!rows.some(r=>quickBuyQty(r)>0)){msg('全部やめる分になっています。買取するカードを残してください');return null;}
+  if(!rows.some(r=>quickBuyQty(r)>0)){msg('全て辞退になっています。買取するカードを残してください');return null;}
   if(!(quickTotal()>0)){msg('合計が0円のため買取できません。金額を入力してください');return null;}
   return rows;
 }
@@ -12966,7 +12968,7 @@ window.quickConfirm=()=>{ /* 「これだけ」と決まったら確定→お客
   quickStage='confirm'; renderQuickBuyback(); window.scrollTo(0,0);
 };
 window.quickBackToInput=()=>{quickSyncInfo();quickSyncSignature();quickStage='input';renderQuickBuyback();window.scrollTo(0,0);};
-window.quickToInfo=()=>{if(!quickRows.some(r=>String(r.name||'').trim()&&quickBuyQty(r)>0)){msg('全部やめる分になっています。買取するカードを残してください');return;}if(!(quickTotal()>0)){msg('合計が0円のため進めません。やめる分を戻すか、金額を直してください');return;}quickStage='info';renderQuickBuyback();window.scrollTo(0,0);};
+window.quickToInfo=()=>{if(!quickRows.some(r=>String(r.name||'').trim()&&quickBuyQty(r)>0)){msg('全て辞退になっています。買取するカードを残してください');return;}if(!(quickTotal()>0)){msg('合計が0円のため進めません。辞退分を戻すか、金額を直してください');return;}quickStage='info';renderQuickBuyback();window.scrollTo(0,0);};
 window.quickSetDecline=(i,n)=>{const r=quickRows[i];if(!r)return;r.declineQty=Math.min(quickRowQty(r),Math.max(0,Math.floor(Number(n)||0)));renderQuickBuyback();}; /* §261 確認画面で何枚やめるか選ぶ */
 window.quickBackToInfo=()=>{quickSyncInfo();quickSyncSignature();quickStage='info';renderQuickBuyback();window.scrollTo(0,0);};
 window.quickToSign=()=>{quickSyncInfo();if(quickInfoRequired()){const miss=quickMissingInfo().filter(x=>!x.startsWith('本人確認')&&!x.startsWith('適格請求書')); /* §264 氏名・カナも必須。適格請求書の選択は手順4 */if(miss.length){msg('必要な項目を全て書いてからサインへ進んでください（不足：'+miss.join('・')+'）');updateQuickTotal();return;}}quickStage='sign';renderQuickBuyback();window.scrollTo(0,0);};
@@ -13183,7 +13185,7 @@ function renderQuickBuyback(){
     const allDeclined=!rows.some(o=>quickBuyQty(o.r)>0);
     box.innerHTML='<div class="card">'+quickStepHtml(1)
     +'<h4 style="margin-top:0;font-size:24px">買取金額の確認</h4>'
-    +'<p style="font-size:18px;margin:4px 0 10px">やめるカードがあれば、何枚やめるかタップで選んでください。やめた分は合計から外れます。</p>'
+    +'<p style="font-size:18px;margin:4px 0 10px">辞退されるカードがございましたら、辞退する枚数をお選びください。辞退分は合計に含まれません。</p>'
     +rows.map(({r,i})=>{
       const qty=quickRowQty(r), dq=quickDeclineQty(r), bq=quickBuyQty(r), price=Math.max(0,Math.floor(Number(r.price)||0));
       const allOut=dq>=qty;
@@ -13192,19 +13194,19 @@ function renderQuickBuyback(){
       +'<div style="flex:1;min-width:0"><p style="font-size:21px;font-weight:900;margin:2px 0'+(allOut?';text-decoration:line-through':'')+'">'+esc(r.name.trim())+'</p>'
       +(r.grade?'<p class="mut" style="margin:2px 0;font-size:16px">状態：'+esc(r.grade)+'</p>':'')
       +'<p style="margin:2px 0;font-size:18px">'+yen(price)+' × '+qty+'点</p>'
-      +(dq?'<p style="margin:2px 0;font-size:17px;font-weight:800;color:#c8102e">'+(allOut?'全部やめる分です（合計に入りません）':'やめる '+dq+'点 ／ 買取 '+bq+'点')+'</p>':'')
-      +'<div style="margin-top:10px"><p style="margin:0 0 6px;font-size:17px;font-weight:800">何枚やめる？</p>'
+      +(dq?'<p style="margin:2px 0;font-size:17px;font-weight:800;color:#c8102e">'+(allOut?'全点辞退（合計に含まれません）':'辞退 '+dq+'点 ／ 買取 '+bq+'点')+'</p>':'')
+      +'<div style="margin-top:10px"><p style="margin:0 0 6px;font-size:17px;font-weight:800">辞退する枚数</p>'
       +'<div class="row" style="align-items:center;gap:10px;flex-wrap:wrap">'
-      +'<button type="button" class="btn" style="min-width:58px;min-height:58px;font-size:26px;font-weight:900" '+(dq<=0?'disabled':'')+' onclick="quickSetDecline('+i+','+(dq-1)+')" aria-label="やめる枚数を減らす">−</button>'
+      +'<button type="button" class="btn" style="min-width:58px;min-height:58px;font-size:26px;font-weight:900" '+(dq<=0?'disabled':'')+' onclick="quickSetDecline('+i+','+(dq-1)+')" aria-label="辞退する枚数を減らす">−</button>'
       +'<span style="font-size:26px;font-weight:900;min-width:64px;text-align:center">'+dq+'<small style="font-size:16px">点</small></span>'
-      +'<button type="button" class="btn" style="min-width:58px;min-height:58px;font-size:26px;font-weight:900" '+(dq>=qty?'disabled':'')+' onclick="quickSetDecline('+i+','+(dq+1)+')" aria-label="やめる枚数を増やす">＋</button>'
-      +(dq<qty?'<button type="button" class="btn" style="font-size:16px;padding:12px 14px" onclick="quickSetDecline('+i+','+qty+')">全部やめる</button>':'')
-      +(dq>0?'<button type="button" class="btn" style="font-size:16px;padding:12px 14px" onclick="quickSetDecline('+i+',0)">全部買取に戻す</button>':'')
+      +'<button type="button" class="btn" style="min-width:58px;min-height:58px;font-size:26px;font-weight:900" '+(dq>=qty?'disabled':'')+' onclick="quickSetDecline('+i+','+(dq+1)+')" aria-label="辞退する枚数を増やす">＋</button>'
+      +(dq<qty?'<button type="button" class="btn" style="font-size:16px;padding:12px 14px" onclick="quickSetDecline('+i+','+qty+')">全点辞退</button>':'')
+      +(dq>0?'<button type="button" class="btn" style="font-size:16px;padding:12px 14px" onclick="quickSetDecline('+i+',0)">買取に戻す</button>':'')
       +'</div></div></div>'
       +'<p style="font-size:24px;font-weight:900;margin:0;flex:none'+(allOut?';text-decoration:line-through':'')+'">'+yen(price*bq)+'</p></div>';
     }).join('')
-    +(allDeclined?'<div class="err" style="font-size:18px">全部やめる分になっています。買取するカードを残してください。</div>':'')
-    +'<p style="font-size:34px;font-weight:900;margin:16px 0 4px">合計（お支払い額） '+yen(total)+(declQty?' <span style="font-size:18px;color:#c8102e">（やめる '+declQty+'点・−'+yen(declAmt)+'を除く）</span>':'')+'</p>'
+    +(allDeclined?'<div class="err" style="font-size:18px">全て辞退になっています。買取するカードを残してください。</div>':'')
+    +'<p style="font-size:34px;font-weight:900;margin:16px 0 4px">合計（お支払い額） '+yen(total)+(declQty?' <span style="font-size:18px;color:#c8102e">（辞退 '+declQty+'点・−'+yen(declAmt)+'を除く）</span>':'')+'</p>'
     +'<p class="mut" style="font-size:16px;margin:4px 0">現金でお支払いします。</p>'
     +(need?'<p style="font-size:17px;margin:8px 0">合計が税抜1万円以上のため、サインの前にご住所などの記入をお願いします。お名前と身分証の確認はサインの後です。</p>':'')
     +'<div class="row" style="flex-wrap:wrap;gap:10px;margin-top:16px">'
@@ -13257,8 +13259,8 @@ function renderQuickBuyback(){
     /* §263 郵便番号を打ったら都道府県・市区町村・町名まで自動で入る */
     +'<label>郵便番号 *</label><div class="row"><input id="quickCustPostal" inputmode="numeric" oninput="quickPostalInput()" maxlength="8" placeholder="例：123-4567" autocomplete="postal-code" style="flex:1" value="'+escAttr(quickInfo.postal)+'"><button type="button" class="btn" onclick="quickLookupPostal(true)">住所を自動入力</button></div><div id="quickPostalMsg" class="mut"></div>'
     +'<label>都道府県 *</label><select id="quickCustPref" onchange="quickSyncInfo();updateQuickTotal()">'+prefOptionsHtml(quickInfo.prefecture)+'</select>'
-    +'<label>市区町村 *</label><input id="quickCustCity" oninput="quickSyncInfo();updateQuickTotal()" maxlength="100" autocomplete="off" value="'+escAttr(quickInfo.city)+'">'
-    +'<label>番地 *</label><input id="quickCustLine" oninput="quickSyncInfo();updateQuickTotal()" maxlength="200" autocomplete="off" value="'+escAttr(quickInfo.addressLine)+'">'
+    +'<label>市区町村・町名 *</label><input id="quickCustCity" placeholder="例：姫路市〇〇町" oninput="quickSyncInfo();updateQuickTotal()" maxlength="100" autocomplete="off" value="'+escAttr(quickInfo.city)+'">'
+    +'<label>番地 *</label><input id="quickCustLine" placeholder="例：1-2-3" oninput="quickSyncInfo();updateQuickTotal()" maxlength="200" autocomplete="off" value="'+escAttr(quickInfo.addressLine)+'">'
     +'<label>建物名（任意）</label><input id="quickCustBuilding" oninput="quickSyncInfo()" maxlength="200" autocomplete="off" value="'+escAttr(quickInfo.building)+'">'
     +'<label>職業 *</label>'+occFieldHtml('quickOcc',quickInfo.occupation)
     +'<label>生年月日（年齢）*</label><input id="quickCustBirth" type="date" onchange="quickSyncInfo();quickInput()" value="'+escAttr(quickInfo.birthDate)+'">'
@@ -13386,7 +13388,7 @@ function updateQuickTotal(){
   document.querySelectorAll('#quickRows .quickRow').forEach((el,i)=>{
     const r=quickRows[i]; if(!r)return;
     const lt=el.querySelector('.qLineTotal');
-    if(lt)lt.textContent='小計 '+yen((Math.max(0,Math.floor(Number(r.price)||0)))*quickBuyQty(r))+(quickDeclineQty(r)?'（やめる '+quickDeclineQty(r)+'点を除く）':'');
+    if(lt)lt.textContent='小計 '+yen((Math.max(0,Math.floor(Number(r.price)||0)))*quickBuyQty(r))+(quickDeclineQty(r)?'（辞退 '+quickDeclineQty(r)+'点を除く）':'');
   });
   const tb=document.getElementById('quickTotalBox');
   if(tb)tb.innerHTML='<p style="font-size:28px;font-weight:900;margin:6px 0">合計（お支払い額） '+yen(total)+'</p>'
