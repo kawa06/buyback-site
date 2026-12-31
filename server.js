@@ -7770,6 +7770,11 @@ route('POST', '/api/admin/quick-buyback', async (req, res) => {
   const taxExcluded = total - Math.floor(total * 10 / 110);
   const infoRequired = taxExcluded >= 10000;
   let customer = { name: '', phone: '', email: '', address: '', postal: '', prefecture: '', city: '', addressLine: '', building: '', bank: '', note: '', occupation: '', birthDate: '' };
+  /* §241 税抜1万円未満でも名前などは任意で入れられる（必須にはしない）。
+     入力した分だけ記録と紙に出る。入力しなければ今まで通り空白 */
+  const optCust = (b.customer && typeof b.customer === 'object') ? b.customer : {};
+  const optClean = (v, max) => String(v == null ? '' : v).replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, max);
+  const optionalInfo = { name: optClean(optCust.name, 100), phone: optClean(optCust.phone, 30), note: optClean(optCust.note, 500) };
   let idVisualCheck = null;
   let minor = false;
   let guardianConsentCheckedAt = null;
@@ -7798,10 +7803,11 @@ route('POST', '/api/admin/quick-buyback', async (req, res) => {
       return send(res, 400, { ok: false, code: 'quick-info-required', taxExcluded, infoRequired: true,
         error: '未成年のお客様です。保護者同意書を確認し、「保護者同意書を確認済み」にチェックを付けてから完了してください' });
     if (minor) guardianConsentCheckedAt = new Date().toISOString();
-    customer = { name, phone: '', email: '', address: composeAddress(addr), ...addr, bank: '', note: '', occupation: ledger.occupation, birthDate: ledger.birthDate };
+    customer = { name, phone: optionalInfo.phone, email: '', address: composeAddress(addr), ...addr, bank: '', note: optionalInfo.note, occupation: ledger.occupation, birthDate: ledger.birthDate };
     idVisualCheck = { docType: b.idDocType, checkedAt: new Date().toISOString(),
       checkedBy: (req.adminActor && req.adminActor.name) || '' };
   }
+  if (!infoRequired) customer = { ...customer, ...optionalInfo };
   /* 承諾書・サインは任意（海斗「買取承諾書などもいらない？」）：無くても完了できる。
      タブレットでサインをもらった場合だけ送られてきて、記録に残る */
   let signatureParsed = null;
@@ -7871,7 +7877,7 @@ route('POST', '/api/admin/quick-buyback', async (req, res) => {
     && cashPayoutAmount > 0
     && !db.cashEntries.some((e) => e.type === 'buyback-payout' && e.applicationId === app.id);
   req.adminLogNote = 'ちょっとだけ買取完了（' + number + '／合計' + total.toLocaleString('ja-JP') + '円／'
-    + (infoRequired ? '税抜1万円以上・本人確認記録あり' : '税抜1万円未満・情報なし') + '）';
+    + (infoRequired ? '税抜1万円以上・本人確認記録あり' : (optionalInfo.name || optionalInfo.phone || optionalInfo.note) ? '税抜1万円未満・任意入力あり' : '税抜1万円未満・情報なし') + '）';
   send(res, 200, { ok: true, drawerKickQueued: !!drawerJob, cashDenominationPrompt, cashPayoutAmount,
     taxExcluded, infoRequired, application: { ...app, payableAmount: payableAmount(app) } });
 });
