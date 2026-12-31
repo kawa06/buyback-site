@@ -257,6 +257,8 @@ main{max-width:960px;margin:0 auto;padding:16px}
 .cardGrid .row .btn{flex:1 1 100%;padding:7px 4px;font-size:13px;min-height:38px}
 }
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
+.miniBadge{display:inline-block;background:#eef;border:1px solid #99b;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:700}
+.miniBadge.danger{background:#fdecea;border-color:#c66;color:#7a1010}
 .badge{display:inline-block;background:#ffe9a8;border:1px solid #d9a400;color:#6b5200;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:700;margin:2px 2px 6px 0}
 .badge.stop{background:#f6d5d5;border-color:#c66;color:#7a1010}
 .price{font-size:20px;font-weight:800}
@@ -1020,6 +1022,7 @@ tr.memberHit td{background:var(--acc-soft)}
   </div>
   <nav id="adminNav">
     <button data-t="aSecMembers">店頭受付・査定</button>
+    <button data-t="aSecQuick">ちょっとだけ買取</button>
     <button data-t="aSecApps">申込一覧 <span id="aQueueBadge"></span></button>
     <button data-t="aSecCards">カード管理</button>
     <button data-t="aSecPriceSheet">買取表画像</button>
@@ -1027,6 +1030,9 @@ tr.memberHit td{background:var(--acc-soft)}
     <button data-t="aSecAnalytics">買取集計</button>
     <button data-t="aSecPayments">振込待ち一覧</button>
     <button data-t="aSecReturns">返送一覧</button>
+    <button data-t="aSecShelves">棚</button>
+    <button data-t="aSecPunch">出勤・退勤</button>
+    <button data-t="aSecShift">シフト表</button>
     <button data-t="aSecIdVerify">本人確認 <span id="aIdvBadge"></span></button>
     <button data-t="aSecInquiries">お問い合わせ <span id="aInqBadge"></span></button>
     <button data-t="aSecCoupons">クーポン（作る・配る）</button>
@@ -1382,6 +1388,7 @@ tr.memberHit td{background:var(--acc-soft)}
     <div id="adminAuth"></div>
     <div id="adminBody" class="hidden">
       <div class="card hidden" id="adminDeviceAlertBanner" style="border:2px solid #d90429;background:#fff5f5"></div>
+      <div class="card hidden" id="adminPaydayBanner" style="border:2px solid #b26a00;background:#fff8e1"></div>
       <div class="card hidden" id="adminActorBanner" style="border:2px solid #222;display:flex;align-items:center;gap:10px;flex-wrap:wrap"></div>
       <!-- 会員／商品バーコードの共通読み取り欄：M始まり=会員（詳細・店頭査定へ）、C始まり=商品（カード編集へ）。
            USB／Bluetoothバーコードリーダーはキーボード入力＋Enterとして届く -->
@@ -1647,8 +1654,58 @@ tr.memberHit td{background:var(--acc-soft)}
       <p class="mut">郵送買取で返送が必要な申込がここに集まります（店頭買取の返却は店頭の手順で完了するため、ここには出ません）。「どのカードを何枚返送するか」が申込ごとに分かります。返送料はお客様のご負担です。着払いで返送し、実際に返送したら明細ごとに「返送済みにする」を押してください（返送料を査定額・お支払い額から差し引くことはありません）。支払いが完了した申込でも、返送待ちが残っていればここに表示されます。</p>
       <div id="aReturns"></div>
       </div>
+      <div id="aSecShelves">
+      <h3>棚（買取した物の保管場所）</h3>
+      <p class="mut">棚ごとに「PSA専用」「素体専用」のような専用区分を決められます。買取が完了した物は、完了直後の画面か、下の「棚未定」一覧から順番に棚へ入れられます（後回しにしても棚未定に残ります）。おすすめは明細の種類に合う専用棚で、決めるのは人です。</p>
+      <div id="shelfBody"><p class="mut">読み込み中…</p></div>
+      </div>
+      <div id="aSecQuick">
+      <h3>ちょっとだけ買取</h3>
+      <p class="mut">会員バーコード・会員登録なしで、物と金額だけ入れて現金でその場で完了できます。番号札・受付・査定待ちはありません。完了後は通常の買取記録として残り、在庫と棚入れにつながります。</p>
+      <p class="mut"><b>合計が税抜1万円未満</b>は物と金額だけで完了できます。<b>税抜1万円以上</b>のときだけ、氏名・住所・職業・生年月日と身分証の目視確認が必要です（会員登録は不要）。承諾書・サインは任意です。買取金額の明細はいつも通り印刷できます。</p>
+      <div id="quickBody"></div>
+      </div>
+      <div id="aSecPunch">
+      <h3>出勤・退勤（打刻）</h3>
+      <p class="mut">この画面で店員バーコード（名札）を読み取ると、その人の名前と今の状態が出ます。出てきた大きなボタンを押すと打刻が確定します。<b>他の画面で読み取ったときは今までどおり担当の切り替えだけで、打刻にはなりません。</b>バーコードだけではログインできません（先に管理ログインが必要です）。</p>
+      <div class="card" style="text-align:center;padding:24px 16px">
+        <p style="font-size:26px;font-weight:800;margin:8px 0">店員バーコードを読み取ってください</p>
+        <input id="punchScanInput" placeholder="読み取れないときはコードを入力してEnter" autocomplete="off" style="max-width:460px;font-size:17px;padding:12px;text-align:center">
+        <div id="punchResult" style="margin-top:16px"></div>
+      </div>
+      </div>
+      <div id="aSecShift">
+      <h3>シフト表</h3>
+      <p class="mut">月ごとの勤務予定と、打刻の実績（開始・終了・休憩分）を並べて見られます。予定と実績の差（遅刻・早上がり・残業）も出ます。給料の金額はここには出ません。勤務予定はオーナーが入れ、スタッフは自分の希望休だけ入れられます。</p>
+      <div class="row" style="align-items:center;flex-wrap:wrap">
+        <button type="button" class="btn" id="shiftPrevMonth">◀ 前の月</button>
+        <input type="month" id="shiftMonth" style="width:auto;margin:0">
+        <button type="button" class="btn" id="shiftNextMonth">次の月 ▶</button>
+        <button type="button" class="btn" id="shiftCopyBtn">コピー</button>
+        <button type="button" class="btn" id="shiftPrintBtn">印刷</button>
+      </div>
+      <div id="shiftLegend" style="margin:8px 0"></div>
+      <div id="shiftCalendar"><p class="mut">読み込み中…</p></div>
+      <div class="card" id="shiftEditCard" style="margin-top:14px">
+        <h4 id="shiftEditTitle" style="margin-top:0">予定を入れる</h4>
+        <p class="mut" id="shiftEditNote"></p>
+        <label>日付</label><input type="date" id="shiftDate">
+        <label>スタッフ</label><select id="shiftStaff"></select>
+        <label>種類</label><select id="shiftType"><option value="work">勤務予定</option><option value="off">希望休</option></select>
+        <label>開始</label><input type="time" id="shiftStart" value="10:00">
+        <label>終了</label><input type="time" id="shiftEnd" value="19:00">
+        <label>休憩（分）</label><input type="number" id="shiftBreak" min="0" value="60">
+        <label>メモ</label><input id="shiftNote" maxlength="200">
+        <div class="row">
+          <button type="button" class="btn primary" id="shiftSaveBtn">予定を保存</button>
+          <button type="button" class="btn danger hidden" id="shiftDeleteBtn">削除</button>
+          <button type="button" class="btn" id="shiftClearBtn">新規入力に戻す</button>
+        </div>
+      </div>
+      </div>
       <div id="aSecMembers">
       <h3>お客様（会員）一覧・店頭査定</h3>
+      <button type="button" id="quickBuybackEntryBtn" class="btn primary" style="width:100%;font-size:22px;font-weight:900;padding:20px;margin:8px 0 14px" onclick="showAdminSec('aSecQuick')">ちょっとだけ買取（会員バーコードなしで物と金額だけ）</button>
       <div class="card">
         <label>会員番号で検索</label>
         <div class="row">
@@ -1830,6 +1887,10 @@ tr.memberHit td{background:var(--acc-soft)}
       <div class="card" id="maintenanceBox"><p class="mut">読み込み中…</p></div>
 <h3>スタッフ管理ログイン</h3>
       <div class="card" id="staffAdminBox"><p class="mut">読み込み中…</p></div>
+<div id="payrollWrap" class="hidden">
+<h3>給料管理（オーナーのみ）</h3>
+      <div class="card" id="payrollBox"><p class="mut">読み込み中…</p></div>
+      </div>
             <h3>パスワード変更</h3>
       <div class="card">
         <label>現在のパスワード</label><input id="pwCur" type="password">
@@ -2095,6 +2156,7 @@ function ledgerMissingClient(o){
   return missing;
 }
 function ledgerBadgeHtml(a){
+  if(a&&a.quickBuyback&&!a.quickInfoRequired)return ' <span class="badge">ちょっとだけ買取（税抜1万円未満・情報なし）</span>';
   const missing=ledgerMissingClient(ledgerOfApp(a));
   return missing.length?` <span class="badge stop">職業・生年月日 未記録（${esc(missing.join('・'))}）</span>`:'';
 }
@@ -2107,6 +2169,7 @@ function minorMismatchText(a){
   return '';
 }
 function invoiceIssuerBadgeHtml(a){
+  if(a&&a.quickBuyback&&!a.quickInfoRequired)return '';
   if(a.invoiceIssuer===true)return ' <span class="badge">適格事業者</span>';
   if(a.invoiceIssuer==null)return ' <span class="badge stWait">適格事業者 未確認</span>';
   return '';
@@ -3784,7 +3847,7 @@ const STAFF_PERMISSION_DEFS=[['assess','受付・査定'],['finalize','確定・
 /* §209 店頭受付・申込一覧・履歴は申込/会員の個人情報を扱うため、
    受付・査定／確定・支払い／返却・返送／取引記録のどれかがあるスタッフだけ
    （サーバー overview の絞り込みと同じ条件。配列はどれか1つで可） */
-const PERM_SECTIONS={aSecPriceSheet:'pricesheet',aSecCards:'cards',aSecInquiries:'messages',aSecNotices:'notices',aSecIdVerify:'idcheck',aSecCoupons:'coupons',aSecReturns:'returns',aSecPayments:'finalize',aSecAnalytics:'analytics',aSecMembers:['assess','finalize','returns','records'],aSecApps:['assess','finalize','returns','records'],aSecHistory:['assess','finalize','returns','records']};
+const PERM_SECTIONS={aSecQuick:'finalize',aSecShelves:['assess','finalize'],aSecPriceSheet:'pricesheet',aSecCards:'cards',aSecInquiries:'messages',aSecNotices:'notices',aSecIdVerify:'idcheck',aSecCoupons:'coupons',aSecReturns:'returns',aSecPayments:'finalize',aSecAnalytics:'analytics',aSecMembers:['assess','finalize','returns','records'],aSecApps:['assess','finalize','returns','records'],aSecHistory:['assess','finalize','returns','records']};
 
 /* スタッフごとの権限（§160）：オーナーは全可。権限がないセクションはメニューから隠し、
    サーバー側でも403で止める（画面だけの制限にしない） */
@@ -3799,6 +3862,8 @@ function applyPermUI(){
     const ok=!need||(Array.isArray(need)?need.some(k=>hasPerm(k)):hasPerm(need));
     b.classList.toggle('hidden',!ok);
   });
+  const quickBtn=document.getElementById('quickBuybackEntryBtn');
+  if(quickBtn)quickBtn.classList.toggle('hidden',!hasPerm('finalize'));
   /* §209 今開いている（開こうとしている）画面が権限で隠れる場合は、
      見える最初の画面へ移す（空の店頭受付画面に着地しないように） */
   try{
@@ -4187,6 +4252,7 @@ async function renderStaffAdmin(){
   const box=document.getElementById('staffAdminBox'); if(!box||!adminData)return;
   const actor=adminData.actor||{role:'owner',name:'オーナー'};
   if(actor.role!=='owner'){
+    const pw=document.getElementById('payrollWrap'); if(pw)pw.classList.add('hidden'); loadPaydayBanner();
     renderDeviceAlertBanner([]);
     box.innerHTML=`<p>ログイン中：<b>${esc(actor.name)}</b>（スタッフ）</p><p class="mut">設定変更・キー・データ削除はオーナーのみできます。あなたができる操作：${STAFF_PERMISSION_DEFS.filter(d=>hasPerm(d[0])).map(d=>esc(d[1])).join('、')||'なし'}。権限の変更はオーナーに頼んでください。</p>`;
     return;
@@ -4194,7 +4260,7 @@ async function renderStaffAdmin(){
   try{
     const logShow=window._staffLogShow||30;
     const r=await api('/api/admin/staff?logLimit='+Math.max(100,logShow),{headers:aHead()});
-    window._staffAdminList=r.staff||[]; window._staffBarcodeState=r;
+    window._staffAdminList=r.staff||[]; window._staffBarcodeState=r; loadPayroll(); loadPaydayBanner();
     renderDeviceAlertBanner(r.deviceAlerts||[]);
     box.innerHTML=`<p class="mut">スタッフは名前とパスワードで管理ログインできます。設定変更・キー（Stripe/Resend/連携/プリンター等）・データ削除はできません。スタッフごとに「権限を設定」から、できる操作を限定できます（既存スタッフは今までどおり日常業務ができます）。</p>
     ${staffBarcodeAdminHtml(r)}
@@ -4871,6 +4937,7 @@ function clearScanGuide(){
 }
 function scanOverlayOpen(){
   if(document.getElementById('couponConfirmOverlay'))return true;
+  if(document.getElementById('shelfAssignOverlay'))return true;
   if(document.getElementById('staffBarcodeOverlay'))return true;
   if(document.getElementById('staffBarcodePasswordOverlay'))return true;
   if(document.getElementById('barcodeZoomOverlay'))return true;
@@ -4885,7 +4952,7 @@ function scanOverlayOpen(){
 }
 function scanDedicatedInput(el){
   if(!el||!el.id)return false;
-  return ['aScanInput','aQueueScanInput','aMemberSearch'].includes(el.id)||el.id.startsWith('cpnScan-');
+  return ['aScanInput','aQueueScanInput','aMemberSearch','punchScanInput'].includes(el.id)||el.id.startsWith('cpnScan-');
 }
 function currentViewName(){
   const sec=document.querySelector('main>section:not(.hidden)');
@@ -5629,7 +5696,7 @@ function adminAssessReadonlyHtml(a){
    履歴（支払い完了）では読み取り専用で査定結果を表示する */
 function adminAppCardHtml(a,interactive){
   return `
-    <div class="card"><b>${a.number}</b> ｜ ${a.method==='store'?'店頭':'郵送'}${a.channel==='admin-store'?'（店頭受付）':''} ｜ ${esc(a.customer.name)}（${esc(a.customer.phone)}）${a.memberNumber?` ｜ 会員番号：${esc(a.memberNumber)}`:''}${a.memberRank?` ｜ 会員ランク：${rankIconHtml(a.memberRankIcon||'')}${esc(a.memberRank)}（買取 +${a.memberRankBonusPercent||0}%）`:''}${a.memberIdVerifyStatus?` ｜ 本人確認：${a.memberIdVerifyStatus==='verified'?'済み':a.memberIdVerifyStatus==='pending'?'確認中':'未確認'}`:''}${a.minor?' ｜ <span class="badge stop">未成年（保護者同意書要確認）</span>':''}${invoiceIssuerBadgeHtml(a)}${ledgerBadgeHtml(a)}${a.recordPrintedAt?` ｜ <span class="mut">取引記録印刷済み（${fmtDate(a.recordPrintedAt)}）</span>`:' ｜ <span class="badge stWait">取引記録未印刷</span>'} ｜ 状態：${a.status}
+    <div class="card"><b>${a.number}</b> ｜ ${a.method==='store'?'店頭':'郵送'}${a.channel==='admin-store'?'（店頭受付）':a.channel==='quick'?'（ちょっとだけ買取）':''} ｜ ${esc(a.customer.name)}（${esc(a.customer.phone)}）${a.memberNumber?` ｜ 会員番号：${esc(a.memberNumber)}`:''}${a.memberRank?` ｜ 会員ランク：${rankIconHtml(a.memberRankIcon||'')}${esc(a.memberRank)}（買取 +${a.memberRankBonusPercent||0}%）`:''}${a.memberIdVerifyStatus?` ｜ 本人確認：${a.memberIdVerifyStatus==='verified'?'済み':a.memberIdVerifyStatus==='pending'?'確認中':'未確認'}`:''}${a.minor?' ｜ <span class="badge stop">未成年（保護者同意書要確認）</span>':''}${invoiceIssuerBadgeHtml(a)}${ledgerBadgeHtml(a)}${a.recordPrintedAt?` ｜ <span class="mut">取引記録印刷済み（${fmtDate(a.recordPrintedAt)}）</span>`:' ｜ <span class="badge stWait">取引記録未印刷</span>'} ｜ 状態：${a.status}
     <br><span class="mut">メール：${esc(a.customer.email||'-')} ｜ 住所：${esc(a.customer.address||'-')} ｜ 振込先：${esc(a.customer.bank||'-')} ｜ 備考：${esc(a.customer.note||'-')} ｜ 申込日時：${fmtDate(a.createdAt)}</span>
     ${(()=>{const lg=ledgerOfApp(a);const age=ageAtDateClient(lg.birthDate,a.paidAt||a.acceptedAt||a.createdAt);const mm=minorMismatchText(a);return `<div class="row" style="margin-top:6px;align-items:center"><span class="mut">職業・生年月日（帳簿）：</span>${occFieldHtml('ledOcc-'+a.id,lg.occupation,'width:150px')}<input id="ledDob-${a.id}" type="date" style="width:170px" value="${escAttr(lg.birthDate)}">${age!=null?`<span class="mut">満${age}歳（取引日時点）</span>`:''}<button type="button" class="btn" onclick="saveAppLedger('${a.id}')">職業・生年月日を記録</button><span id="ledResult-${a.id}"></span></div>${mm?`<div class="err" style="margin-top:6px">${esc(mm)}</div>`:''}${a.minor?`<div class="row" style="margin-top:6px;align-items:center"><label style="margin:0"><input type="checkbox" id="guardianConsent-${a.id}" style="width:auto" ${a.guardianConsentCheckedAt?'checked':''} onchange="saveGuardianConsent('${a.id}',this.checked)"> 保護者同意書を確認済み</label>${a.guardianConsentCheckedAt?`<span class="mut">確認日時：${fmtDate(a.guardianConsentCheckedAt)}</span>`:'<span class="badge stop">同意書未確認（完了に進めません）</span>'}</div>`:''}`;})()}
     <div class="row" style="margin-top:6px;align-items:center"><span class="mut">${esc(invoiceIssuerText(a))}</span><select id="invSel-${a.id}" style="width:auto" onchange="document.getElementById('invReg-${a.id}').classList.toggle('hidden',this.value!=='yes')"><option value="" ${a.invoiceIssuer==null?'selected':''}>未確認</option><option value="no" ${a.invoiceIssuer===false?'selected':''}>適格事業者ではありません</option><option value="yes" ${a.invoiceIssuer===true?'selected':''}>適格事業者です</option></select><input id="invReg-${a.id}" class="${a.invoiceIssuer===true?'':'hidden'}" style="width:190px" placeholder="登録番号 T＋13桁" value="${escAttr(a.invoiceRegNumber||'')}"><button type="button" class="btn" onclick="saveInvoiceIssuer('${a.id}')">適格事業者を記録</button><span id="invResult-${a.id}"></span></div>
@@ -5748,7 +5815,7 @@ function adminAppRowHtml(a,kind){
     ${kind==='history'?`<label style="margin:0" title="取引記録の印刷対象に選択" onclick="event.stopPropagation()"><input type="checkbox" style="width:auto" ${historyRecordSelectedIds.has(a.id)?'checked':''} onchange="toggleHistoryRecordSelection('${a.id}',this.checked)"></label>`:''}
     <span class="compactMain"><span class="compactTitle">${esc(a.number)} ${esc(a.customer?a.customer.name:'')}</span>
     <span class="badge ${appStatusBadgeClass(a.status)}">${esc(a.status)}</span>${a.minor?' <span class="badge stop">未成年（保護者同意書要確認）</span>':''}${invoiceIssuerBadgeHtml(a)}${ledgerBadgeHtml(a)}${!a.recordPrintedAt?' <span class="badge stWait">取引記録未印刷</span>':''}${retWait?` <span class="badge stDo">${a.method==='store'?'返却':'返送'}待ち ${retWait}枚</span>`:''}${unread?' <span class="badge stDo">新着返信あり</span>':''}${assessLockBadgeHtml(a)}<br>
-    <span class="compactSub">${fmtDate(a.createdAt)} ｜ ${a.method==='store'?'店頭':'郵送'}${a.channel==='admin-store'?'（店頭受付）':''} ｜ ${qty}枚${a.memberNumber?` ｜ 会員 ${esc(a.memberNumber)}`:''}</span>${assessPhotoNoteHtml(a)}</span>
+    <span class="compactSub">${fmtDate(a.createdAt)} ｜ ${a.method==='store'?'店頭':'郵送'}${a.channel==='admin-store'?'（店頭受付）':a.channel==='quick'?'（ちょっとだけ買取）':''} ｜ ${qty}枚${a.memberNumber?` ｜ 会員 ${esc(a.memberNumber)}`:''}</span>${assessPhotoNoteHtml(a)}</span>
     <span class="compactAmt">${yen(appRowAmount(a))}</span>
     <span class="compactChev">${open?'▲ 閉じる':'▼ 詳細'}</span></div>
   <div class="compactDetail${open?'':' hidden'}" id="cd-${kind}-${a.id}">${adminAppCardHtml(a,kind!=='history')}</div>`;
@@ -5853,9 +5920,11 @@ window.completePayment=async aid=>{
       const up=await api(`/api/admin/applications/${aid}/photo`,{method:'POST',headers:aHead(),body:JSON.stringify({data})}); photos.push(up.url); }
     if(!photos.length){payMsg(aid,'振込明細などの写真を添付してください（写真がないと完了できません）');return;}
     if(!confirm('振込写真を添付して、この申込を支払い完了にしますか？'))return;
-    await api(`/api/admin/applications/${aid}/complete-payment`,{method:'POST',headers:aHead(),body:JSON.stringify({photos,amount:$('#payamt-'+aid).value})});
-    if(a&&a.method==='store'){await goNextAfterStoreDone(aid,'振込完了を記録しました。');return;}
-    msg('振込完了を記録しました',1); await loadAdmin(); loadPublic(); if(scanMember)await refreshScanDetail();
+    const r=await api(`/api/admin/applications/${aid}/complete-payment`,{method:'POST',headers:aHead(),body:JSON.stringify({photos,amount:$('#payamt-'+aid).value})});
+    await maybeShelfAfterPaid(r.application,async()=>{
+      if(a&&a.method==='store'){await goNextAfterStoreDone(aid,'振込完了を記録しました。');return;}
+      msg('振込完了を記録しました',1); await loadAdmin(); loadPublic(); if(scanMember)await refreshScanDetail();
+    });
   }catch(e){payMsg(aid,'振込完了に失敗しました：'+e.message);}
   finally{const b2=$('#paybtn-'+aid); if(b2)b2.disabled=false;}
 };
@@ -6049,6 +6118,7 @@ async function lookupInquiryByScan(raw){
 async function routeScanInput(raw,opts){
   const kind=scanRouteKind(raw);
   if(kind&&kind.startsWith('sister'))return sisterScanGuide(kind);
+  if(kind==='staff'&&adminSec==='aSecPunch'&&currentViewName()==='admin')return lookupPunch(raw); /* 打刻専用画面だけ打刻 */
   if(kind==='staff')return switchStaffByBarcode(raw); /* §204 担当切り替え */
   if(!kind){
     scanMsg('バーコード番号の形式が正しくありません（会員証はM始まり、商品ラベルはC始まり、受付票はKB始まり、クーポンはK始まり、店員バーコードはSTF始まりです）');
@@ -6304,7 +6374,7 @@ function renderScanMemberDetail(m,focusAppId){
 function scanAppHtml(a){
   const canAssess=!appIsFinished(a);
   const isCurrentStore=a.method==='store'&&a.id===(currentStoreApp()&&currentStoreApp().id); /* 手順ウィザードが主ボタンを持つ申込（未選択時は進行中の先頭） */
-  return `<div class="card scanAppCard"><b>${esc(a.number)}</b> ｜ ${a.method==='store'?'店頭':'郵送'}${a.channel==='admin-store'?'（店頭受付）':''} ｜ 状態：${esc(a.status)} ｜ ${fmtDate(a.createdAt)}
+  return `<div class="card scanAppCard"><b>${esc(a.number)}</b> ｜ ${a.method==='store'?'店頭':'郵送'}${a.channel==='admin-store'?'（店頭受付）':a.channel==='quick'?'（ちょっとだけ買取）':''} ｜ 状態：${esc(a.status)} ｜ ${fmtDate(a.createdAt)}
     <br>${(a.items||[]).map(i=>`${esc(i.name)}${kindLabel(i)} × ${i.qty}`).join('、')}${a.returnCount?` <span class="badge stop">${a.method==='store'?'返却':'返送'}対象 ${a.returnCount} 枚</span>`:''}${assessPhotoNoteHtml(a)}
     ${a.totalAmount!=null?`<br>査定合計：<b>${yen(a.totalAmount)}</b>${a.rankBonusPercent?` ｜ ランクアップ（${esc(a.rankTierName||'')} +${a.rankBonusPercent}%）適用`:''}${a.taxMode!=='incl'?` ｜ 消費税：${yen(a.taxAmount||0)}`:''} ｜ お支払い額：<b>${yen(a.payableAmount)}</b>`:''}
     ${a.hasSignature?`<br><span class="mut">承諾サイン済み（${fmtDate(a.acceptedAt)}）</span>`:''}${a.paperSignedAt?`<br><span class="mut">紙サイン済み（${fmtDate(a.paperSignedAt)}）</span>`:''}${a.idCheckedAt?`<br><span class="mut">身分証確認済み（${fmtDate(a.idCheckedAt)}）${a.returnedCompletedAt?`／返却完了（${fmtDate(a.returnedCompletedAt)}）`:''}</span>`:''}
@@ -6526,10 +6596,12 @@ window.acceptScanSign=async aid=>{
       body:JSON.stringify({signature:cv.toDataURL('image/png'),paymentMethod:selectedPayMethod('scan',aid),returnedIndexes:checkedReturnedIndexes('scan',aid)})});
     if(!r.application||!r.application.signature)throw new Error('サインが保存されませんでした。もう一度「サインして承諾する」を押してください');
     const doneMsg=r.application.status==='支払い完了'?'サインして承諾し、現金で完了しました。':r.application.status==='返送済み'?'辞める分を返して終了しました。':'サインして承諾しました（振込待ち）。';
-    if(isStoreApp(aid)){await goNextAfterStoreDone(aid,doneMsg);return;}
-    msg(doneMsg,1);
-    await loadAdmin();
-    await refreshScanDetail(aid);
+    await maybeShelfAfterPaid(r.application,async()=>{
+      if(isStoreApp(aid)){await goNextAfterStoreDone(aid,doneMsg);return;}
+      msg(doneMsg,1);
+      await loadAdmin();
+      await refreshScanDetail(aid);
+    });
   }catch(e){msg(e.message);}
 };
 window.declineScanApp=async aid=>{
@@ -6718,7 +6790,7 @@ function receiptHtml(app,member,shopName,nowText){
   const payable=app.payableAmount!=null?app.payableAmount:(app.totalAmount||0);
   const up=rankUpliftOf(app);
   return `<div class="receiptBox"><div class="rcShop">${esc(shopName||'カードショップ')}</div>${shopInvoiceNumberHtml()}<h1>査定明細</h1>`+
-    `<div class="rcMeta">受付番号：${esc(app.number)} ｜ ${app.method==='store'?'店頭買取':'郵送買取'}${app.channel==='admin-store'?'（店頭受付）':''}<br>`+
+    `<div class="rcMeta">受付番号：${esc(app.number)} ｜ ${app.method==='store'?'店頭買取':'郵送買取'}${app.channel==='admin-store'?'（店頭受付）':app.channel==='quick'?'（ちょっとだけ買取）':''}<br>`+
     `日時：${esc(nowText||'')} ｜ 状態：${esc(app.status)}<br>`+
     `${member&&member.memberNumber?`会員番号：${esc(member.memberNumber)} ｜ `:''}お名前：${esc((member&&member.name)||(app.customer&&app.customer.name)||'')}</div>`+
     `<table><tr><th>カード（状態）</th><th class="rcAmt">査定額</th></tr>${lines}</table>`+
@@ -6787,7 +6859,9 @@ function assessmentSheetHtml(app,shopName,nowText,opts){
     (!o.final&&paid&&app.paidAt?`<div>支払い完了日時：${esc(fmtDate(app.paidAt))}</div>`:'');
   const shipNote=(app.method!=='store'&&retItems.length)
     ? '返却・辞退分は着払いで返送いたします（返送料はお客様のご負担です。お支払い額から差し引いてはおりません）。' : '';
-  const note=(o.final
+  const note=(app.quickBuyback
+    ? 'こちらが買取金額の明細です。ありがとうございました。'
+    : o.final
     ? 'こちらが確定内容です。返却・辞退分はお支払い額に含まれません。査定内容はマイページの申込履歴でもご確認いただけます。'
     : '査定額はカードの状態により変わります。辞めるカードがある場合はお知らせください。辞める分を除いた確定票を、あらためて2枚（お客様用・店用）印刷します。')+shipNote;
   const signBlock=o.showSignature&&app.signature
@@ -6795,18 +6869,18 @@ function assessmentSheetHtml(app,shopName,nowText,opts){
       `<p>承諾日時：${esc(fmtDate(app.acceptedAt))}（タブレットでサイン）</p><p><img class="asSignImg" src="${escAttr(app.signature)}" alt="承諾サイン"></p></div>`
     : withSign
     ? `<div class="asSignBox"><div class="asSignLead">上記査定額に承諾します（${o.final||paid?'お支払い額':'お支払い予定額'}：${yen(payable)}${appHasTax(app)?'（税込）':''}）</div>`+
-      (app.acceptedAt?`<p>承諾日時：${esc(fmtDate(app.acceptedAt))}（サイン承諾済み）${app.signature?`<br><img class="asSignImg" src="${escAttr(app.signature)}" alt="承諾サイン">`:''}</p>`:'')+
+      ((app.signature||app.paperSignedAt||app.tabletSignedAt)?`<p>承諾日時：${esc(fmtDate(app.acceptedAt))}（サイン承諾済み）${app.signature?`<br><img class="asSignImg" src="${escAttr(app.signature)}" alt="承諾サイン">`:''}</p>`:'')+
       `<table><colgroup><col style="width:16%"><col style="width:84%"></colgroup><tr><th>日付</th><td>&nbsp;</td></tr>`+
       `<tr><th>お名前</th><td>&nbsp;</td></tr>`+
       `<tr><th>ご署名</th><td class="asSignCell">&nbsp;</td></tr></table></div>`
-    : (app.acceptedAt?`<p class="asNote">承諾日時：${esc(fmtDate(app.acceptedAt))}（サイン承諾済み）</p>`:'');
+    : ((app.signature||app.paperSignedAt||app.tabletSignedAt)?`<p class="asNote">承諾日時：${esc(fmtDate(app.acceptedAt))}（サイン承諾済み）</p>`:'');
   return `<div class="assessSheet${o.pageBreak?' asPageBreak':''}"><div class="asHead">`+
     `<span class="asShop">${esc(shopName||'カードショップ')}</span><span class="asTitle">${o.final?'査定結果票（確定）':'査定結果票'}</span>`+
     (o.copyLabel?`<span class="asCopy">${esc(o.copyLabel)}</span>`:'')+
     `<span class="asNum">${esc(app.number)}</span></div>`+
     `<table class="kv"><colgroup><col style="width:14%"><col style="width:36%"><col style="width:14%"><col style="width:36%"></colgroup>`+
-    `<tr><th>受付番号</th><td><b>${esc(app.number)}</b></td><th>区分</th><td>${app.method==='store'?'店頭買取':'郵送買取'}${app.channel==='admin-store'?'（店頭受付）':''}</td></tr>`+
-    `<tr><th>お名前</th><td>${esc(c.name||'')} 様${app.memberNumber?`<span class="asMemberNo">（会員番号：${esc(app.memberNumber)}）</span>`:''}</td><th>状態</th><td>${o.final?'確定':esc(app.status||'―')}</td></tr>`+
+    `<tr><th>受付番号</th><td><b>${esc(app.number)}</b></td><th>区分</th><td>${app.method==='store'?'店頭買取':'郵送買取'}${app.channel==='admin-store'?'（店頭受付）':app.channel==='quick'?'（ちょっとだけ買取）':''}</td></tr>`+
+    `<tr><th>お名前</th><td>${c.name?esc(c.name)+' 様':'―'}${app.memberNumber?`<span class="asMemberNo">（会員番号：${esc(app.memberNumber)}）</span>`:''}</td><th>状態</th><td>${o.final?'確定':esc(app.status||'―')}</td></tr>`+
     `<tr><th>申込日時</th><td>${esc(fmtDate(app.createdAt))}</td><th>印刷日時</th><td>${esc(nowText||'')}</td></tr>`+
     `<tr><th>適格事業者</th><td colspan="3">${esc(invoiceIssuerText(app))}</td></tr>`+
     ((adminData&&adminData.settings&&adminData.settings.invoiceNumber)?`<tr><th>店舗登録番号</th><td colspan="3">${esc(adminData.settings.invoiceNumber)}</td></tr>`:'')+
@@ -6836,7 +6910,7 @@ window.printAssessmentSheet=aid=>{
   openStandalonePrint({title:'査定結果票',cls:'assess',padding:'0',extraCss:'.assessSheet{padding:10mm}',
     html:assessmentSheetHtml(a,adminData.settings&&adminData.settings.shopName,new Date().toLocaleString('ja-JP'),{signature:false})});
   /* 印刷したら次の手順（辞める選択）のボタンへすぐ飛ぶ（再印刷で手順を戻さない） */
-  if(a.method==='store'&&(!wizardStage[aid]||wizardStage[aid]<4)){
+  if(a.method==='store'&&!a.quickBuyback&&(!wizardStage[aid]||wizardStage[aid]<4)){
     wizardStage[aid]=4; currentAssessAppId=aid; scrollToWizardAction(false);
   }
 };
@@ -6846,8 +6920,8 @@ window.printAssessmentSheetFinal=aid=>{
   msg('確定票の印刷ページを開きました。A4で2枚印刷してください（1枚目＝お客様用、2枚目＝店用）。店用にサインをもらい、辞める分を返したら下の確認チェックを付けて「紙サイン済み・完了にする」を押してください',1);
   openStandalonePrint({title:'確定票',cls:'assess',padding:'0',extraCss:'.assessSheet{padding:10mm}',
     html:assessmentSheetFinalHtml(a,adminData.settings&&adminData.settings.shopName,new Date().toLocaleString('ja-JP'))});
-  /* 印刷したら返却確認・完了ボタンのところへすぐ飛ぶ */
-  if(a.method==='store'){
+  /* 印刷したら返却確認・完了ボタンのところへすぐ飛ぶ（ちょっとだけ買取は完了済みのため飛ばない） */
+  if(a.method==='store'&&!a.quickBuyback){
     wizardStage[aid]=5; currentAssessAppId=aid;
     if(adminSec!=='aSecMembers')showAdminSec('aSecMembers');
     renderStoreWizard();
@@ -7105,7 +7179,7 @@ window.tabletFinish=async()=>{
     :doneApp&&doneApp.status==='返送済み'?'辞める分を返して終了しました。'
     :'タブレットサインで承諾しました（振込待ち）。';
   closeTabletFlow();
-  const proceed=()=>goNextAfterStoreDone(aid,doneMsg);
+  const proceed=()=>maybeShelfAfterPaid(doneApp,()=>goNextAfterStoreDone(aid,doneMsg));
   if(denom){showCashDenomPrompt(denom.aid,denom.amount,proceed);return;}
   await proceed();
 };
@@ -7235,8 +7309,9 @@ window.acceptPaper=async(aid,ctx)=>{
     };
     /* 金種入力（§129）：設定ONのときだけ、レジが開いた後に金種入力画面を出す。
        記録・スキップのどちらでも次へ進む。振込・0円・買取なしではサーバーがfalseを返す */
-    if(r.cashDenominationPrompt){showCashDenomPrompt(aid,r.cashPayoutAmount,proceed);return;}
-    await proceed();
+    const proceedShelf=()=>maybeShelfAfterPaid(r.application,proceed);
+    if(r.cashDenominationPrompt){showCashDenomPrompt(aid,r.cashPayoutAmount,proceedShelf);return;}
+    await proceedShelf();
   }catch(e){msg(e.message);}
 };
 window.completeStoreReturn=async(aid,ctx)=>{
@@ -7482,7 +7557,7 @@ function assessmentSheetReceiptHtml(app,shopName,nowText){
       `<tr><td style="font-weight:700">返却・辞退分 合計（${retQty}枚）</td><td class="rcAmt" style="font-weight:700">−${yen(retSum)}</td></tr></table>`
     : '';
   return `<div class="receiptBox"><div class="rcShop">${esc(shopName||'カードショップ')}</div>${shopInvoiceNumberHtml()}<h1>査定結果票</h1>`+
-    `<div class="rcMeta">受付番号：${esc(app.number)} ｜ ${app.method==='store'?'店頭買取':'郵送買取'}${app.channel==='admin-store'?'（店頭受付）':''}<br>`+
+    `<div class="rcMeta">受付番号：${esc(app.number)} ｜ ${app.method==='store'?'店頭買取':'郵送買取'}${app.channel==='admin-store'?'（店頭受付）':app.channel==='quick'?'（ちょっとだけ買取）':''}<br>`+
     `お名前：${esc(c.name||'')} 様${app.memberNumber?`（会員番号：${esc(app.memberNumber)}）`:''}<br>`+
     `状態：${esc(app.status||'―')} ｜ 申込日時：${esc(fmtDate(app.createdAt))}<br>印刷日時：${esc(nowText||'')}</div>`+
     `<table><tr><th>カード（状態）</th><th class="rcAmt">査定額</th></tr>${rows}</table>`+
@@ -7498,7 +7573,7 @@ function assessmentSheetReceiptHtml(app,shopName,nowText){
     (paid&&app.paidAt?`<div style="text-align:right">支払い完了日時：${esc(fmtDate(app.paidAt))}</div>`:'')+
     `<p class="rcNote">査定額はカードの状態により変わります。返却・辞退分はお支払い額に含まれません。${app.method!=='store'&&retItems.length?'返却・辞退分は着払いで返送いたします（返送料はお客様のご負担です。お支払い額から差し引いてはおりません）。':''}査定内容はマイページの申込履歴でもご確認いただけます。</p>`+
     `<div class="rcSign">`+
-    (app.acceptedAt?`承諾日時：${esc(fmtDate(app.acceptedAt))}（サイン承諾済み）<br>`:'')+
+    ((app.signature||app.paperSignedAt||app.tabletSignedAt)?`承諾日時：${esc(fmtDate(app.acceptedAt))}（サイン承諾済み）<br>`:'')+
     `上記査定額に承諾します<br>日付：<span class="rcBlank">&nbsp;</span><br>ご署名：<span class="rcBlank">&nbsp;</span></div></div>`;
 }
 window.printAssessmentSheetReceipt=aid=>{
@@ -7520,7 +7595,7 @@ function slipHtml(app,shopName,copyLabel,nowText){
     `<div class="slNumber">${esc(app.number)}</div>`+
     code128Svg(app.number)+
     `<div class="slMeta">受付日時：${esc(nowText||fmtDate(app.createdAt))}<br>`+
-    `区分：${app.method==='store'?'店頭買取':'郵送買取'}${app.channel==='admin-store'?'（店頭受付）':''}<br>`+
+    `区分：${app.method==='store'?'店頭買取':'郵送買取'}${app.channel==='admin-store'?'（店頭受付）':app.channel==='quick'?'（ちょっとだけ買取）':''}<br>`+
     (name?`お名前：${esc(name)} 様<br>`:'')+
     `枚数：合計 ${qty} 枚</div>`+
     `<div class="slNote">${app.method==='store'?'査定が終わるまでこの票をお持ちください。':'この票を段ボールの外側に貼ってください。'}</div></div>`;
@@ -7547,7 +7622,7 @@ function ticketHtml(app,shopName,copyLabel,nowText){
     `<div class="tkNumber">受付番号：${esc(app.number)}</div>`+
     code128Svg(app.number)+
     `<div class="tkMeta">日付：${esc(ticketDateLabel(app)||nowText||fmtDate(app.createdAt))}<br>`+
-    `申込日時：${esc(fmtDate(app.createdAt))} ｜ 区分：${app.method==='store'?'店頭買取':'郵送買取'}${app.channel==='admin-store'?'（店頭受付）':''}`+
+    `申込日時：${esc(fmtDate(app.createdAt))} ｜ 区分：${app.method==='store'?'店頭買取':'郵送買取'}${app.channel==='admin-store'?'（店頭受付）':app.channel==='quick'?'（ちょっとだけ買取）':''}`+
     (name?`<br>お名前：${esc(name)} 様`:'')+
     (qty?` ｜ 枚数：合計 ${qty} 枚`:'')+`</div>`+
     `<div class="tkNote">${copyLabel==='お客様用'?'査定が終わるまでこの番号札をお持ちください。番号でお呼びします。バーコードはお客様用・店用どちらも読み取れます。':'お品物と一緒に保管し、番号で照合してください。バーコードを読み取ると査定画面が開きます。'}</div></div>`;
@@ -7660,7 +7735,7 @@ function ticketReceiptHtml(app,shopName,copyLabel,nowText){
     `<div class="tkNumber">受付番号：${esc(app.number)}</div>`+
     code128Svg(app.number)+
     `<div style="text-align:left">日付：${esc(ticketDateLabel(app)||nowText||fmtDate(app.createdAt))}<br>`+
-    `申込日時：${esc(fmtDate(app.createdAt))}<br>区分：${app.method==='store'?'店頭買取':'郵送買取'}${app.channel==='admin-store'?'（店頭受付）':''}`+
+    `申込日時：${esc(fmtDate(app.createdAt))}<br>区分：${app.method==='store'?'店頭買取':'郵送買取'}${app.channel==='admin-store'?'（店頭受付）':app.channel==='quick'?'（ちょっとだけ買取）':''}`+
     (name?`<br>お名前：${esc(name)} 様`:'')+
     (qty?`<br>枚数：合計 ${qty} 枚`:'')+`</div>`+
     `<p class="rcNote">${copyLabel==='お客様用'?'査定が終わるまでこの番号札をお持ちください。番号でお呼びします。バーコードはお客様用・店用どちらも読み取れます。':'お品物と一緒に保管し、番号で照合してください。バーコードを読み取ると査定画面が開きます。'}</p>`;
@@ -7812,7 +7887,8 @@ function recordSheetHtml(a,opts){
   const member=(adminData&&adminData.members||[]).find(m=>m.id===a.memberId)||null;
   const iv=o.idVerify||null;
   const idvStatus=a.memberIdVerifyStatus||(iv?'verified':null);
-  const idvText=!a.memberId?'会員申込ではありません':idvStatus==='verified'?'確認済み':idvStatus==='pending'?'確認中（未承認）':'未確認';
+  const idvText=a.quickBuyback?(a.quickInfoRequired?'店頭で目視確認済み（ちょっとだけ買取・情報入力あり）':'税抜1万円未満のため本人確認・記録免除（ちょっとだけ買取）')
+    :!a.memberId?'会員申込ではありません':idvStatus==='verified'?'確認済み':idvStatus==='pending'?'確認中（未承認）':'未確認';
   /* §125 項目表は1行に2項目並べて高さを半分にし、1申込をA4 1枚に収める */
   const kv=rows=>{let h='<table class="kv">';for(let i=0;i<rows.length;i+=2){const r=rows[i],q=rows[i+1];
     h+=`<tr><th>${esc(r[0])}</th><td>${r[1]}</td>`+(q?`<th>${esc(q[0])}</th><td>${q[1]}</td>`:'<th></th><td></td>')+'</tr>';}
@@ -7839,10 +7915,10 @@ function recordSheetHtml(a,opts){
   const totals=a.totalAmount!=null?appTotalsHtml(a):'<p>査定合計：未確定（査定前）</p>';
   /* 経過：保存されている日時だけから組み立てる（ステータス履歴テーブルは無い） */
   const events=[
-    [a.createdAt,'申込受付（'+(a.method==='store'?'店頭買取':'郵送買取')+(a.channel==='admin-store'?'・店頭受付':'')+'）'],
+    [a.createdAt,'申込受付（'+(a.method==='store'?'店頭買取':'郵送買取')+(a.channel==='admin-store'?'・店頭受付':a.channel==='quick'?'・ちょっとだけ買取':'')+'）'],
     [iv&&iv.submittedAt,'本人確認書類の提出'],
     [iv&&iv.verifiedAt,'本人確認の承認'+((iv&&iv.method)?'（'+iv.method+'）':'')],
-    [a.acceptedAt,a.paperSignedAt?'査定額への承諾（紙サイン）':a.tabletSignedAt?'査定額への承諾（タブレットサイン）':'査定額への承諾（手書きサイン）'],
+    [a.acceptedAt,a.paperSignedAt?'査定額への承諾（紙サイン）':a.tabletSignedAt?'査定額への承諾（タブレットサイン）':a.quickBuyback?'ちょっとだけ買取の完了（承諾書・サインは任意）':'査定額への承諾（手書きサイン）'],
     [a.idVisualCheck&&a.idVisualCheck.checkedAt,'店頭で本人確認書類を目視確認'+(a.idVisualCheck&&a.idVisualCheck.docType?'（'+a.idVisualCheck.docType+'）':'')],
     [a.idCheckedAt,'店頭で身分証による本人確認（買取する物なし）'],
     [a.returnedCompletedAt,'返却完了'],
@@ -7852,7 +7928,7 @@ function recordSheetHtml(a,opts){
     `<h2>申込情報</h2>`+kv([
       ['受付番号',`<b>${esc(a.number)}</b>`],
       ['申込日時',txt(fmtDate(a.createdAt))],
-      ['区分',(a.method==='store'?'店頭買取':'郵送買取')+(a.channel==='admin-store'?'（店頭受付）':'')],
+      ['区分',(a.method==='store'?'店頭買取':'郵送買取')+(a.channel==='admin-store'?'（店頭受付）':a.channel==='quick'?'（ちょっとだけ買取）':'')],
       ['現在のステータス',esc(a.status||'―')],
       ['未成年（18歳未満）',(a.minor?'はい（保護者同意書要確認）':'いいえ')+(minorMismatchText(a)?'<br>'+esc(minorMismatchText(a)):'')],
       ['保護者同意書',a.minor?(a.guardianConsentCheckedAt?'確認済み（'+esc(fmtDate(a.guardianConsentCheckedAt))+'）':'未確認'):'―'],
@@ -7860,6 +7936,8 @@ function recordSheetHtml(a,opts){
       ['会員番号',`<span style="white-space:nowrap">${txt(a.memberNumber||(member&&member.memberNumber))}</span>`],
       ['クーポン使用',a.coupon?esc(a.coupon.name)+'（'+esc(a.coupon.barcode)+'）'+(couponUpliftOf(a)>0?' アップ +'+yen(couponUpliftOf(a)):''):(a.couponNote?esc(a.couponNote):'なし')],
       ['送料負担',a.method==='store'?'店頭買取のため送料なし（辞める分は店頭で返却）':'お客様負担（送付は元払い・返送は着払い。査定額・お支払い額から差し引きなし）'],
+      ...(a.quickBuyback?[['ちょっとだけ買取',a.quickInfoRequired?'税抜1万円以上（氏名・住所・職業・生年月日の入力あり）':'税抜1万円未満（情報入力なし・本人確認と記録は免除）'],
+      ['担当スタッフ',txt(a.completedBy&&a.completedBy.name)]]:[]),
     ])+
     `<h2>お客様情報</h2>`+kv([
       ['氏名',txt(c.name)],
@@ -7880,6 +7958,7 @@ function recordSheetHtml(a,opts){
         else if(a.idCheckedAt)parts.push('店頭で身分証を目視確認');
         if(a.signature)parts.push(a.tabletSignedAt?'タブレット画面への署名':'手書き署名（画面）');
         if(a.paperSignedAt)parts.push('確定票への紙の署名');
+        if(!parts.length&&a.quickBuyback&&!a.quickInfoRequired)return '税抜1万円未満のため本人確認・記録免除';
         return parts.length?parts.join('／'):'未確認';
       })())],
       ['確認状態',esc(idvText)],
@@ -7903,6 +7982,7 @@ function recordSheetHtml(a,opts){
     (a.signature?`<p>承諾日時：${esc(fmtDate(a.acceptedAt))}</p><p><img class="rcSign" src="${escAttr(a.signature)}" alt="承諾サイン"></p>`
       :a.paperSignedAt?`<p>紙サイン済み（店用確定票に手書きサイン）：${esc(fmtDate(a.paperSignedAt))}</p>`
       :a.idCheckedAt?`<p>買取する物が無いためサインなし。身分証で本人確認のうえ返却完了：${esc(fmtDate(a.returnedCompletedAt||a.idCheckedAt))}</p>`
+      :a.quickBuyback?'<p>ちょっとだけ買取のため承諾書・サインなし（任意）。</p>'
       :'<p>承諾サインはありません（未承諾）。</p>')+
     `<h2>支払い・振込証跡</h2>`+kv([
       ['支払方法',a.paymentMethod==='cash'?'現金':a.paymentMethod==='bank'?'銀行振込':'―'],
@@ -11788,12 +11868,897 @@ function couponUpliftText(a){
   return '';
 }
 
+
+
+/* ---- ちょっとだけ買取（クイック買取・§222） ----
+   会員バーコード・会員登録なしで物と金額だけ入れて現金で完了する。
+   税抜1万円以上になったときだけ情報入力欄が出る。承諾書・タブレットサインは
+   任意ボタン（押さなくても完了できる）。買取金額の明細はいつも通り印刷でき、
+   完了後は通常の買取と同じ履歴・期間印刷に入る */
+let quickRows=[{name:'',qty:1,price:'',photos:[]}];
+let quickDoneApp=null;
+let quickBusy=false;
+function quickTotal(){return quickRows.reduce((n,r)=>n+(Math.max(0,Math.floor(Number(r.price)||0)))*(Math.max(1,Math.floor(Number(r.qty)||1))),0);}
+function quickTaxExcluded(total){return total-Math.floor(total*10/110);}
+function quickInfoRequired(){return quickTaxExcluded(quickTotal())>=10000;}
+function quickSyncRows(){
+  document.querySelectorAll('#quickRows .quickRow').forEach((el,i)=>{
+    if(!quickRows[i])return;
+    quickRows[i].name=el.querySelector('.qName').value;
+    quickRows[i].qty=el.querySelector('.qQty').value;
+    quickRows[i].price=el.querySelector('.qPrice').value;
+  });
+}
+function renderQuickBuyback(){
+  const box=document.getElementById('quickBody'); if(!box)return;
+  if(!hasPerm('finalize')){box.innerHTML='<p class="err">ちょっとだけ買取は「確定・支払い」権限があるスタッフだけ使えます。</p>';return;}
+  const done=quickDoneApp;
+  box.innerHTML=
+  (done?'<div class="card" style="border:3px solid #137333;background:#e6f4ea">'
+    +'<p style="font-size:26px;font-weight:900;margin:4px 0">買取が完了しました（'+esc(done.number)+'）</p>'
+    +'<p style="font-size:20px;margin:4px 0">お支払い額 <b>'+yen(done.paidAmount!=null?done.paidAmount:done.payableAmount)+'</b>（現金）'
+    +(done.quickInfoRequired?'／情報入力あり':'／税抜1万円未満・情報なし')+'</p>'
+    +'<p class="mut">通常の買取と同じ履歴に入っています。期間印刷でも一緒に印刷できます。</p>'
+    +'<div class="row" style="flex-wrap:wrap;gap:10px">'
+    +'<button type="button" class="btn primary" style="font-size:18px;padding:16px 20px;font-weight:900" onclick="printQuickSheet(false)">買取金額の明細を印刷する</button>'
+    +'<button type="button" class="btn" style="font-size:17px;padding:14px 18px" onclick="printQuickSheet(true)">承諾書を印刷する（任意・A4 2枚）</button>'
+    +'<button type="button" class="btn" style="font-size:17px;padding:14px 18px" onclick="quickNext()">次のちょっとだけ買取</button>'
+    +'</div></div>':'')
+  +'<div class="card"><h4 style="margin-top:0">買取する物と金額</h4>'
+  +'<div id="quickRows">'+quickRows.map((r,i)=>
+    '<div class="quickRow card" style="margin:8px 0">'
+    +'<label>物の名前 *</label><input class="qName" maxlength="200" placeholder="例：ピカチュウSAR" value="'+escAttr(r.name)+'" oninput="quickInput()">'
+    +'<div class="row" style="align-items:end;flex-wrap:wrap;gap:10px">'
+    +'<span><label>個数</label><input class="qQty" type="number" min="1" max="999" step="1" value="'+escAttr(r.qty)+'" style="width:110px" oninput="quickInput()"></span>'
+    +'<span><label>金額（1点分・円）*</label><input class="qPrice" type="number" min="0" step="1" placeholder="例：3000" value="'+escAttr(r.price)+'" style="width:180px" oninput="quickInput()"></span>'
+    +'<span class="mut qLineTotal" style="font-size:17px;font-weight:800"></span>'
+    +(quickRows.length>1?'<button type="button" class="btn danger" onclick="quickRemoveRow('+i+')">この行を消す</button>':'')
+    +'</div>'
+    +'<div style="margin-top:8px"><label style="margin:0">写真（任意・6枚まで） <input type="file" accept="image/*" multiple style="width:auto" onchange="quickPhoto('+i+',this)"></label>'
+    +(r.photos.length?'<div style="margin-top:6px">'+r.photos.map((ph,n)=>'<span style="position:relative;display:inline-block;margin:2px"><img src="'+ph+'" alt="品物写真" style="width:64px;height:64px;object-fit:cover;border-radius:6px"><button type="button" class="btn" style="position:absolute;top:0;right:0;padding:2px 7px" onclick="quickRemovePhoto('+i+','+n+')" aria-label="写真を消す">✕</button></span>').join('')+'</div>':'')
+    +'</div></div>').join('')+'</div>'
+  +'<button type="button" class="btn" style="font-size:17px;padding:14px 18px" onclick="quickAddRow()">＋ 物を追加する</button>'
+  +'<div id="quickTotalBox" style="margin-top:14px"></div>'
+  +'<div id="quickInfoBox" class="card hidden" style="border:2px solid #c8102e;margin-top:14px">'
+  +'<h4 style="margin-top:0">合計が税抜1万円以上のため、情報入力が必要です</h4>'
+  +'<p class="mut">古物商の帳簿に必要な項目です。会員登録は不要です。</p>'
+  +'<label>氏名 *</label><input id="quickCustName" maxlength="100" autocomplete="off">'
+  +'<label>郵便番号 *</label><input id="quickCustPostal" maxlength="8" placeholder="例：123-4567" autocomplete="off">'
+  +'<label>都道府県 *</label><select id="quickCustPref">'+prefOptionsHtml('')+'</select>'
+  +'<label>市区町村 *</label><input id="quickCustCity" maxlength="100" autocomplete="off">'
+  +'<label>番地 *</label><input id="quickCustLine" maxlength="200" autocomplete="off">'
+  +'<label>建物名（任意）</label><input id="quickCustBuilding" maxlength="200" autocomplete="off">'
+  +'<label>職業 *</label>'+occFieldHtml('quickOcc','')
+  +'<label>生年月日（年齢）*</label><input id="quickCustBirth" type="date" onchange="quickInput()">'
+  +'<div id="quickGuardianBox" class="hidden"><label style="font-size:17px"><input type="checkbox" id="quickGuardian" style="width:auto"> 保護者同意書を確認済み *（未成年のため必須）</label></div>'
+  +'<label>身分証の種類 *</label><select id="quickIdDocType"><option value="">選択してください</option>'
+  +['運転免許証','マイナンバーカード','パスポート','その他'].map(x=>'<option value="'+x+'">'+x+'</option>').join('')+'</select>'
+  +'<label style="font-size:17px;display:block;margin-top:10px"><input type="checkbox" id="quickIdChecked" style="width:auto"> 身分証の原本を目視で確認した *（画像提出は不要）</label>'
+  +'</div>'
+  +'<div class="card" style="margin-top:14px"><h4 style="margin-top:0">承諾書・サイン（任意）</h4>'
+  +'<p class="mut">承諾書とサインは無くても完了できます。必要なときだけ使ってください。買取金額の明細はいつも通り印刷できます。</p>'
+  +'<div class="row" style="flex-wrap:wrap;gap:10px">'
+  +'<button type="button" class="btn" style="font-size:17px;padding:14px 18px" onclick="printQuickSheet(false)">買取金額の明細を印刷する</button>'
+  +'<button type="button" class="btn" style="font-size:17px;padding:14px 18px" onclick="printQuickSheet(true)">承諾書を印刷する（任意・A4 2枚）</button>'
+  +'</div>'
+  +'<label>タブレットでサインをもらう（任意・欄をタップすると全画面）</label>'
+  +'<canvas id="sig-quick" class="sigpad" data-sigid="quick" width="640" height="200" style="width:100%;max-width:640px;height:160px;border:2px solid #999;border-radius:10px;background:#fff;touch-action:none"></canvas>'
+  +'<div class="row"><button type="button" class="btn" onclick="clearSig(\'quick\')">サインを消す（書き直し）</button></div>'
+  +'</div>'
+  +'<button type="button" id="quickCompleteBtn" class="btn primary" style="width:100%;font-size:24px;font-weight:900;padding:22px;margin-top:16px" onclick="completeQuickBuyback()">現金で支払って完了する</button>'
+  +'</div>';
+  initSigPads();
+  updateQuickTotal();
+}
+window.quickInput=()=>{quickSyncRows();updateQuickTotal();};
+function updateQuickTotal(){
+  const total=quickTotal(), excl=quickTaxExcluded(total), need=excl>=10000;
+  document.querySelectorAll('#quickRows .quickRow').forEach((el,i)=>{
+    const r=quickRows[i]; if(!r)return;
+    const lt=el.querySelector('.qLineTotal');
+    if(lt)lt.textContent='小計 '+yen((Math.max(0,Math.floor(Number(r.price)||0)))*(Math.max(1,Math.floor(Number(r.qty)||1))));
+  });
+  const tb=document.getElementById('quickTotalBox');
+  if(tb)tb.innerHTML='<p style="font-size:28px;font-weight:900;margin:6px 0">合計（お支払い額） '+yen(total)+'</p>'
+    +'<p class="mut" style="font-size:16px;margin:4px 0">税抜 '+yen(excl)+'｜'
+    +(need?'<b style="color:#c8102e">税抜1万円以上のため、下の情報入力が必要です</b>':'税抜1万円未満のため、物と金額だけで完了できます（情報入力なし）')
+    +'</p>';
+  const info=document.getElementById('quickInfoBox');
+  if(info)info.classList.toggle('hidden',!need);
+  const birth=document.getElementById('quickCustBirth');
+  const age=birth?ageAtDateClient(birth.value,new Date().toISOString()):null;
+  const g=document.getElementById('quickGuardianBox');
+  if(g)g.classList.toggle('hidden',!(age!=null&&age<18));
+}
+window.quickAddRow=()=>{quickSyncRows();if(quickRows.length>=50){msg('物は50行までです');return;}quickRows.push({name:'',qty:1,price:'',photos:[]});renderQuickBuyback();};
+window.quickRemoveRow=i=>{quickSyncRows();quickRows.splice(i,1);if(!quickRows.length)quickRows=[{name:'',qty:1,price:'',photos:[]}];renderQuickBuyback();};
+window.quickPhoto=async(i,input)=>{
+  quickSyncRows();
+  try{
+    for(const f of input.files){
+      if(quickRows[i].photos.length>=6){msg('写真は1つの物につき6枚までです');break;}
+      quickRows[i].photos.push(await fileToDataURLCompressed(f));
+    }
+    renderQuickBuyback(); msg('写真を入れました',1);
+  }catch(e){msg(e.message);}
+  input.value='';
+};
+window.quickRemovePhoto=(i,n)=>{
+  quickSyncRows();
+  if(!confirm('この写真を削除しますか？'))return;
+  quickRows[i].photos.splice(n,1); renderQuickBuyback();
+};
+window.quickNext=()=>{quickDoneApp=null;quickRows=[{name:'',qty:1,price:'',photos:[]}];if(sigState.quick)sigState.quick.drawn=false;renderQuickBuyback();window.scrollTo(0,0);};
+/* 買取金額の明細・承諾書の印刷：完了前は入力中の内容で、完了後は記録の内容で
+   いつも通りの査定結果票／確定票（お客様用＋店用）を出す */
+function quickPseudoApp(){
+  quickSyncRows();
+  const total=quickTotal();
+  const custName=(document.getElementById('quickCustName')||{}).value||'';
+  return {
+    number:'（ちょっとだけ買取）',method:'store',channel:'quick',quickBuyback:true,
+    quickInfoRequired:quickInfoRequired(),status:'支払い完了',
+    customer:{name:quickInfoRequired()?custName.trim():''},
+    items:quickRows.map(r=>({cardId:null,name:r.name.trim(),qty:Math.max(1,Math.floor(Number(r.qty)||1)),kind:'raw',taxMode:'incl'})),
+    assessmentItems:quickRows.map((r,i)=>({itemIndex:i,qty:Math.max(1,Math.floor(Number(r.qty)||1)),name:r.name.trim(),
+      grade:'',price:Math.max(0,Math.floor(Number(r.price)||0)),note:'',photos:r.photos.slice(),returnStatus:null,declineQty:0})),
+    totalAmount:total,payableAmount:total,taxMode:'incl',taxAmount:0,rankBonusPercent:0,
+    invoiceIssuer:null,invoiceRegNumber:'',acceptedAt:null,signature:null,paperSignedAt:null,tabletSignedAt:null,
+    createdAt:new Date().toISOString(),paidAt:null,paidAmount:null,coupon:null,couponNote:'',
+  };
+}
+window.printQuickSheet=final=>{
+  const app=quickDoneApp||quickPseudoApp();
+  if(!(app.assessmentItems||[]).some(x=>String(x.name||'').trim())){msg('物の名前を入力してから印刷してください');return;}
+  const shopName=adminData&&adminData.settings&&adminData.settings.shopName;
+  const nowText=new Date().toLocaleString('ja-JP');
+  if(final){
+    msg('承諾書の印刷ページを開きました。A4で2枚印刷してください（1枚目＝お客様用、2枚目＝店用・サイン欄あり）。サインは任意です',1);
+    openStandalonePrint({title:'承諾書（確定票）',cls:'assess',padding:'0',extraCss:'.assessSheet{padding:10mm}',
+      html:assessmentSheetFinalHtml(app,shopName,nowText)});
+  }else{
+    msg('買取金額の明細の印刷ページを開きました。A4で1枚印刷してください',1);
+    openStandalonePrint({title:'買取金額の明細',cls:'assess',padding:'0',extraCss:'.assessSheet{padding:10mm}',
+      html:assessmentSheetHtml(app,shopName,nowText,{signature:false,final:true})});
+  }
+};
+window.completeQuickBuyback=async()=>{
+  if(quickBusy)return;
+  quickSyncRows();
+  const rows=quickRows.filter(r=>String(r.name||'').trim()||String(r.price||'').trim()!=='');
+  if(!rows.length){msg('買取する物の名前と金額を入力してください');return;}
+  for(const r of rows){
+    if(!String(r.name||'').trim()){msg('物の名前を入力してください');return;}
+    if(!Number.isInteger(Number(r.qty))||Number(r.qty)<1||Number(r.qty)>999){msg('「'+r.name.trim()+'」の個数は1〜999の整数で入力してください');return;}
+    if(String(r.price).trim()===''||!Number.isInteger(Number(r.price))||Number(r.price)<0){msg('「'+r.name.trim()+'」の金額は0円以上の整数で入力してください');return;}
+  }
+  const total=quickTotal(), excl=quickTaxExcluded(total), need=excl>=10000;
+  if(!(total>0)){msg('合計が0円のため買取できません。金額を入力してください');return;}
+  const body={items:rows.map(r=>({name:r.name.trim(),qty:Number(r.qty),price:Number(r.price),photos:r.photos.slice(0,6)}))};
+  if(need){
+    const v=id=>{const el=document.getElementById(id);return el?el.value.trim():'';};
+    body.customer={name:v('quickCustName'),postal:v('quickCustPostal'),prefecture:v('quickCustPref'),
+      city:v('quickCustCity'),addressLine:v('quickCustLine'),building:v('quickCustBuilding'),
+      occupation:occValue('quickOcc'),birthDate:v('quickCustBirth')};
+    body.idDocType=v('quickIdDocType');
+    body.idVisualChecked=!!(document.getElementById('quickIdChecked')||{}).checked;
+    body.guardianConsentChecked=!!(document.getElementById('quickGuardian')||{}).checked;
+  }
+  const sigCv=document.getElementById('sig-quick');
+  if(sigCv&&sigState.quick&&sigState.quick.drawn)body.signature=sigCv.toDataURL('image/png');
+  if(!confirm('合計 '+yen(total)+'（税抜 '+yen(excl)+'）を現金で支払って、ちょっとだけ買取を完了しますか？'
+    +(need?'\n税抜1万円以上のため、入力した情報と身分証の目視確認を記録します。':'\n税抜1万円未満のため、情報入力なしで完了します。')
+    +(body.signature?'':'\n承諾書・サインなしで完了します（任意です）。')))return;
+  quickBusy=true;
+  const btn=document.getElementById('quickCompleteBtn');
+  if(btn){btn.disabled=true;btn.textContent='完了しています…';}
+  try{
+    const r=await api('/api/admin/quick-buyback',{method:'POST',headers:aHead(),body:JSON.stringify(body)});
+    quickDoneApp=r.application;
+    quickRows=[{name:'',qty:1,price:'',photos:[]}];
+    if(sigState.quick)sigState.quick.drawn=false;
+    const doneMsg='ちょっとだけ買取が完了しました（'+r.application.number+'／'+yen(r.cashPayoutAmount)+'・現金）。'
+      +(r.drawerKickQueued?'レジを開きます。':'');
+    const proceed=async()=>{msg(doneMsg,1);renderQuickBuyback();window.scrollTo(0,0);await loadAdmin();};
+    const proceedShelf=()=>maybeShelfAfterPaid(r.application,proceed);
+    if(r.cashDenominationPrompt){showCashDenomPrompt(r.application.id,r.cashPayoutAmount,proceedShelf);return;}
+    await proceedShelf();
+  }catch(e){
+    msg(e.message);
+    if(e.code==='quick-info-required'){updateQuickTotal();const info=document.getElementById('quickInfoBox');if(info)info.scrollIntoView({behavior:'smooth',block:'center'});}
+  }finally{
+    quickBusy=false;
+    const b2=document.getElementById('quickCompleteBtn');
+    if(b2){b2.disabled=false;b2.textContent='現金で支払って完了する';}
+  }
+};
+
+/* ---- 棚管理（買取在庫の保管場所） ---- */
+const SHELF_CATS=['PSA','素体','パック','BOX','未開封','その他'];
+function shelfCategoryGuess(name,kind){
+  if(kind&&kind.startsWith('psa'))return 'PSA';
+  if(kind==='raw')return '素体';
+  if(kind==='pack')return 'パック';
+  if(kind==='box')return 'BOX';
+  if(kind==='sealed')return '未開封';
+  const n=String(name||'');
+  if(/PSA/i.test(n))return 'PSA';
+  if(/未開封|シュリンク/.test(n))return '未開封';
+  if(/BOX|ボックス/i.test(n))return 'BOX';
+  if(/パック/.test(n))return 'パック';
+  return '';
+}
+function sortedShelvesFor(item,shelves){
+  const cat=item.category||shelfCategoryGuess(item.name,item.kind);
+  return [...(shelves||[])].sort((a,b)=>{
+    const ra=cat&&a.category===cat?0:1, rb=cat&&b.category===cat?0:1;
+    return ra-rb||String(a.name).localeCompare(String(b.name),'ja');
+  }).map(sh=>({...sh,recommended:!!(cat&&sh.category===cat)}));
+}
+let shelfState={shelves:[],unassigned:[],items:[],editId:''};
+async function loadShelves(){
+  const box=document.getElementById('shelfBody'); if(!box)return;
+  try{
+    const [r,u,i]=await Promise.all([
+      api('/api/admin/shelves',{headers:aHead()}),
+      api('/api/admin/shelves/unassigned',{headers:aHead()}),
+      api('/api/admin/shelves/items',{headers:aHead()}),
+    ]);
+    shelfState.shelves=r.shelves||[]; shelfState.unassigned=u.items||[]; shelfState.items=i.items||[];
+    renderShelves();
+  }catch(e){box.innerHTML='<p class="err">'+esc(e.message)+'</p>';}
+}
+function shelfButtonsHtml(item,onclickName){
+  const list=sortedShelvesFor(item,shelfState.shelves);
+  if(!list.length)return '<p class="mut">棚がまだ登録されていません。下の「棚を作る」で先に棚を作ってください。</p>';
+  return '<div style="display:flex;flex-wrap:wrap;gap:8px">'+list.map(sh=>
+    '<button type="button" class="btn'+(sh.recommended?' primary':'')+'" style="font-size:17px;padding:14px 18px;font-weight:800" onclick="'+onclickName+'(\''+item.applicationId+'\','+item.itemIndex+',\''+sh.id+'\')">'
+    +(sh.recommended?'おすすめ：':'')+esc(sh.name)+(sh.category?'（'+esc(sh.category)+'専用）':'')+'</button>').join('')+'</div>';
+}
+function renderShelves(){
+  const box=document.getElementById('shelfBody'); if(!box)return;
+  const isOwner=adminData&&adminData.actor&&adminData.actor.role==='owner';
+  const edit=shelfState.shelves.find(s=>s.id===shelfState.editId)||null;
+  const first=shelfState.unassigned[0]||null;
+  box.innerHTML=
+  '<div class="card"><h4 style="margin-top:0">'+(edit?'棚を編集':'棚を作る')+'</h4>'
+  +'<label>棚の名前 *</label><input id="shelfName" placeholder="例：PSA棚1" value="'+escAttr(edit?edit.name:'')+'">'
+  +'<label>専用区分（PSA／素体／パック／BOX／未開封／その他、自由入力も可・空欄＝区分なし）</label>'
+  +'<input id="shelfCategory" list="shelfCatList" maxlength="30" placeholder="例：PSA" value="'+escAttr(edit?edit.category:'')+'">'
+  +'<datalist id="shelfCatList">'+SHELF_CATS.map(c=>'<option value="'+c+'">').join('')+'</datalist>'
+  +'<label>メモ（任意）</label><input id="shelfNote" maxlength="200" placeholder="例：ショーケース横" value="'+escAttr(edit?edit.note:'')+'">'
+  +'<div class="row"><button type="button" class="btn primary" onclick="saveShelf()">'+(edit?'棚を保存':'棚を作る')+'</button>'
+  +(edit?'<button type="button" class="btn" onclick="cancelShelfEdit()">編集をやめる</button>':'')+'</div></div>'
+  +'<h4>棚の一覧（'+shelfState.shelves.length+'件）</h4>'
+  +(shelfState.shelves.length?shelfState.shelves.map(sh=>'<div class="card" style="margin:6px 0"><b style="font-size:18px">'+esc(sh.name)+'</b>'
+    +(sh.category?' <span class="badge">'+esc(sh.category)+'専用</span>':'')
+    +' <span class="mut">'+sh.itemCount+'件・'+sh.qtyTotal+'点入っています</span>'
+    +(sh.note?'<br><span class="mut">'+esc(sh.note)+'</span>':'')
+    +'<div class="row" style="margin-top:6px"><button type="button" class="btn" onclick="editShelf(\''+sh.id+'\')">編集</button>'
+    +(isOwner?'<button type="button" class="btn danger" onclick="deleteShelf(\''+sh.id+'\',\''+escAttr(sh.name)+'\')">削除</button>':'')
+    +'</div></div>').join(''):'<p class="mut">棚はまだありません。</p>')
+  +'<h4>棚未定（'+shelfState.unassigned.length+'件）順番に棚へ入れる</h4>'
+  +(first?'<div class="card" style="border:2px solid var(--acc)"><p style="margin:0 0 6px"><b>次に入れる物（1/'+shelfState.unassigned.length+'件）</b></p>'
+    +'<p style="font-size:20px;font-weight:800;margin:4px 0">'+esc(first.name)+(first.kindLabel?'（'+esc(first.kindLabel)+'）':'')+' × '+first.qty+'点</p>'
+    +'<p class="mut">'+esc(first.applicationNumber)+' ｜ 買取額 '+yen(first.amount)+'</p>'
+    +shelfButtonsHtml(first,'assignShelf')+'</div>'
+    +shelfState.unassigned.slice(1).map(it=>'<div class="card" style="margin:6px 0"><b>'+esc(it.name)+'</b>'+(it.kindLabel?'（'+esc(it.kindLabel)+'）':'')+' × '+it.qty+'点 <span class="mut">'+esc(it.applicationNumber)+' ｜ '+yen(it.amount)+'</span><div style="margin-top:6px">'+shelfButtonsHtml(it,'assignShelf')+'</div></div>').join('')
+    :'<p class="mut">棚未定の物はありません。</p>')
+  +'<h4>棚に入っている物（'+shelfState.items.length+'件）棚の変更</h4>'
+  +(shelfState.items.length?shelfState.items.map(it=>'<div class="card" style="margin:6px 0"><b>'+esc(it.name)+'</b>'+(it.kindLabel?'（'+esc(it.kindLabel)+'）':'')+' × '+it.qty+'点'
+    +' <span class="badge">'+esc(it.shelfName||'棚名なし')+(it.shelfCategory?'（'+esc(it.shelfCategory)+'専用）':'')+'</span>'
+    +' <span class="mut">'+esc(it.applicationNumber)+'</span>'
+    +'<div class="row" style="margin-top:6px;align-items:center"><span>棚を変える：</span><select id="shelfMove-'+it.applicationId+'-'+it.itemIndex+'" style="width:auto">'
+    +'<option value="">棚未定に戻す</option>'
+    +sortedShelvesFor(it,shelfState.shelves).map(sh=>'<option value="'+sh.id+'"'+(sh.id===it.shelfId?' selected':'')+'>'+(sh.recommended?'おすすめ：':'')+esc(sh.name)+(sh.category?'（'+esc(sh.category)+'専用）':'')+'</option>').join('')
+    +'</select><button type="button" class="btn" onclick="assignShelfFromSelect(\''+it.applicationId+'\','+it.itemIndex+')">変更する</button></div></div>').join('')
+    :'<p class="mut">まだ棚に入っている物はありません。</p>');
+}
+window.saveShelf=async()=>{
+  try{
+    await api('/api/admin/shelves',{method:'POST',headers:aHead(),body:JSON.stringify({
+      id:shelfState.editId||undefined,name:$('#shelfName').value,category:$('#shelfCategory').value,note:$('#shelfNote').value})});
+    shelfState.editId=''; msg('棚を保存しました',1); await loadShelves();
+  }catch(e){msg(e.message);}
+};
+window.editShelf=id=>{shelfState.editId=id;renderShelves();const el=$('#shelfName');if(el){el.focus();el.scrollIntoView({behavior:'smooth',block:'center'});}};
+window.cancelShelfEdit=()=>{shelfState.editId='';renderShelves();};
+window.deleteShelf=async(id,name)=>{
+  if(!confirm('棚「'+name+'」を削除しますか？'))return;
+  try{
+    await api('/api/admin/shelves/delete',{method:'POST',headers:aHead(),body:JSON.stringify({id})});
+    msg('棚を削除しました',1); await loadShelves();
+  }catch(e){
+    if(e.code==='shelf-not-empty'&&confirm(e.message)){
+      try{await api('/api/admin/shelves/delete',{method:'POST',headers:aHead(),body:JSON.stringify({id,force:true})});
+        msg('棚を削除しました（明細の棚名は残ります）',1); await loadShelves();}catch(e2){msg(e2.message);}
+    }else msg(e.message);
+  }
+};
+window.assignShelf=async(applicationId,itemIndex,shelfId)=>{
+  try{
+    const r=await api('/api/admin/shelves/assign',{method:'POST',headers:aHead(),body:JSON.stringify({applicationId,itemIndex,shelfId})});
+    msg(r.item.shelfName?'「'+r.item.name+'」を棚「'+r.item.shelfName+'」に入れました':'棚未定に戻しました',1);
+    await loadShelves();
+  }catch(e){msg(e.message);}
+};
+window.assignShelfFromSelect=(applicationId,itemIndex)=>{
+  const sel=document.getElementById('shelfMove-'+applicationId+'-'+itemIndex);
+  assignShelf(applicationId,itemIndex,sel?sel.value:'');
+};
+/* 買取完了直後の「棚に入れる」画面：順番に1つずつ。「後で入れる」でそのまま進める（必須にしない） */
+let shelfQueue=null;
+async function maybeShelfAfterPaid(app,proceed){
+  const done=async()=>{try{await proceed();}catch(e){msg(e&&e.message||e);}};
+  try{
+    if(!app||app.status!=='支払い完了')return done();
+    if(!(hasPerm('assess')||hasPerm('finalize')))return done();
+    const items=(app.assessmentItems||[]).map((x,i)=>({x,i})).filter(o=>assessBuyQty(o.x)>0&&!o.x.shelfId)
+      .map(o=>{const it=(app.items||[])[o.x.itemIndex]||{};return {applicationId:app.id,applicationNumber:app.number,itemIndex:o.i,
+        name:o.x.name||it.name||'',kind:it.kind||'',kindLabel:it.kind?(typeof kindLabel==='function'?kindLabel(it).replace(/[（）]/g,''):''):'',
+        category:shelfCategoryGuess(o.x.name||it.name,it.kind),qty:assessBuyQty(o.x),amount:assessBuyTotal(o.x)};});
+    if(!items.length)return done();
+    const r=await api('/api/admin/shelves',{headers:aHead()});
+    shelfState.shelves=r.shelves||[];
+    shelfQueue={items,idx:0,proceed:done};
+    renderShelfQueue();
+  }catch(e){return done();}
+}
+function renderShelfQueue(){
+  let el=document.getElementById('shelfAssignOverlay');
+  if(!shelfQueue){if(el)el.remove();return;}
+  if(!el){el=document.createElement('div');el.id='shelfAssignOverlay';
+    el.style.cssText='position:fixed;inset:0;z-index:10003;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box';
+    document.body.appendChild(el);}
+  const q=shelfQueue, it=q.items[q.idx];
+  el.innerHTML='<div style="background:#fff;width:min(640px,100%);max-height:92dvh;overflow-y:auto;border-radius:16px;padding:20px;box-sizing:border-box">'
+    +'<h3 style="margin-top:0">棚に入れる（'+(q.idx+1)+'/'+q.items.length+'件）</h3>'
+    +'<p class="mut">買取が完了しました。物を棚へ入れてください。後回しにしても「棚」画面の棚未定一覧に残ります。</p>'
+    +'<p style="font-size:24px;font-weight:800;margin:8px 0">'+esc(it.name)+(it.kindLabel?'（'+esc(it.kindLabel)+'）':'')+' × '+it.qty+'点</p>'
+    +'<p class="mut">'+esc(it.applicationNumber)+' ｜ 買取額 '+yen(it.amount)+'</p>'
+    +shelfButtonsHtml(it,'shelfQueueAssign')
+    +'<div class="row" style="margin-top:16px">'
+    +(q.items.length>1?'<button type="button" class="btn" style="font-size:16px;padding:12px 16px" onclick="shelfQueueSkip()">この物は後で</button>':'')
+    +'<button type="button" class="btn" style="font-size:17px;padding:14px 18px;font-weight:800" onclick="shelfQueueLater()">後で入れる</button></div></div>';
+}
+window.shelfQueueAssign=async(applicationId,itemIndex,shelfId)=>{
+  try{
+    await api('/api/admin/shelves/assign',{method:'POST',headers:aHead(),body:JSON.stringify({applicationId,itemIndex,shelfId})});
+    if(!shelfQueue)return;
+    shelfQueue.idx+=1;
+    if(shelfQueue.idx>=shelfQueue.items.length){const p=shelfQueue.proceed;shelfQueue=null;renderShelfQueue();msg('棚に入れました',1);await p();}
+    else renderShelfQueue();
+  }catch(e){msg(e.message);}
+};
+window.shelfQueueSkip=()=>{if(!shelfQueue)return;shelfQueue.idx+=1;
+  if(shelfQueue.idx>=shelfQueue.items.length)shelfQueueLater();else renderShelfQueue();};
+window.shelfQueueLater=async()=>{if(!shelfQueue)return;const p=shelfQueue.proceed;shelfQueue=null;renderShelfQueue();await p();};
+
+
+let payrollEditBonusId=null;
+window.editBonus=id=>{const bn=((payrollData&&payrollData.bonuses)||[]).find(x=>x.id===id);if(!bn)return;
+  payrollEditBonusId=id;
+  const set=(eid,v)=>{const el=document.getElementById(eid);if(el)el.value=v;};
+  set('bonusStaff',bn.staffId);set('bonusMonth',bn.month);set('bonusAmount',bn.amount);set('bonusNote',bn.note||'');
+  const btn=document.getElementById('bonusSaveBtn');if(btn)btn.textContent='ボーナスを保存';};
+window.clearBonusForm=()=>{payrollEditBonusId=null;renderPayroll();};
+window.saveBonus=async()=>{try{
+  await api('/api/admin/payroll/bonus',{method:'POST',headers:aHead(),body:JSON.stringify({
+    id:payrollEditBonusId||undefined,staffId:document.getElementById('bonusStaff').value,
+    month:document.getElementById('bonusMonth').value,
+    amount:Number(document.getElementById('bonusAmount').value)||0,
+    note:document.getElementById('bonusNote').value})});
+  payrollEditBonusId=null;msg('ボーナスを保存しました',1);loadPayroll();loadPaydayBanner();}catch(e){msg(e.message);}};
+window.deleteBonus=async id=>{if(!confirm('このボーナスを削除しますか？'))return;
+  try{await api('/api/admin/payroll/bonus/delete',{method:'POST',headers:aHead(),body:JSON.stringify({id})});
+    payrollEditBonusId=null;msg('ボーナスを削除しました',1);loadPayroll();loadPaydayBanner();}catch(e){msg(e.message);}};
+async function printRecordText(path,title){
+  try{const r=await api(path,{headers:aHead()});
+    openStandalonePrint({title,html:'<pre style="white-space:pre-wrap;font-size:13px;line-height:1.7">'+esc(r.text)+'</pre>'});
+  }catch(e){msg(e.message);}
+}
+/* ---- 給料管理・打刻・シフト・給料日バナー ----
+   給料・時給表・口座はオーナーのみ。打刻は専用画面（aSecPunch）で読み取った
+   ときだけ行い、レジ等では従来どおり担当確認・切替のみ。シフト表は
+   ログイン済み全員が見られるが給料額は含まない */
+function jstTodayStr(){return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());}
+function hmText(mins){mins=Math.max(0,Math.floor(Number(mins)||0));return Math.floor(mins/60)+'時間'+String(mins%60).padStart(2,'0')+'分';}
+function isOwnerActor(){return !!(adminData&&adminData.actor&&adminData.actor.role==='owner');}
+async function loadPaydayBanner(){
+  const el=document.getElementById('adminPaydayBanner'); if(!el)return;
+  if(!isOwnerActor()){el.classList.add('hidden');el.innerHTML='';return;}
+  try{
+    const r=await api('/api/admin/payroll/banner',{headers:aHead()});
+    const b=r.banner;
+    if(!b||!b.show){el.classList.add('hidden');el.innerHTML='';return;}
+    const md=d=>{const p=String(d).split('-');return Number(p[1])+'月'+Number(p[2])+'日';};
+    el.classList.remove('hidden');
+    el.innerHTML='<button type="button" style="all:unset;cursor:pointer;display:block;width:100%">'
+      +'<p style="font-size:24px;font-weight:900;margin:4px 0">💴 給料日まであと'+b.daysUntil+'日（'+md(b.payday)+'）</p>'
+      +'<p style="margin:4px 0;font-size:17px">対象期間 '+md(b.periodStart)+'〜'+md(b.periodEnd)+' の給料'
+      +(b.isForecast?'予想金額 <b>'+yen(b.forecastTotal)+'</b>（実績 '+yen(b.actualTotal)+(b.hasFutureSchedule?'＋残りのシフト予定分':'／シフト予定が無いため実績のみ')+'）'
+        :'確定金額 <b>'+yen(b.actualTotal)+'</b>')
+      +(b.unpaidCount?'／支払い済み未チェック '+b.unpaidCount+'人':'')+'</p>'
+      +'<p class="mut" style="margin:4px 0">押すと給料管理が開きます</p></button>';
+    el.querySelector('button').onclick=()=>{showAdminSec('aSecSecurity');const w=document.getElementById('payrollWrap');if(w)w.scrollIntoView({behavior:'smooth'});};
+  }catch(e){el.classList.add('hidden');}
+}
+/* ---- 打刻 ---- */
+let punchCode='',punchBusy=false;
+function punchResultHtml(html){const el=document.getElementById('punchResult');if(el)el.innerHTML=html;}
+function punchFocus(){const el=document.getElementById('punchScanInput');if(el&&adminSec==='aSecPunch')el.focus();}
+async function lookupPunch(raw){
+  if(punchBusy)return false;
+  if(!adminToken){msg('店員バーコードだけでは打刻できません。先に管理ログインしてください');return false;}
+  punchBusy=true;
+  try{
+    const r=await api('/api/admin/payroll/punch',{method:'POST',headers:aHead(),body:JSON.stringify({code:raw})});
+    punchCode=raw;
+    const since=r.state==='on-break'&&r.breakStart?'休憩開始 '+esc(r.breakStart)
+      :r.state!=='off'&&r.shiftStart?'出勤 '+esc(r.shiftDate)+' '+esc(r.shiftStart):'';
+    punchResultHtml('<div style="border:3px solid #222;border-radius:14px;padding:18px">'
+      +'<div style="font-size:56px;font-weight:900;line-height:1.15">'+esc(r.surname)+'</div>'
+      +'<div style="font-size:28px;font-weight:800;margin:6px 0">今は「'+esc(r.stateLabel)+'」です</div>'
+      +(since?'<div class="mut" style="font-size:17px">'+since+'</div>':'')
+      +'<div class="row" style="justify-content:center;flex-wrap:wrap;gap:12px;margin-top:16px">'
+      +r.actions.map(a=>'<button type="button" class="btn '+(a.action==='clock-out'?'':'primary')+'" style="font-size:26px;font-weight:900;padding:22px 30px;min-width:200px" onclick="doPunchAction(\''+a.action+'\')">'+esc(a.label)+'</button>').join('')
+      +'</div><div style="margin-top:12px"><button type="button" class="btn" onclick="clearPunch()">やめる</button></div></div>');
+    return true;
+  }catch(e){
+    punchCode='';
+    punchResultHtml('<div style="border:3px solid #c8102e;background:#fdecea;border-radius:14px;padding:18px"><div style="font-size:26px;font-weight:900">'+esc(e.message)+'</div></div>');
+    msg(e.message);return false;
+  }finally{punchBusy=false;punchFocus();}
+}
+window.clearPunch=()=>{punchCode='';punchResultHtml('');punchFocus();};
+window.doPunchAction=async(action)=>{
+  if(punchBusy||!punchCode)return;
+  punchBusy=true;
+  try{
+    const r=await api('/api/admin/payroll/punch',{method:'POST',headers:aHead(),body:JSON.stringify({code:punchCode,action})});
+    punchResultHtml('<div style="border:3px solid #137333;background:#e6f4ea;border-radius:14px;padding:20px">'
+      +'<div style="font-size:56px;font-weight:900;line-height:1.15">'+esc(r.surname)+'</div>'
+      +'<div style="font-size:36px;font-weight:900;margin:8px 0">'+esc(r.message)+'</div>'
+      +'<div style="font-size:24px">'+esc(r.date)+' '+esc(r.time)+'</div>'
+      +(r.duplicate?'<div class="mut" style="font-size:17px;margin-top:6px">二重に打刻されていません</div>':'')
+      +(r.undoable&&r.undoShiftId?'<div style="margin-top:16px"><button type="button" class="btn danger" style="font-size:19px;padding:14px 22px" onclick="undoPunch(\''+r.undoShiftId+'\')">間違えたので取り消す（2分以内）</button></div>':'')
+      +'<div class="mut" style="margin-top:12px">次の人はバーコードを読み取ってください</div></div>');
+    msg(r.surname+'：'+r.message,1);
+  }catch(e){
+    punchResultHtml('<div style="border:3px solid #c8102e;background:#fdecea;border-radius:14px;padding:18px"><div style="font-size:26px;font-weight:900">'+esc(e.message)+'</div></div>');
+    msg(e.message);
+  }finally{punchBusy=false;const inp=document.getElementById('punchScanInput');if(inp)inp.value='';punchFocus();}
+};
+window.undoPunch=async(shiftId)=>{
+  try{
+    const r=await api('/api/admin/payroll/punch/undo',{method:'POST',headers:aHead(),body:JSON.stringify({shiftId})});
+    punchCode='';
+    punchResultHtml('<div style="border:3px solid #e8a100;background:#fff8e1;border-radius:14px;padding:20px">'
+      +'<div style="font-size:48px;font-weight:900">'+esc(r.surname)+'</div>'
+      +'<div style="font-size:32px;font-weight:900;margin:8px 0">取り消しました</div>'
+      +'<div class="mut">もう一度バーコードを読み取って、正しいボタンを押してください</div></div>');
+    msg('打刻を取り消しました',1);
+  }catch(e){msg(e.message);}
+  punchFocus();
+};
+/* ---- 給料管理（オーナーのみ） ---- */
+let payrollMonth=jstTodayStr().slice(0,7),payrollData=null,payrollEditShiftId=null,payrollRolesDraft=null;
+async function loadPayroll(){
+  const wrap=document.getElementById('payrollWrap'); if(!wrap)return;
+  if(!isOwnerActor()){wrap.classList.add('hidden');return;}
+  wrap.classList.remove('hidden');
+  try{
+    payrollData=await api('/api/admin/payroll?month='+encodeURIComponent(payrollMonth),{headers:aHead()});
+    payrollRolesDraft=null;
+    renderPayroll();
+  }catch(e){const box=document.getElementById('payrollBox');if(box)box.innerHTML='<p class="err">'+esc(e.message)+'</p>';}
+}
+function payrollDayOptions(sel,allowEnd){
+  let h=allowEnd?'<option value="0"'+(sel===0?' selected':'')+'>月末</option>':'';
+  for(let d=1;d<=28;d++)h+='<option value="'+d+'"'+(sel===d?' selected':'')+'>'+d+'日</option>';
+  return h;
+}
+function renderPayroll(){
+  const box=document.getElementById('payrollBox'); if(!box||!payrollData)return;
+  const d=payrollData;
+  if(!payrollRolesDraft)payrollRolesDraft=(d.roles||[]).map(r=>({...r}));
+  const b=d.banner||{};
+  const md=x=>{const p=String(x||'').split('-');return p.length===3?Number(p[1])+'月'+Number(p[2])+'日':'';};
+  const rolesHtml=payrollRolesDraft.map((r,i)=>'<div class="row" style="flex-wrap:wrap;gap:6px;align-items:end;margin-bottom:6px">'
+    +'<label style="margin:0">役職名<input data-role-name="'+i+'" maxlength="30" value="'+escAttr(r.name)+'" style="margin:0;width:120px"></label>'
+    +'<label style="margin:0">平日時給<input data-role-weekday="'+i+'" type="number" min="0" step="1" value="'+r.weekday+'" style="margin:0;width:100px"></label>'
+    +'<label style="margin:0">土日時給<input data-role-weekend="'+i+'" type="number" min="0" step="1" value="'+r.weekend+'" style="margin:0;width:100px"></label>'
+    +'<label style="margin:0">祝日時給<input data-role-holiday="'+i+'" type="number" min="0" step="1" value="'+r.holiday+'" style="margin:0;width:100px"></label>'
+    +'<button type="button" class="btn danger" onclick="deletePayrollRole('+i+')">削除</button></div>').join('')
+    ||'<p class="mut">役職はまだありません。「役職を追加」から作れます。</p>';
+  const staffRows=(d.summaries||[]).map(sum=>{
+    const rate=d.rates[sum.staffId]||null;
+    const bank=(d.bankAccounts||{})[sum.staffId]||null;
+    const rateLabel=rate&&rate.type==='monthly'?'月給 '+yen(rate.amount)
+      :rate&&rate.type==='hourly'?'個人時給 平日'+yen(rate.weekday)+'／土日'+yen(rate.weekend)+'／祝日'+yen(rate.holiday)
+      :sum.roleName?'役職「'+esc(sum.roleName)+'」の時給表':'時給未設定';
+    return '<div class="card" style="margin-bottom:8px"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px">'
+      +'<div><b style="font-size:19px">'+esc(sum.staffName)+'</b>'+(sum.enabled?'':' <span class="miniBadge">無効</span>')
+      +' <span class="mut">'+rateLabel+'</span>'+(sum.hourlyUnset?' <span class="miniBadge danger">時給未設定（0円で計算）</span>':'')
+      +'<div>勤務 '+sum.days+'日・'+hmText(sum.workMinutes)+(sum.workingCount?'（勤務中 '+sum.workingCount+'件）':'')
+      +'／基本給 '+yen(sum.basePay)+(sum.nightPremiumTotal?'／深夜割増 '+yen(sum.nightPremiumTotal):'')
+      +(sum.bonusTotal?'／ボーナス '+yen(sum.bonusTotal):'')+'／手当 '+yen(sum.allowanceTotal)+'／控除 '+yen(sum.deductionTotal)
+      +'／<b style="font-size:20px">合計 '+yen(sum.total)+'</b></div>'
+      +'<div class="mut">区分別：平日 '+sum.byDayType.weekday.days+'日・'+hmText(sum.byDayType.weekday.workMinutes)+'・'+yen(sum.byDayType.weekday.basePay)
+      +'／土日 '+sum.byDayType.weekend.days+'日・'+hmText(sum.byDayType.weekend.workMinutes)+'・'+yen(sum.byDayType.weekend.basePay)
+      +'／祝日 '+sum.byDayType.holiday.days+'日・'+hmText(sum.byDayType.holiday.workMinutes)+'・'+yen(sum.byDayType.holiday.basePay)+'</div>'
+      +'<div>振込口座：'+(bank&&bank.number?'<b>'+esc([bank.bank,bank.branch,bank.type,bank.number,bank.holder].filter(Boolean).join(' '))+'</b>':'<span class="mut">口座未登録</span>')+'</div></div>'
+      +'<label style="margin:0;font-weight:800"><input type="checkbox" style="width:auto" '+(sum.paid?'checked':'')
+      +' onchange="setPayrollPaid(\''+sum.staffId+'\',this.checked)"> 支払い済み</label></div>'
+      +'<div class="row" style="flex-wrap:wrap;gap:8px;align-items:end;margin-top:6px">'
+      +'<label style="margin:0">役職<select id="payRole-'+sum.staffId+'" style="margin:0"><option value="">未設定</option>'
+      +payrollRolesDraft.map(r=>'<option value="'+escAttr(r.id||'')+'"'+(sum.roleId===r.id?' selected':'')+'>'+esc(r.name)+'</option>').join('')+'</select></label>'
+      +'<span class="mut">役職の割当は下の「役職・時給表・設定を保存」で保存されます</span></div>'
+      +'<details style="margin-top:6px"><summary style="cursor:pointer">個人上書き（時給・月給）と振込口座</summary>'
+      +'<div class="row" style="flex-wrap:wrap;gap:6px;align-items:end;margin-top:8px">'
+      +'<label style="margin:0">給料の種類<select id="payRateType-'+sum.staffId+'" style="margin:0">'
+      +'<option value="none"'+(!rate?' selected':'')+'>役職の時給表を使う</option>'
+      +'<option value="hourly"'+(rate&&rate.type==='hourly'?' selected':'')+'>個人時給（上書き）</option>'
+      +'<option value="monthly"'+(rate&&rate.type==='monthly'?' selected':'')+'>月給</option></select></label>'
+      +'<label style="margin:0">平日時給<input id="payRateWeekday-'+sum.staffId+'" type="number" min="0" step="1" value="'+(rate&&rate.type==='hourly'?rate.weekday:'')+'" style="margin:0;width:100px"></label>'
+      +'<label style="margin:0">土日時給<input id="payRateWeekend-'+sum.staffId+'" type="number" min="0" step="1" value="'+(rate&&rate.type==='hourly'?rate.weekend:'')+'" style="margin:0;width:100px"></label>'
+      +'<label style="margin:0">祝日時給<input id="payRateHoliday-'+sum.staffId+'" type="number" min="0" step="1" value="'+(rate&&rate.type==='hourly'?rate.holiday:'')+'" style="margin:0;width:100px"></label>'
+      +'<label style="margin:0">月給<input id="payRateMonthly-'+sum.staffId+'" type="number" min="0" step="1" value="'+(rate&&rate.type==='monthly'?rate.amount:'')+'" style="margin:0;width:120px"></label>'
+      +'<button type="button" class="btn primary" onclick="savePayrollRate(\''+sum.staffId+'\')">給料設定を保存</button></div>'
+      +'<div class="row" style="flex-wrap:wrap;gap:6px;align-items:end;margin-top:8px">'
+      +'<label style="margin:0">銀行名<input id="bankName-'+sum.staffId+'" maxlength="50" value="'+escAttr(bank?bank.bank:'')+'" style="margin:0;width:140px"></label>'
+      +'<label style="margin:0">支店名<input id="bankBranch-'+sum.staffId+'" maxlength="50" value="'+escAttr(bank?bank.branch:'')+'" style="margin:0;width:140px"></label>'
+      +'<label style="margin:0">種別<select id="bankType-'+sum.staffId+'" style="margin:0"><option'+(!bank||bank.type!=='当座'?' selected':'')+'>普通</option><option'+(bank&&bank.type==='当座'?' selected':'')+'>当座</option></select></label>'
+      +'<label style="margin:0">口座番号<input id="bankNumber-'+sum.staffId+'" maxlength="20" inputmode="numeric" value="'+escAttr(bank?bank.number:'')+'" style="margin:0;width:140px"></label>'
+      +'<label style="margin:0">名義<input id="bankHolder-'+sum.staffId+'" maxlength="50" value="'+escAttr(bank?bank.holder:'')+'" style="margin:0;width:160px"></label>'
+      +'<button type="button" class="btn primary" onclick="saveBankAccount(\''+sum.staffId+'\')">口座を保存</button></div>'
+      +'</details></div>';
+  }).join('');
+  const shiftRows=(d.shifts||[]).map(sh=>'<div class="row" style="flex-wrap:wrap;gap:6px;align-items:center;border-bottom:1px solid var(--line,#eee);padding:6px 0">'
+    +'<span><b>'+esc(sh.date)+'</b> '+esc(sh.staffName)+' '+esc(sh.start)+'〜'+(sh.end?esc(sh.end):'<b>勤務中</b>'+(sh.onBreak?'（休憩中）':''))
+    +' 休憩'+sh.breakMinutes+'分 勤務'+hmText(sh.workMinutes)+' '+esc(sh.dayTypeLabel)+(sh.holidayName?'（'+esc(sh.holidayName)+'）':'')
+    +(sh.hourlyRate!==null&&sh.hourlyRate!==undefined?' 時給'+yen(sh.hourlyRate):'')
+    +' 基本給'+yen(sh.basePay)+(sh.nightPremiumPay?' 深夜割増'+yen(sh.nightPremiumPay):'')
+    +(sh.allowance?' 手当'+yen(sh.allowance)+(sh.allowanceNote?'（'+esc(sh.allowanceNote)+'）':''):'')
+    +(sh.deduction?' 控除'+yen(sh.deduction)+(sh.deductionNote?'（'+esc(sh.deductionNote)+'）':''):'')
+    +(sh.note?' メモ：'+esc(sh.note):'')+' <span class="mut">'+(sh.source==='punch'?'打刻':'手入力')+'</span></span>'
+    +'<button type="button" class="btn" onclick="editPayrollShift(\''+sh.id+'\')">編集</button>'
+    +'<button type="button" class="btn danger" onclick="deletePayrollShift(\''+sh.id+'\')">削除</button></div>').join('')
+    ||'<p class="mut">この月の勤務記録はありません。</p>';
+  const holidaysHtml=((d.holidays&&d.holidays.monthHolidays)||[]).map(h=>'<span class="miniBadge" style="margin:2px">'
+    +esc(h.date)+' '+esc(h.name)+(h.removed?'（除外中）':'')
+    +' <button type="button" class="btn" style="padding:2px 8px" onclick="togglePayrollHoliday(\''+h.date+'\','+(h.removed?'false':'true')+')">'+(h.removed?'戻す':'除外')+'</button></span>').join('')
+    ||'<span class="mut">この月の祝日はありません</span>';
+  box.innerHTML=
+    '<p class="mut" style="margin-top:0">スタッフ本人にも見えません（オーナーのみ）。税金・社会保険・手取りの計算はしません（基本給＋深夜割増＋手当−控除まで）。休憩の打刻を忘れた場合は、下の勤務記録の休憩分を手入力で直せます。</p>'
+    +'<div class="row" style="flex-wrap:wrap;gap:8px;align-items:end">'
+    +'<label style="margin:0">月<input type="month" id="payrollMonthInput" value="'+escAttr(payrollMonth)+'" style="margin:0"></label>'
+    +'<button type="button" class="btn" id="payrollCopyBtn">月一覧をコピー</button>'
+    +'<button type="button" class="btn" id="payrollPrintBtn">印刷</button>'
+    +'<b style="font-size:20px">全員合計 '+yen(d.grandTotal)+'</b></div>'
+    +(b.payday?'<p style="font-size:17px;margin:10px 0">次の給料日 <b>'+md(b.payday)+'</b>（あと'+b.daysUntil+'日）／対象期間 '+md(b.periodStart)+'〜'+md(b.periodEnd)
+      +'／実績合計 <b>'+yen(b.actualTotal)+'</b>／'+(b.isForecast?'予想合計 <b>'+yen(b.forecastTotal)+'</b>'+(b.hasFutureSchedule?'（残りのシフト予定分込み）':'（シフト予定が無いため実績のみ）'):'確定合計 <b>'+yen(b.actualTotal)+'</b>')
+      +(b.unpaidCount?'／支払い済み未チェック '+b.unpaidCount+'人':'')+'</p>':'')
+    +'<h4>スタッフ別集計</h4>'+staffRows
+    +'<h4>ボーナス（支給月の集計・合計に入ります）</h4>'
+    +((d.bonuses||[]).map(bn=>'<div class="row" style="flex-wrap:wrap;gap:6px;align-items:center;border-bottom:1px solid var(--line,#eee);padding:6px 0">'
+      +'<span><b>'+esc(bn.staffName)+'</b> ボーナス '+yen(bn.amount)+(bn.note?'（'+esc(bn.note)+'）':'')+' <span class="mut">支給月 '+esc(bn.month)+'</span></span>'
+      +'<button type="button" class="btn" onclick="editBonus(\''+bn.id+'\')">編集</button>'
+      +'<button type="button" class="btn danger" onclick="deleteBonus(\''+bn.id+'\')">削除</button></div>').join('')
+      ||'<p class="mut">この月のボーナスはありません。</p>')
+    +'<div class="row" style="flex-wrap:wrap;gap:8px;align-items:end;margin-top:8px">'
+    +'<label style="margin:0">スタッフ<select id="bonusStaff" style="margin:0">'
+    +(d.staff||[]).map(p=>'<option value="'+escAttr(p.id)+'">'+esc(p.name)+'</option>').join('')+'</select></label>'
+    +'<label style="margin:0">支給月<input type="month" id="bonusMonth" value="'+escAttr(payrollMonth)+'" style="margin:0"></label>'
+    +'<label style="margin:0">金額（円）<input id="bonusAmount" type="number" min="0" step="1" value="0" style="margin:0;width:130px"></label>'
+    +'<label style="margin:0">メモ<input id="bonusNote" maxlength="200" style="margin:0"></label>'
+    +'<button type="button" class="btn primary" id="bonusSaveBtn" onclick="saveBonus()">ボーナスを追加</button>'
+    +'<button type="button" class="btn" onclick="clearBonusForm()">新規入力に戻す</button></div>'
+    +'<h4>役職ごとの時給表</h4><p class="mut" style="margin:2px 0">平日・土日・祝日で時給を変えられます。祝日が土日でも祝日時給です。個人上書きがある人はそちらが優先されます。</p>'
+    +rolesHtml
+    +'<div class="row" style="flex-wrap:wrap;gap:8px;margin-top:6px"><button type="button" class="btn" onclick="addPayrollRole()">役職を追加</button></div>'
+    +'<h4>深夜割増・給料日</h4>'
+    +'<div class="row" style="flex-wrap:wrap;gap:8px;align-items:end">'
+    +'<label style="margin:0"><input type="checkbox" id="payNightEnabled" style="width:auto" '+(d.nightPremium&&d.nightPremium.enabled?'checked':'')+'> 深夜割増（22:00〜翌5:00）</label>'
+    +'<label style="margin:0">割増%<input id="payNightPercent" type="number" min="0" max="200" step="1" value="'+(d.nightPremium?d.nightPremium.percent:25)+'" style="margin:0;width:80px"></label>'
+    +'<label style="margin:0">締め日<select id="payClosingDay" style="margin:0">'+payrollDayOptions(d.payday?d.payday.closingDay:0,true)+'</select></label>'
+    +'<label style="margin:0">支払い<select id="payMonthOffset" style="margin:0"><option value="0"'+(d.payday&&d.payday.payMonthOffset===0?' selected':'')+'>当月</option><option value="1"'+(!d.payday||d.payday.payMonthOffset===1?' selected':'')+'>翌月</option></select></label>'
+    +'<label style="margin:0">支払日<select id="payPayDay" style="margin:0">'+payrollDayOptions(d.payday?d.payday.payDay:25,true)+'</select></label>'
+    +'</div>'
+    +'<div class="row" style="margin-top:10px"><button type="button" class="btn primary" style="font-size:17px;padding:12px 20px" onclick="savePayrollSettings()">役職・時給表・設定を保存</button></div>'
+    +'<h4>祝日（'+esc(payrollMonth)+'）</h4><div>'+holidaysHtml+'</div>'
+    +'<div class="row" style="flex-wrap:wrap;gap:8px;align-items:end;margin-top:8px">'
+    +'<label style="margin:0">祝日を追加<input type="date" id="payHolidayAdd" style="margin:0"></label>'
+    +'<button type="button" class="btn" onclick="addPayrollHoliday()">この日を祝日にする</button></div>'
+    +'<h4>勤務記録（'+esc(payrollMonth)+'）</h4>'+shiftRows
+    +'<h4 id="payrollShiftFormTitle">'+(payrollEditShiftId?'勤務記録を編集':'勤務記録を手入力で追加')+'</h4>'
+    +'<div class="row" style="flex-wrap:wrap;gap:8px;align-items:end">'
+    +'<label style="margin:0">スタッフ<select id="payShiftStaff" style="margin:0">'
+    +(d.staff||[]).map(p=>'<option value="'+escAttr(p.id)+'">'+esc(p.name)+'</option>').join('')+'</select></label>'
+    +'<label style="margin:0">日付<input type="date" id="payShiftDate" value="'+jstTodayStr()+'" style="margin:0"></label>'
+    +'<label style="margin:0">開始<input type="time" id="payShiftStart" value="10:00" style="margin:0"></label>'
+    +'<label style="margin:0">終了<input type="time" id="payShiftEnd" value="19:00" style="margin:0"></label>'
+    +'<label style="margin:0">休憩（分）<input id="payShiftBreak" type="number" min="0" step="1" value="60" style="margin:0;width:90px"></label>'
+    +'<label style="margin:0">手当・交通費（円）<input id="payShiftAllowance" type="number" min="0" step="1" value="0" style="margin:0;width:110px"></label>'
+    +'<label style="margin:0">手当メモ<input id="payShiftAllowanceNote" maxlength="100" placeholder="例：交通費" style="margin:0;width:120px"></label>'
+    +'<label style="margin:0">控除（円）<input id="payShiftDeduction" type="number" min="0" step="1" value="0" style="margin:0;width:110px"></label>'
+    +'<label style="margin:0">控除メモ<input id="payShiftDeductionNote" maxlength="100" style="margin:0;width:120px"></label>'
+    +'<label style="margin:0">メモ<input id="payShiftNote" maxlength="200" style="margin:0"></label>'
+    +'</div><p class="mut" style="margin:6px 0">終了を空にすると「勤務中」になります。終了が開始より早い場合は翌日扱いです。休憩打刻の忘れは休憩（分）を直してください。</p>'
+    +'<div class="row" style="flex-wrap:wrap;gap:8px"><button type="button" class="btn primary" onclick="savePayrollShift()">勤務記録を保存</button>'
+    +'<button type="button" class="btn" onclick="clearPayrollShiftForm()">新規入力に戻す</button></div>';
+  const monthInput=document.getElementById('payrollMonthInput');
+  if(monthInput)monthInput.onchange=()=>{payrollMonth=monthInput.value||payrollMonth;payrollEditShiftId=null;loadPayroll();};
+  const copyBtn=document.getElementById('payrollCopyBtn');
+  if(copyBtn)copyBtn.onclick=async()=>{try{
+    const r=await api('/api/admin/payroll/copy?month='+encodeURIComponent(payrollMonth),{headers:aHead()});
+    try{await navigator.clipboard.writeText(r.text);}catch(_){const ta=document.createElement('textarea');ta.value=r.text;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove();}
+    msg('給料一覧をコピーしました',1);}catch(e){msg(e.message);}};
+  const printBtn=document.getElementById('payrollPrintBtn');
+  if(printBtn)printBtn.onclick=()=>printRecordText('/api/admin/payroll/copy?month='+encodeURIComponent(payrollMonth),payrollMonth+' スタッフ給料一覧');
+}
+function collectPayrollRolesDraft(){
+  if(!payrollRolesDraft)return;
+  payrollRolesDraft=payrollRolesDraft.map((r,i)=>({...r,
+    name:(document.querySelector('[data-role-name="'+i+'"]')||{}).value??r.name,
+    weekday:Number((document.querySelector('[data-role-weekday="'+i+'"]')||{}).value??r.weekday)||0,
+    weekend:Number((document.querySelector('[data-role-weekend="'+i+'"]')||{}).value??r.weekend)||0,
+    holiday:Number((document.querySelector('[data-role-holiday="'+i+'"]')||{}).value??r.holiday)||0}));
+}
+window.addPayrollRole=()=>{collectPayrollRolesDraft();payrollRolesDraft.push({id:'',name:'新しい役職',weekday:0,weekend:0,holiday:0});renderPayroll();};
+window.deletePayrollRole=i=>{collectPayrollRolesDraft();const r=payrollRolesDraft[i];
+  if(r&&!confirm('役職「'+r.name+'」を削除しますか？この役職のスタッフは未設定に戻ります（保存ボタンを押すまで確定しません）。'))return;
+  payrollRolesDraft.splice(i,1);renderPayroll();};
+window.savePayrollSettings=async()=>{
+  collectPayrollRolesDraft();
+  const staffRoles={};
+  for(const sum of (payrollData.summaries||[])){
+    const sel=document.getElementById('payRole-'+sum.staffId);
+    if(sel&&sel.value)staffRoles[sum.staffId]=sel.value;
+  }
+  try{
+    await api('/api/admin/payroll/roles',{method:'POST',headers:aHead(),body:JSON.stringify({
+      roles:payrollRolesDraft,staffRoles,
+      nightPremium:{enabled:document.getElementById('payNightEnabled').checked,
+        percent:Number(document.getElementById('payNightPercent').value)||0},
+      payday:{closingDay:Number(document.getElementById('payClosingDay').value),
+        payDay:Number(document.getElementById('payPayDay').value),
+        payMonthOffset:Number(document.getElementById('payMonthOffset').value)},
+    })});
+    msg('役職・時給表・設定を保存しました',1);payrollRolesDraft=null;loadPayroll();loadPaydayBanner();
+  }catch(e){msg(e.message);}
+};
+window.savePayrollRate=async(staffId)=>{
+  const type=document.getElementById('payRateType-'+staffId).value;
+  const body={staffId,type};
+  if(type==='hourly'){body.weekday=Number(document.getElementById('payRateWeekday-'+staffId).value)||0;
+    body.weekend=Number(document.getElementById('payRateWeekend-'+staffId).value)||0;
+    body.holiday=Number(document.getElementById('payRateHoliday-'+staffId).value)||0;}
+  if(type==='monthly')body.amount=Number(document.getElementById('payRateMonthly-'+staffId).value)||0;
+  try{await api('/api/admin/payroll/rate',{method:'POST',headers:aHead(),body:JSON.stringify(body)});
+    msg('給料設定を保存しました',1);loadPayroll();}catch(e){msg(e.message);}
+};
+window.saveBankAccount=async(staffId)=>{
+  try{await api('/api/admin/payroll/bank-account',{method:'POST',headers:aHead(),body:JSON.stringify({
+    staffId,bank:document.getElementById('bankName-'+staffId).value,
+    branch:document.getElementById('bankBranch-'+staffId).value,
+    type:document.getElementById('bankType-'+staffId).value,
+    number:document.getElementById('bankNumber-'+staffId).value,
+    holder:document.getElementById('bankHolder-'+staffId).value})});
+    msg('振込口座を保存しました',1);loadPayroll();}catch(e){msg(e.message);}
+};
+window.setPayrollPaid=async(staffId,paid)=>{
+  try{await api('/api/admin/payroll/paid',{method:'POST',headers:aHead(),
+    body:JSON.stringify({staffId,month:payrollMonth,paid})});
+    msg(paid?'支払い済みにしました':'支払い済みを外しました',1);loadPayroll();loadPaydayBanner();}
+  catch(e){msg(e.message);loadPayroll();}
+};
+window.togglePayrollHoliday=async(date,remove)=>{
+  const holidays={added:[...payrollData.holidays.added],removed:[...payrollData.holidays.removed]};
+  if(remove){if(!holidays.removed.includes(date))holidays.removed.push(date);
+    holidays.added=holidays.added.filter(x=>x!==date);}
+  else holidays.removed=holidays.removed.filter(x=>x!==date);
+  try{await api('/api/admin/payroll/roles',{method:'POST',headers:aHead(),body:JSON.stringify({holidays})});
+    msg(remove?'祝日から除外しました':'祝日に戻しました',1);loadPayroll();}catch(e){msg(e.message);}
+};
+window.addPayrollHoliday=async()=>{
+  const date=document.getElementById('payHolidayAdd').value;
+  if(!date){msg('祝日にする日を選んでください');return;}
+  const holidays={added:[...new Set([...payrollData.holidays.added,date])],
+    removed:payrollData.holidays.removed.filter(x=>x!==date)};
+  try{await api('/api/admin/payroll/roles',{method:'POST',headers:aHead(),body:JSON.stringify({holidays})});
+    msg(date+'を祝日にしました',1);loadPayroll();}catch(e){msg(e.message);}
+};
+window.editPayrollShift=id=>{
+  const sh=(payrollData.shifts||[]).find(x=>x.id===id); if(!sh)return;
+  payrollEditShiftId=id;renderPayroll();
+  const set=(eid,v)=>{const el=document.getElementById(eid);if(el)el.value=v;};
+  set('payShiftStaff',sh.staffId);set('payShiftDate',sh.date);set('payShiftStart',sh.start);
+  set('payShiftEnd',sh.end);set('payShiftBreak',sh.breakMinutes);
+  set('payShiftAllowance',sh.allowance);set('payShiftAllowanceNote',sh.allowanceNote);
+  set('payShiftDeduction',sh.deduction);set('payShiftDeductionNote',sh.deductionNote);
+  set('payShiftNote',sh.note);
+  const t=document.getElementById('payrollShiftFormTitle');if(t)t.scrollIntoView({behavior:'smooth'});
+};
+window.clearPayrollShiftForm=()=>{payrollEditShiftId=null;renderPayroll();};
+window.savePayrollShift=async()=>{
+  const val=id=>document.getElementById(id).value;
+  try{await api('/api/admin/payroll/shift',{method:'POST',headers:aHead(),body:JSON.stringify({
+    id:payrollEditShiftId||undefined,staffId:val('payShiftStaff'),date:val('payShiftDate'),
+    start:val('payShiftStart'),end:val('payShiftEnd'),breakMinutes:Number(val('payShiftBreak'))||0,
+    allowance:Number(val('payShiftAllowance'))||0,allowanceNote:val('payShiftAllowanceNote'),
+    deduction:Number(val('payShiftDeduction'))||0,deductionNote:val('payShiftDeductionNote'),
+    note:val('payShiftNote')})});
+    msg('勤務記録を保存しました',1);payrollEditShiftId=null;loadPayroll();loadPaydayBanner();}
+  catch(e){msg(e.message);}
+};
+window.deletePayrollShift=async(id)=>{
+  const sh=(payrollData.shifts||[]).find(x=>x.id===id);
+  if(!confirm('勤務記録を削除しますか？'+(sh?'（'+sh.date+' '+sh.staffName+'）':'')))return;
+  try{await api('/api/admin/payroll/shift/delete',{method:'POST',headers:aHead(),body:JSON.stringify({id})});
+    msg('勤務記録を削除しました',1);if(payrollEditShiftId===id)payrollEditShiftId=null;loadPayroll();}
+  catch(e){msg(e.message);}
+};
+/* ---- シフト管理 ---- */
+let shiftMonth=jstTodayStr().slice(0,7),shiftData=null,shiftEditId=null;
+const SHIFT_COLORS=['#c8102e','#1565c0','#137333','#e65100','#6a1b9a','#00838f','#ad1457','#4527a0','#2e7d32','#795548'];
+function shiftColor(staffId){
+  const list=(shiftData&&shiftData.staff)||[];
+  const i=list.findIndex(p=>p.id===staffId);
+  return SHIFT_COLORS[(i<0?0:i)%SHIFT_COLORS.length];
+}
+async function loadShiftSchedule(){
+  const monthInput=document.getElementById('shiftMonth');
+  if(monthInput&&!monthInput.value)monthInput.value=shiftMonth;
+  try{
+    shiftData=await api('/api/admin/shift-schedule?month='+encodeURIComponent(shiftMonth),{headers:aHead()});
+    renderShiftSchedule();
+  }catch(e){msg(e.message);}
+}
+function renderShiftSchedule(){
+  if(!shiftData)return;
+  const owner=isOwnerActor();
+  const legend=document.getElementById('shiftLegend');
+  if(legend)legend.innerHTML=(shiftData.staff||[]).map(p=>'<span class="miniBadge" style="margin:2px;border:2px solid '+shiftColor(p.id)+'">'+esc(p.surname||p.name)+'</span>').join('');
+  const staffSel=document.getElementById('shiftStaff');
+  if(staffSel){
+    const cur=staffSel.value;
+    staffSel.innerHTML=(shiftData.staff||[]).map(p=>'<option value="'+escAttr(p.id)+'">'+esc(p.name)+'</option>').join('');
+    if(cur)staffSel.value=cur;
+    if(!owner&&adminData&&adminData.actor){staffSel.value=adminData.actor.id;staffSel.disabled=true;}
+    else staffSel.disabled=false;
+  }
+  const typeSel=document.getElementById('shiftType');
+  if(typeSel&&!owner){typeSel.value='off';typeSel.disabled=true;}
+  else if(typeSel)typeSel.disabled=false;
+  const note=document.getElementById('shiftEditNote');
+  if(note)note.textContent=owner?'勤務予定・希望休を入れられます。予定を押すと編集できます。'
+    :'スタッフは自分の希望休だけ入れられます。勤務予定はオーナーが入れます。';
+  const [y,m]=shiftMonth.split('-').map(Number);
+  const firstDow=new Date(Date.UTC(y,m-1,1)).getUTCDay();
+  const days=new Date(Date.UTC(y,m,0)).getUTCDate();
+  const cmpByEntry={};for(const c of (shiftData.comparisons||[]))cmpByEntry[c.entryId]=c;
+  let cells='';
+  for(let i=0;i<firstDow;i++)cells+='<div></div>';
+  for(let day=1;day<=days;day++){
+    const date=shiftMonth+'-'+String(day).padStart(2,'0');
+    const dow=new Date(Date.UTC(y,m-1,day)).getUTCDay();
+    const entries=(shiftData.entries||[]).filter(e=>e.date===date);
+    const unsched=(shiftData.unscheduledActuals||[]).filter(a=>a.date===date);
+    const isToday=date===jstTodayStr();
+    cells+='<div class="card" style="margin:0;padding:6px;min-height:92px;cursor:pointer;'+(isToday?'border:3px solid #c8102e':'')+'" onclick="pickShiftDate(\''+date+'\')">'
+      +'<div style="font-weight:900;color:'+(dow===0?'#c8102e':dow===6?'#1565c0':'inherit')+'">'+day+(isToday?'（今日）':'')+'</div>'
+      +entries.map(e=>{
+        const person=(shiftData.staff||[]).find(p=>p.id===e.staffId);
+        const label=person?(person.surname||person.name):e.staffName;
+        if(e.type==='off')return '<div style="border-left:5px solid '+shiftColor(e.staffId)+';padding:2px 4px;margin:3px 0;background:#f1f1f1;cursor:pointer" onclick="event.stopPropagation();editShiftEntry(\''+e.id+'\')"><b>'+esc(label)+'</b> 希望休'+(e.note?'（'+esc(e.note)+'）':'')+'</div>';
+        const c=cmpByEntry[e.id];
+        let diff='';
+        if(c){
+          if(c.status==='no-actual')diff='<div style="color:#c8102e;font-weight:700">実績なし（欠勤・未打刻）</div>';
+          else{
+            diff='<div class="mut">実績 '+esc(c.actualStart)+'〜'+(c.actualEnd?esc(c.actualEnd):'勤務中')
+              +(c.lateMinutes>0?' <b style="color:#c8102e">遅刻'+c.lateMinutes+'分</b>':'')
+              +(c.endDiffMinutes>0?' 残業'+c.endDiffMinutes+'分':'')
+              +(c.endDiffMinutes<0?' 早上がり'+(-c.endDiffMinutes)+'分':'')+'</div>';
+          }
+        }
+        return '<div style="border-left:5px solid '+shiftColor(e.staffId)+';padding:2px 4px;margin:3px 0;cursor:pointer" onclick="event.stopPropagation();editShiftEntry(\''+e.id+'\')">'
+          +'<b>'+esc(label)+'</b> '+esc(e.start)+'〜'+esc(e.end)+(e.breakMinutes?' 休'+e.breakMinutes+'分':'')
+          +(e.note?'（'+esc(e.note)+'）':'')+diff+'</div>';
+      }).join('')
+      +unsched.map(a=>{
+        const person=(shiftData.staff||[]).find(p=>p.id===a.staffId);
+        const label=person?(person.surname||person.name):a.staffName;
+        return '<div style="border-left:5px solid '+shiftColor(a.staffId)+';padding:2px 4px;margin:3px 0;background:#fff8e1"><b>'+esc(label)+'</b> 予定なし出勤 '+esc(a.start)+'〜'+(a.end?esc(a.end):'勤務中')+'</div>';
+      }).join('')
+      +'</div>';
+  }
+  const cal=document.getElementById('shiftCalendar');
+  if(cal)cal.innerHTML='<div style="display:grid;grid-template-columns:repeat(7,1fr);gap:6px;text-align:center;font-weight:800;margin-bottom:6px">'
+    +['日','月','火','水','木','金','土'].map((w,i)=>'<div style="color:'+(i===0?'#c8102e':i===6?'#1565c0':'inherit')+'">'+w+'</div>').join('')+'</div>'
+    +'<div style="display:grid;grid-template-columns:repeat(7,1fr);gap:6px">'+cells+'</div>';
+}
+window.pickShiftDate=date=>{
+  shiftEditId=null;
+  const set=(id,v)=>{const el=document.getElementById(id);if(el)el.value=v;};
+  set('shiftDate',date);
+  document.getElementById('shiftEditTitle').textContent='予定を入れる（'+date+'）';
+  document.getElementById('shiftDeleteBtn').classList.add('hidden');
+  const card=document.getElementById('shiftEditCard');if(card)card.scrollIntoView({behavior:'smooth'});
+};
+window.editShiftEntry=id=>{
+  const e=(shiftData.entries||[]).find(x=>x.id===id);if(!e)return;
+  shiftEditId=id;
+  const set=(eid,v)=>{const el=document.getElementById(eid);if(el)el.value=v;};
+  set('shiftDate',e.date);set('shiftStaff',e.staffId);set('shiftType',e.type);
+  set('shiftStart',e.start||'10:00');set('shiftEnd',e.end||'19:00');
+  set('shiftBreak',e.breakMinutes);set('shiftNote',e.note||'');
+  document.getElementById('shiftEditTitle').textContent='予定を編集（'+e.date+' '+e.staffName+'）';
+  document.getElementById('shiftDeleteBtn').classList.remove('hidden');
+  const card=document.getElementById('shiftEditCard');if(card)card.scrollIntoView({behavior:'smooth'});
+};
+function clearShiftForm(){
+  shiftEditId=null;
+  const set=(id,v)=>{const el=document.getElementById(id);if(el)el.value=v;};
+  set('shiftNote','');
+  document.getElementById('shiftEditTitle').textContent='予定を入れる';
+  document.getElementById('shiftDeleteBtn').classList.add('hidden');
+}
+function bindShiftControls(){
+  const monthInput=document.getElementById('shiftMonth');
+  if(monthInput&&!monthInput._bound){monthInput._bound=true;
+    monthInput.onchange=()=>{shiftMonth=monthInput.value||shiftMonth;loadShiftSchedule();};}
+  const move=n=>{const [y,m]=shiftMonth.split('-').map(Number);
+    const dt=new Date(Date.UTC(y,m-1+n,1));
+    shiftMonth=dt.toISOString().slice(0,7);
+    if(monthInput)monthInput.value=shiftMonth;loadShiftSchedule();};
+  const prev=document.getElementById('shiftPrevMonth');if(prev&&!prev._bound){prev._bound=true;prev.onclick=()=>move(-1);}
+  const next=document.getElementById('shiftNextMonth');if(next&&!next._bound){next._bound=true;next.onclick=()=>move(1);}
+  const copy=document.getElementById('shiftCopyBtn');
+  if(copy&&!copy._bound){copy._bound=true;copy.onclick=async()=>{try{
+    const r=await api('/api/admin/shift-schedule/copy?month='+encodeURIComponent(shiftMonth),{headers:aHead()});
+    try{await navigator.clipboard.writeText(r.text);}catch(_){const ta=document.createElement('textarea');ta.value=r.text;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove();}
+    msg('シフト表をコピーしました',1);}catch(e){msg(e.message);}};}
+  const print=document.getElementById('shiftPrintBtn');
+  if(print&&!print._bound){print._bound=true;
+    print.onclick=()=>printRecordText('/api/admin/shift-schedule/copy?month='+encodeURIComponent(shiftMonth),shiftMonth+' シフト表');}
+  const save=document.getElementById('shiftSaveBtn');
+  if(save&&!save._bound){save._bound=true;save.onclick=async()=>{
+    const val=id=>document.getElementById(id).value;
+    try{await api('/api/admin/shift-schedule',{method:'POST',headers:aHead(),body:JSON.stringify({
+      id:shiftEditId||undefined,staffId:val('shiftStaff'),date:val('shiftDate'),type:val('shiftType'),
+      start:val('shiftType')==='off'?'':val('shiftStart'),end:val('shiftType')==='off'?'':val('shiftEnd'),
+      breakMinutes:Number(val('shiftBreak'))||0,note:val('shiftNote')})});
+      msg('シフト予定を保存しました',1);clearShiftForm();loadShiftSchedule();}
+    catch(e){msg(e.message);}};}
+  const del=document.getElementById('shiftDeleteBtn');
+  if(del&&!del._bound){del._bound=true;del.onclick=async()=>{
+    if(!shiftEditId||!confirm('このシフト予定を削除しますか？'))return;
+    try{await api('/api/admin/shift-schedule/delete',{method:'POST',headers:aHead(),body:JSON.stringify({id:shiftEditId})});
+      msg('シフト予定を削除しました',1);clearShiftForm();loadShiftSchedule();}
+    catch(e){msg(e.message);}};}
+  const clear=document.getElementById('shiftClearBtn');
+  if(clear&&!clear._bound){clear._bound=true;clear.onclick=clearShiftForm;}
+  const punchInput=document.getElementById('punchScanInput');
+  if(punchInput&&!punchInput._bound){punchInput._bound=true;
+    punchInput.addEventListener('keydown',e=>{
+      if(e.key!=='Enter')return;e.preventDefault();
+      const v=punchInput.value;punchInput.value='';lookupPunch(v);});}
+  const shiftDate=document.getElementById('shiftDate');
+  if(shiftDate&&!shiftDate.value)shiftDate.value=jstTodayStr();
+}
+
 function showAdminSec(id){
   if(!document.getElementById(id))id='aSecMembers';
   adminSec=id;
   /* §168 クーポン等が開かない対策：先に画面を表示してから読み込む（読み込みエラーで開かなくならない） */
   document.querySelectorAll('#adminBody>div[id^="aSec"]').forEach(el=>el.classList.toggle('hidden',el.id!==id));
   if(id==='aSecAnalytics'&&adminToken)loadBuybackAnalytics();
+  if(id==='aSecShelves'&&adminToken)loadShelves();
+  if(id==='aSecQuick')renderQuickBuyback();
+  if(id==='aSecPunch'){bindShiftControls();punchFocus();}
+  if(id==='aSecShift'&&adminToken){bindShiftControls();loadShiftSchedule();}
   if(id==='aSecPriceSheet')renderPriceSheetPicker();
   if(id==='aSecCoupons'){try{loadAdminCoupons();}catch(e){msg('クーポンを読み込めませんでした：'+esc(e&&e.message||e));}}
   /* 読み取り欄は使う画面（カード管理・お客様一覧・店頭査定）だけに表示する */
