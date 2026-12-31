@@ -8405,21 +8405,37 @@ function marketMercariDpop(url){
   return data+'.'+sig;
 }
 /* §253 候補はカードだけ：カード以外のグッズ・まとめ売り等を除く。
-   スニダンは型番入りの名前（例 [SV8 132/106]）か、カードゲームの
-   BOX・パック・デッキ等だけを残す（BOX・パックはカード関連として残す）。
+   §254 候補の写真もカード画像だけ：BOX・パック・デッキ・セット等の写真や、
+   まとめ売り・鑑定ケース・サプライの写真は候補に出さない。
+   スニダンは型番入りの単品カード名（例 [SV8 132/106]）だけを残し、
+   写真は同じ商品リンクの中にあり alt が商品名と一致するものだけ使う
+   （近くの別商品の写真を拾わない）。
    メルカリはトレーディングカードのカテゴリ（実測：ポケモン1289／遊戯王1152／
    デュエマ1290／ヴァイス1293／ワンピース1409／ドラゴンボール系7243・7251・7252・10861／
-   コナン10864 等）か型番らしい名前だけを残し、グッズ・まとめ売りの言葉を除く */
+   コナン10864 等）で、写真が単品カードらしい出品だけを残す */
 const MARKET_GOODS_WORDS = /(ぬいぐるみ|フィギュア|マスコット|キーホルダー|アクスタ|アクリルスタンド|缶バッジ|ステッカー|ポストカード|チェキ|カレンダー|タオル|Tシャツ|パーカー|バッグ|リュック|スニーカー|シューズ|キャップ|帽子|スマホケース|クリアファイル|下敷き|文房具|DVD|Blu-ray|ゲームソフト|パッケージ版|空箱|まとめ売り|まとめ|セット売り|\d+枚セット|各\d+枚|デッキパーツ|パーツ付き|オリパ|福袋|くじ|一番くじ|プライズ)/i;
+/* §254 写真がカード単品でない物（箱・パック・デッキ・セット・まとめ・鑑定ケース・サプライ等） */
+const MARKET_NON_CARD_PHOTO_WORDS = /(ボックス|BOX|パック|デッキ|スターター|構築済み|未開封|シュリンク|セット|まとめ|複数|大量|一式|引退|\d+枚|各\d+|PSA|CGC|BGS|ARS|鑑定|スラブ|サプライ|スリーブ|ローダー|カードケース|デッキケース|ストレージボックス|バインダー|カードファイル|プレイマット|ダメカン|ダメージカウンター|コイン|マーカー|仕切り|ダンボール|段ボール)/i;
+function marketMainTitle(name){
+  /* 型番や収録パック名（括弧の中）で誤判定しないよう、商品名の本体だけを見る。
+     例「ピカチュウ P [SV-P 260](スペシャルBOX「…」)」はカード単品として残す */
+  return String(name||'').split(/[\[【(（]/)[0];
+}
 function marketIsCardName(name){
   const n=String(name||'');
   if(!n || MARKET_GOODS_WORDS.test(n)) return false;
-  /* 型番入りのカード名：[SV8 132/106] [OP11-118] [QCAC-JP019] 等 */
-  if(/\[[A-Za-z0-9][A-Za-z0-9\- ]{0,24}\]/.test(n) && /\d/.test(n)) return true;
-  /* カードゲームの未開封・BOX・パック・デッキ等 */
-  if(/(ポケモンカード|ワンピースカード|遊戯王|デュエル・マスターズ|デュエマ|ヴァイスシュヴァルツ|ドラゴンボールカード|名探偵コナンカード|カードゲーム|トレーディングカード|TCG)/.test(n)
-    && /(ボックス|BOX|パック|デッキ|未開封|スターター|構築済み|コレクション)/i.test(n)) return true;
-  return false;
+  if(MARKET_NON_CARD_PHOTO_WORDS.test(marketMainTitle(n))) return false; /* §254 箱・パック等の写真を出さない */
+  /* 型番入りの単品カード名だけ：[SV8 132/106] [OP11-118] [QCAC-JP019] 等 */
+  return /\[[A-Za-z0-9][A-Za-z0-9\- \/.]{0,30}\]/.test(n) && /\d/.test(n); /* [M6a 127/103] のスラッシュ入り型番も可 */
+}
+function marketMercariPhotoIsCard(it){
+  const n=String((it&&it.name)||'');
+  if(!n || !it.image || MARKET_GOODS_WORDS.test(n)) return false;
+  /* 収録名としての「拡張パック」等は除いてから、箱・パック等の出品かどうかを見る */
+  const title=n.replace(/(強化拡張パック|ハイクラスパック|拡張パック|プロモカードパック|プロモーションカード)/g,'');
+  if(MARKET_NON_CARD_PHOTO_WORDS.test(title)) return false;
+  /* 写真候補はカードカテゴリの出品だけ（カテゴリ未知の出品は写真が何か分からないため出さない） */
+  return MARKET_MERCARI_CARD_CATEGORIES.has(String(it.categoryId||''));
 }
 const MARKET_MERCARI_CARD_CATEGORIES = new Set(['1152','1289','1290','1293','1409','7243','7251','7252','10861','10864']);
 function marketMercariIsCard(it){
@@ -8445,7 +8461,8 @@ function marketNameMatchesKeyword(name,keyword){
   if(k.length>=2)return marketNameKey(name).includes(k);
   /* 1文字は単語の先頭がその文字のものだけ（「ポケモンカード ピカチュウ」のピは可、
      「ルギア」のアは不可） */
-  const segments=String(name||'').split(/[\s　・:：\[\]【】()（）「」『』_\/-]+/).filter(Boolean);
+  /* §254 収録パック名の先頭（「アニバーサリー」のア等）では出さない */
+  const segments=marketMainTitle(name).split(/[\s　・:：\[\]【】()（）「」『』_\/-]+/).filter(Boolean);
   return segments.some(seg=>marketNameKey(seg).startsWith(k));
 }
 async function marketMercariSearch(keyword,status){
@@ -8470,7 +8487,7 @@ async function marketMercari(keyword){
   const onSale=(await marketMercariSearch(keyword,'STATUS_ON_SALE')).filter(marketMercariIsCard);
   return {keyword,sold:marketStats(sold.map(x=>x.price)),
     onSaleMin:onSale.length?Math.min(...onSale.map(x=>x.price).filter(n=>n>0)):null,
-    soldSamples:sold.slice(0,5),
+    soldSamples:sold.filter(marketMercariPhotoIsCard).slice(0,5), /* §254 写真もカード単品だけ */
     searchUrl:'https://jp.mercari.com/search?keyword='+encodeURIComponent(keyword)+'&status=sold_out'};
 }
 route('POST', '/api/admin/market-price', async (req, res) => {
@@ -8501,25 +8518,27 @@ async function marketSnkrdunkSearch(keyword){
   const html=await marketFetchText(url);
   const out=[]; const seen=new Set();
   const clean=s=>String(s||'').replace(/&quot;/g,'"').replace(/&#x27;|&#39;/g,"'").replace(/&amp;/g,'&').trim();
-  const push=(id,name,price,image)=>{
-    if(!id||seen.has(id)||out.length>=40)return; seen.add(id); /* §253 カード以外を除くため多めに拾う */
-    out.push({source:'snkrdunk',name:clean(name),price:Number(String(price||'').replace(/,/g,''))||0,
-      image:clean(image),url:'https://snkrdunk.com/apparels/'+id});
-  };
-  /* §252 href が相対・aria-label の通貨表記が違う場合でも読めるよう緩める */
-  const re=/<a href="(?:https:\/\/snkrdunk\.com)?\/apparels\/(\d+)"[^>]*aria-label="([^"]+?) - [¥￥]([\d,]+)"[^>]*>[\s\S]{0,600}?<img[^>]*src="(https:\/\/cdn\.snkrdunk\.com\/[^"]+)"/g;
+  /* §254 写真は同じ商品リンク（</a>まで）の中のものだけ使い、alt が商品名と
+     一致するものだけをカード画像として採用する。近くの別商品（グッズ等）の
+     写真を拾ったり、写真が確認できない候補を出したりしない */
+  const re=/<a href="(?:https:\/\/snkrdunk\.com)?\/apparels\/(\d+)"[^>]*aria-label="([^"]+?) - [¥￥]([\d,]+)"[^>]*>([\s\S]*?)<\/a>/g;
   let m;
-  while((m=re.exec(html))&&out.length<40)push(m[1],m[2],m[3],m[4]);
-  if(!out.length){
-    /* 予備の読み方：aria-label だけ先に拾い、写真は同じ商品IDの近くから探す */
-    const re2=/<a href="(?:https:\/\/snkrdunk\.com)?\/apparels\/(\d+)"[^>]*aria-label="([^"]+?) - [¥￥]([\d,]+)"/g;
-    while((m=re2.exec(html))&&out.length<40){
-      const around=html.slice(m.index,m.index+1500);
-      const img=around.match(/<img[^>]*src="(https:\/\/cdn\.snkrdunk\.com\/[^"]+)"/);
-      push(m[1],m[2],m[3],img?img[1]:'');
-    }
+  while((m=re.exec(html))&&out.length<40){
+    const id=m[1], name=clean(m[2]);
+    if(!id||seen.has(id)||!marketIsCardName(name))continue;
+    const imgTag=(m[4].match(/<img\b[^>]*>/g)||[])
+      .find(tag=>{
+        const alt=tag.match(/\balt="([^"]*)"/);
+        return alt && clean(alt[1])===name && /\bsrc="https:\/\/cdn\.snkrdunk\.com\//.test(tag);
+      });
+    if(!imgTag)continue; /* カード画像が確認できない候補は出さない */
+    const image=clean((imgTag.match(/\bsrc="([^"]+)"/)||[])[1]);
+    if(!image)continue;
+    seen.add(id);
+    out.push({source:'snkrdunk',name,price:Number(String(m[3]||'').replace(/,/g,''))||0,
+      image,url:'https://snkrdunk.com/apparels/'+id});
   }
-  return out.filter(c=>marketIsCardName(c.name)).slice(0,8); /* §253 カードだけ */
+  return out; /* §254 キーワードで絞ってから上位8件にするため多めに返す */
 }
 route('POST', '/api/admin/market-search', async (req, res) => {
   if (!needAdmin(req, res)) return;
@@ -8530,7 +8549,7 @@ route('POST', '/api/admin/market-search', async (req, res) => {
   const b = await readBody(req);
   const keyword = marketKeywordOf(b.keyword); /* §252 ひらがな→カタカナ等 */
   if (!keyword) return send(res, 400, { ok: false, error: 'カード名を入れてください' });
-  const key = 'search253b|' + keyword; /* §253 旧キャッシュ（カード以外混入）を使わない */
+  const key = 'search254|' + keyword; /* §254 旧キャッシュ（カード以外の写真混入）を使わない */
   const cached = marketCache.get(key);
   if (cached && Date.now() - cached.at < 60 * 60 * 1000) {
     return send(res, 200, { ok: true, cached: true, ...cached.data });
@@ -8538,11 +8557,15 @@ route('POST', '/api/admin/market-search', async (req, res) => {
   const data = { snkrdunk: [], snkrdunkError: '', mercari: [], mercariError: '' };
   try {
     const snk = await marketSnkrdunkSearch(keyword);
-    /* §253 入力に関係する候補だけ（関係ない候補は出さない） */
-    data.snkrdunk = snk.filter(c => marketNameMatchesKeyword(c.name, keyword));
+    /* §253 入力に関係する候補だけ（関係ない候補は出さない）。
+       §254 名前が入力で始まるカードを先に出し、カード画像付きを最大8件 */
+    const kwKey = marketNameKey(keyword);
+    data.snkrdunk = snk.filter(c => marketNameMatchesKeyword(c.name, keyword))
+      .map((c, i) => ({ c, i, head: marketNameKey(c.name).startsWith(kwKey) ? 0 : 1 }))
+      .sort((a, b) => a.head - b.head || a.i - b.i).slice(0, 8).map(x => x.c);
   } catch (e) { data.snkrdunkError = e.message; }
   try {
-    const items = (await marketMercariSearch(keyword, 'STATUS_ON_SALE')).filter(marketMercariIsCard); /* §253 カードだけ */
+    const items = (await marketMercariSearch(keyword, 'STATUS_ON_SALE')).filter(marketMercariPhotoIsCard); /* §254 写真もカード単品だけ */
     /* §253 入力に関係する候補だけ（関係ない候補は出さない） */
     const use = items.filter(it => marketNameMatchesKeyword(it.name, keyword));
     data.mercari = use.slice(0, 5).map(it => ({ source: 'mercari', name: it.name, price: it.price, image: it.image || '', url: it.url }));
