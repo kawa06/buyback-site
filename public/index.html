@@ -7,19 +7,28 @@
 <link rel="icon" type="image/png" href="/icon-192.png" id="faviconLink">
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" id="appleTouchIconLink">
 <link rel="manifest" href="/manifest.json" id="manifestLink">
+<meta name="apple-mobile-web-app-title" content="トレカ買取" id="appleTitleMeta">
 <script>/* 管理画面判定。/shop-admin 配信時はサーバーが __SHOP_ADMIN__ を true に書き換え、
    manifest/apple-touch-icon も管理用に差し替えたHTMLを返す（§79。iOSはJS差し替え前の
    通常manifest start_url=/ を読んでしまうため、静的HTMLの時点で管理用にしておく）。
    #shop-admin 経由の場合は従来どおり下のscriptでリンクを切り替える */
 window.__SHOP_ADMIN__=false;
+/* §251 #shop-admin で開いたら /shop-admin へ移る。iOSのホーム画面追加は
+   ページ読み込み時点のmanifest（お客様用 start_url=/）を読むことがあり、
+   JSでリンクを差し替えても間に合わないため、管理用HTMLをサーバーから
+   受け取り直してから追加できる形にする */
+if(location.hash==='#shop-admin'&&location.pathname!=='/shop-admin'&&location.pathname!=='/shop-admin/'){location.replace('/shop-admin'+location.search);}
 function isShopAdminPath(){return window.__SHOP_ADMIN__===true||location.pathname==='/shop-admin'||location.pathname==='/shop-admin/';}
 if(isShopAdminPath())document.documentElement.classList.add('shop-admin-boot');
 if(isShopAdminPath()&&location.hash!=='#shop-admin'){try{history.replaceState(null,'',location.pathname+location.search+'#shop-admin');}catch(e){location.hash='shop-admin';}}
 function applyHomeIconLinks(){var admin=location.hash==='#shop-admin'||isShopAdminPath();
 var f=document.getElementById('faviconLink');if(f)f.href=admin?'/icon-admin-192.png':'/icon-192.png';
 var a=document.getElementById('appleTouchIconLink');if(a)a.href=admin?'/apple-touch-icon-admin.png':'/apple-touch-icon.png';
-var m=document.getElementById('manifestLink');if(m)m.href=admin?'/manifest-admin.json':'/manifest.json';}
-applyHomeIconLinks();window.addEventListener('hashchange',applyHomeIconLinks);</script>
+var m=document.getElementById('manifestLink');if(m)m.href=admin?'/manifest-admin.json':'/manifest.json';
+var t=document.getElementById('appleTitleMeta');if(t)t.content=admin?'トレカ買取管理':'トレカ買取';}
+applyHomeIconLinks();window.addEventListener('hashchange',function(){
+if(location.hash==='#shop-admin'&&location.pathname!=='/shop-admin'&&location.pathname!=='/shop-admin/'){location.replace('/shop-admin'+location.search);return;}
+applyHomeIconLinks();});</script>
 <style>/* 管理画面起動時は一覧を一瞬でも出さない（最初のshow()で解除） */
 html.shop-admin-boot #view-list{display:none!important}
 html.shop-admin-boot #view-admin{display:block!important}/* タブレット完結フロー（§156）：全画面・大きな文字とボタン。タブレット幅は2列、
@@ -11172,7 +11181,7 @@ $('#aTransferReset').onclick=async()=>{
 function doAdminLogout(){adminToken='';localStorage.removeItem('adminToken');location.hash='';closeAdminDrawer();$('#adminMenuBtn').classList.add('hidden');const rb1=$('#adminRefreshBtn');if(rb1)rb1.classList.add('hidden');const db1=$('#adminDrawerBtn');if(db1)db1.classList.add('hidden');stopCameraScan();scanMember=null;scanItems=[];scanFreeItems=[];const d=$('#aMemberDetail');if(d)d.innerHTML='';const si=$('#aScanInput');if(si)si.value='';const ms=$('#aMemberSearch');if(ms)ms.value='';scanMsg('');show('list');}
 $('#adminLogout').onclick=doAdminLogout;
 $('#adminLogout2').onclick=doAdminLogout;
-$('#adminBack').onclick=()=>{location.hash='';show('list');};
+$('#adminBack').onclick=()=>{if(location.pathname==='/shop-admin'||location.pathname==='/shop-admin/'){location.href='/';return;}location.hash='';show('list');}; /* §251 お客様画面は / で開き直す（ホーム追加が管理用にならない） */
 /* 店舗管理のセクション切替：お客様画面と同じ「画面切り替え」方式。
    メニューを選んだらそのセクションだけを表示し、他は隠す（スクロールで飛ぶ方式は廃止）。
    初期表示は先頭セクション（カード管理）。loadAdmin() の再描画でも選択中のセクションを維持する */
@@ -12815,9 +12824,10 @@ function quickSyncRows(){
 }
 
 /* §247 スニダン・メルカリ候補：カード名を打つと写真・名前・価格の候補が出る。
-   相手に負担をかけないよう2文字以上・入力が止まって0.7秒後に1回だけ調べる。
+   §252: 1文字でも調べる（ひらがなはサーバーでカタカナに寄せる）。入力が止まって0.4秒後に1回だけ。
+   取れなかったときは画面に分かる表示を出し、失敗はキャッシュしない。
    選んだときの入れ方は画面ごとに onPick で決める。写真は相手サイトの画像URLをそのまま表示する */
-const marketCandTimers={}; const marketCandCache={};
+const marketCandTimers={}; const marketCandCache={}; const marketCandSeq={};
 function marketCandHtml(list,onclickName){
   if(!list.length)return '';
   return list.map((c,n)=>'<button type="button" class="btn" style="width:100%;text-align:left;font-size:16px;padding:10px 12px;margin-top:6px;display:flex;gap:10px;align-items:center" onmousedown="event.preventDefault()" onclick="'+onclickName+'('+n+')">'
@@ -12828,21 +12838,34 @@ function marketCandHtml(list,onclickName){
 function marketCandSchedule(key,keyword,box,onPick){
   clearTimeout(marketCandTimers[key]);
   const kw=String(keyword||'').trim();
-  if(kw.length<2){return;}
+  const seq=(marketCandSeq[key]=(marketCandSeq[key]||0)+1); /* §252 古い応答で上書きしない */
+  if(!kw){box.innerHTML='';return;}
   marketCandTimers[key]=setTimeout(async()=>{
-    if(!box.isConnected)return;
+    if(!box.isConnected||marketCandSeq[key]!==seq)return;
     let data=marketCandCache[kw];
     if(!data){
       box.innerHTML='<p class="mut" style="margin:6px 0">スニダン・メルカリの候補を調べています…</p>';
-      try{ data=await api('/api/admin/market-search',{method:'POST',headers:aHead(),body:JSON.stringify({keyword:kw})}); marketCandCache[kw]=data; }
-      catch(e){ if(box.isConnected)box.innerHTML=''; return; }
+      try{
+        data=await api('/api/admin/market-search',{method:'POST',headers:aHead(),body:JSON.stringify({keyword:kw})});
+        if((data.snkrdunk||[]).length||(data.mercari||[]).length)marketCandCache[kw]=data; /* §252 失敗・0件はキャッシュしない */
+      }catch(e){
+        if(box.isConnected&&marketCandSeq[key]===seq)
+          box.innerHTML='<p class="mut" style="margin:6px 0">スニダン・メルカリの候補を取れませんでした（'+esc(e.message)+'）。名前をもう少し入れるか、少し待って試してください。</p>';
+        return;
+      }
     }
-    if(!box.isConnected)return;
+    if(!box.isConnected||marketCandSeq[key]!==seq)return;
     const list=[...(data.snkrdunk||[]),...(data.mercari||[])];
     box._marketList=list; box._marketOnPick=onPick;
-    box.innerHTML=list.length?('<p class="mut" style="margin:8px 0 0">スニダン・メルカリの候補（タップで名前・写真・価格が入ります）</p>'+marketCandHtml(list,'marketCandPick_'+key.replace(/[^A-Za-z0-9]/g,'_'))):'';
+    if(list.length){
+      box.innerHTML='<p class="mut" style="margin:8px 0 0">スニダン・メルカリの候補（タップで名前・写真・価格が入ります）</p>'+marketCandHtml(list,'marketCandPick_'+key.replace(/[^A-Za-z0-9]/g,'_'));
+    }else{
+      /* §252 何も出ないままにしない：取れなかった理由を出す */
+      const why=[data.snkrdunkError?'スニダン：'+data.snkrdunkError:'',data.mercariError?'メルカリ：'+data.mercariError:''].filter(Boolean).join('／');
+      box.innerHTML='<p class="mut" style="margin:6px 0">スニダン・メルカリの候補が見つかりませんでした。名前をもう少し入れてみてください。'+(why?'<br>（'+esc(why)+'）':'')+'</p>';
+    }
     window['marketCandPick_'+key.replace(/[^A-Za-z0-9]/g,'_')]=(n)=>{const c=(box._marketList||[])[n]; if(c&&box._marketOnPick)box._marketOnPick(c);};
-  },700);
+  },400);
 }
 
 /* §244 物の名前の候補：登録カード名＋過去の買取品名から出す。
