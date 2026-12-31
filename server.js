@@ -7064,12 +7064,20 @@ route('POST', '/api/admin/applications/record-printed', async (req, res) => {
 /* 本人確認の管理：確認待ち／確認済みの一覧（画像自体は含めない。画像は専用エンドポイントで返す） */
 route('GET', '/api/admin/id-verifications', async (req, res) => {
   if (!needAdmin(req, res)) return;
-  const view = (m) => ({
-    id: m.id, memberNumber: m.memberNumber || '', name: m.name, phone: m.phone, email: m.email,
-    docType: (m.idVerify && m.idVerify.docType) || '', submittedAt: (m.idVerify && m.idVerify.submittedAt) || '',
-    verifiedAt: (m.idVerify && m.idVerify.verifiedAt) || '', method: (m.idVerify && m.idVerify.method) || '',
-    hasImage: !!m.idImage,
-  });
+  const view = (m) => {
+    /* §223 本人確認書類コピーを別のファイルで保管しても取引と照合できるよう、
+       その会員の買取申込番号（取引ID）を直近10件＋総件数で返す（管理画面の印刷用のみ） */
+    const apps = (db.applications || []).filter((a) => a.memberId === m.id)
+      .sort((x, y) => String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
+    return {
+      id: m.id, memberNumber: m.memberNumber || '', name: m.name, phone: m.phone, email: m.email,
+      docType: (m.idVerify && m.idVerify.docType) || '', submittedAt: (m.idVerify && m.idVerify.submittedAt) || '',
+      verifiedAt: (m.idVerify && m.idVerify.verifiedAt) || '', method: (m.idVerify && m.idVerify.method) || '',
+      hasImage: !!m.idImage,
+      applicationNumbers: apps.slice(0, 10).map((a) => a.number),
+      applicationCount: apps.length,
+    };
+  };
   send(res, 200, {
     ok: true,
     pending: db.members.filter((m) => !m.withdrawn && m.idVerify && m.idVerify.status === 'pending').map(view),
