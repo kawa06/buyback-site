@@ -422,6 +422,7 @@ function defaultDB() {
  email: null, // メール通知（Resend）設定。normalizeEmailSettings で補完する（APIキーはサーバー側のみ）
  emailVerifyOnRegister: true, // 会員登録時のメール認証（初期値ON。Resend未設定・無効の間は自動バイパス）
  rankingEnabled: true, // お客様向けランキング表示（初期値ON。OFFでメニュー・ページ・APIを隠す）
+      shelfBarcodeSeq: 0, // §277 棚バーコード（SHELF-…）連番（販売サイトと共通の番号。削除しても戻さない）
       salesLabelSameKindEnabled: false, // §274 販売バーコードを同じ種類でも発行できるか（初期OFF＝1種類1枚だけ。ONで明細ごとに買取点数分まで）
       priceAnswerStaffIds: [], // §275 価格を聞かれたときに答えられるスタッフ（オーナー以外。オーナーが設定）
       guaranteePrices: guaranteePricesOf(null), // §276 保証価格（候補の保証欄・保証だけの買取表。変更可）
@@ -437,6 +438,7 @@ function defaultDB() {
  emailLog: [], // メール通知の送信ログ（直近20件。店舗管理のみ）
  pendingRegistrations: [], // 会員登録の仮登録（認証コード待ち。パスワードはハッシュのみ・30分で失効）
     shelves: [], // 棚（買取在庫の保管場所。店舗管理のみ・公開APIには出さない）
+    shelfStockItems: [], // §277 棚へ手入力で追加した在庫（サイト外で買い取った物等。管理APIだけ）
     payroll: { rates: {}, shifts: [], paidMonths: {}, staffRoles: {}, holidays: { added: [], removed: [] }, nightPremium: { enabled: false, percent: 25 } }, // スタッフ給料・勤務記録（オーナーのみ。roles は初回に初期候補を投入）
     shiftSchedule: [], // シフト予定表（ログイン済み全員閲覧可・給料額は含めない）
     internalPrices: [], // §275 店内価格（表に出さない裏の価格表。管理APIだけ）
@@ -784,6 +786,44 @@ function loadDB() {
       if (typeof sh.note !== 'string') sh.note = '';
       if (typeof sh.createdAt !== 'string') sh.createdAt = '';
       if (typeof sh.updatedAt !== 'string') sh.updatedAt = sh.createdAt;
+    }
+    /* §277 棚バーコード：既存の棚にも SHELF-… を発行する（販売サイトの棚バーコードと
+       同じ形式・同じ番号を連携で共有する）。正規形式で重複していない既存番号は保持し、
+       無い・不正・重複している棚には既存の最大連番より後ろから割り当てる */
+    if (!Number.isInteger(db.settings.shelfBarcodeSeq) || db.settings.shelfBarcodeSeq < 0) { db.settings.shelfBarcodeSeq = 0; migrated = true; }
+    {
+      const kept = new Set();
+      let maxSeq = db.settings.shelfBarcodeSeq;
+      for (const sh of db.shelves) {
+        const seq = parseShelfBarcode(sh.barcode);
+        if (seq && !kept.has(sh.barcode)) {
+          kept.add(sh.barcode);
+          if (seq > maxSeq) maxSeq = seq;
+        } else {
+          if (sh.barcode) migrated = true;
+          sh.barcode = '';
+        }
+      }
+      if (db.settings.shelfBarcodeSeq < maxSeq) { db.settings.shelfBarcodeSeq = maxSeq; migrated = true; }
+      const missing = db.shelves.filter((sh) => !sh.barcode)
+        .sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
+      for (const sh of missing) { sh.barcode = nextShelfBarcode(); migrated = true; }
+    }
+    /* §277 棚へ手入力で追加した在庫は後から追加したコレクション */
+    if (!Array.isArray(db.shelfStockItems)) { db.shelfStockItems = []; migrated = true; }
+    db.shelfStockItems = db.shelfStockItems.filter((x) => x && typeof x.id === 'string' && x.id && typeof x.name === 'string' && x.name.trim());
+    for (const x of db.shelfStockItems) {
+      if (!KIND_KEYS.includes(x.kind)) x.kind = 'raw';
+      if (!['', '極美品', 'A', 'B', 'C', 'D'].includes(x.grade)) x.grade = '';
+      x.qty = Math.max(1, Math.min(9999, Math.floor(Number(x.qty) || 1)));
+      x.buyPrice = Math.max(0, Math.floor(Number(x.buyPrice) || 0));
+      if (typeof x.note !== 'string') x.note = '';
+      if (typeof x.image !== 'string') x.image = '';
+      if (typeof x.shelfId !== 'string') x.shelfId = '';
+      if (typeof x.shelfName !== 'string') x.shelfName = '';
+      if (typeof x.shelfCategory !== 'string') x.shelfCategory = '';
+      if (typeof x.createdAt !== 'string') x.createdAt = '';
+      if (typeof x.updatedAt !== 'string') x.updatedAt = x.createdAt;
     }
     if (!db.payroll || typeof db.payroll !== 'object' || Array.isArray(db.payroll)) { db.payroll = { rates: {}, shifts: [], paidMonths: {} }; migrated = true; }
     if (!db.payroll.rates || typeof db.payroll.rates !== 'object' || Array.isArray(db.payroll.rates)) { db.payroll.rates = {}; migrated = true; }
@@ -4094,6 +4134,7 @@ function linkInventoryPayload(app, x, qtyOverride) {
     assessedPrice: Math.max(0, Math.floor(Number(x.price) || 0)),
     barcode: card ? (card.barcodeNumber || '') : '',
     shelfName: x.shelfName || '', shelfCategory: x.shelfCategory || '', // 棚割当（保管場所。販売側で反映）
+    shelfBarcode: shelfBarcodeOfId(x.shelfId), // §277 棚バーコードは両サイトで同じ番号にする
     applicationNumber: app.number,
     // 画像（カード画像・査定写真）は意図的に含めない。販売側で店舗が設定する
   };
@@ -5299,7 +5340,7 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   // 譲渡先が旧URLでプリンター接続できたり、旧ジョブ（お客様情報入り明細）が印刷されたりしないように）
   resetCloudPrnt();
   db.cashEntries = []; // レジ現金の記録も次の所有者に残さない
-  db.shelves = []; db.payroll = { rates: {}, shifts: [], paidMonths: {}, staffRoles: {}, holidays: { added: [], removed: [] }, nightPremium: { enabled: false, percent: 25 } }; db.shiftSchedule = []; // 棚・給料・シフト記録も次の所有者に残さない
+  db.shelves = []; db.shelfStockItems = []; db.settings.shelfBarcodeSeq = 0; db.payroll = { rates: {}, shifts: [], paidMonths: {}, staffRoles: {}, holidays: { added: [], removed: [] }, nightPremium: { enabled: false, percent: 25 } }; db.shiftSchedule = []; // 棚・給料・シフト記録も次の所有者に残さない
   for (const a of db.applications) for (const x of a.assessmentItems || []) { delete x.shelfId; delete x.shelfName; delete x.shelfCategory; delete x.salesLabelPrintedQty; delete x.salesLabelPrintedAt; }
   db.settings.cashRegister = { denominationPromptOnCashBuyback: false }; // 金種入力も初期値（OFF）に戻す
  resetEmailSettings(); // メール通知のAPIキー・設定・送信ログも所有者に紐付くため必ず消去する
@@ -5416,7 +5457,7 @@ route('POST', '/api/admin/duplicate-reset', async (req, res) => {
   // ---- 個人・取引データの消去 ----
   db.cards = []; db.applications = []; db.inquiries = []; db.notices = [];
   db.cashEntries = []; // レジ現金の記録は店舗固有のため消去（金種入力のON/OFF設定は型として残す）
-  db.shelves = []; db.payroll = { rates: {}, shifts: [], paidMonths: {}, staffRoles: {}, holidays: { added: [], removed: [] }, nightPremium: { enabled: false, percent: 25 } }; db.shiftSchedule = []; // 棚・給料・シフト記録も店舗固有のため消去（申込も消えるので割当も一緒に消える）
+  db.shelves = []; db.shelfStockItems = []; db.settings.shelfBarcodeSeq = 0; db.payroll = { rates: {}, shifts: [], paidMonths: {}, staffRoles: {}, holidays: { added: [], removed: [] }, nightPremium: { enabled: false, percent: 25 } }; db.shiftSchedule = []; // 棚・給料・シフト記録も店舗固有のため消去（申込も消えるので割当も一緒に消える）
   db.internalPrices = []; db.priceAsks = []; db.settings.priceAnswerStaffIds = []; // §275 店内価格は店舗固有のため複製先へ残さない
   db.labelHistory = []; // ラベル印刷履歴（カード側の印刷記録もカード消去で消える）
   db.pendingRegistrations = [];
@@ -5639,15 +5680,62 @@ route('POST', '/api/admin/selective-delete', async (req, res) => {
   const results = defs.filter((d) => selected.includes(d.key)).map((d) => ({ key: d.key, label: d.label, deleted: deleted[d.key] || 0 }));
   send(res, 200, { ok: true, results, categories: selectiveDeleteCounts() });
 });
-/* ---- 棚管理（買取在庫の保管場所） ----
-   棚ごとに専用区分（PSA／素体／パック／BOX／未開封／その他＋自由入力）を持ち、
-   支払い完了した申込の明細ごとに棚を割り当てる。割当は明細に shelfId/shelfName/
+/* ---- 棚管理（買取在庫の保管場所）§220・§277 ----
+   棚ごとに専用区分（PSA／素体／パック／BOX／未開封／サプライ／その他＋自由入力）と
+   棚バーコード（SHELF-000001…。販売サイトの棚バーコードと同形式で、連携時は
+   同じ番号を共有する）を持つ。棚バーコードを読み取るとその棚の中身（在庫）が開き、
+   棚未定・他の棚の物を選択して入れる／移動する、手入力で買い取った値段などを
+   入れて追加する、まとめて棚移動する、ができる。
+   支払い完了した申込の明細ごとに棚を割り当て、割当は明細に shelfId/shelfName/
    shelfCategory を保存する（棚を削除しても明細側の棚名は残る）。
-   閲覧・作成・編集・割当は受付・査定か確定・支払いのどちらかの権限がある
-   スタッフとオーナー。削除はオーナーのみ（staffForbidden 側でも止める）。
+   手入力在庫（db.shelfStockItems）はサイト外で買い取った物等を棚へ直接入れる分で、
+   在庫連携が有効なら販売側在庫へも入る（同じ品名・種類・状態は同じ商品にまとまる）。
+   閲覧・作成・編集・割当・手入力は受付・査定か確定・支払いのどちらかの権限がある
+   スタッフとオーナー。棚の削除はオーナーのみ（staffForbidden 側でも止める）。
    公開API・お客様画面・overview には出さない */
 const SHELF_CATEGORIES = ['PSA', '素体', 'パック', 'BOX', '未開封', 'サプライ', 'その他']; /* §276 */
 function ensureShelves() { if (!Array.isArray(db.shelves)) db.shelves = []; return db.shelves; }
+function ensureShelfStockItems() { if (!Array.isArray(db.shelfStockItems)) db.shelfStockItems = []; return db.shelfStockItems; }
+/* §277 棚バーコード。販売サイトと同じ SHELF-000001 形式 */
+function parseShelfBarcode(code) {
+  const m = String(code == null ? '' : code).trim().toUpperCase().replace(/[\s-]/g, '').match(/^SHELF(\d+)$/);
+  if (!m) return null;
+  const seq = parseInt(m[1], 10);
+  return Number.isInteger(seq) && seq > 0 ? seq : null;
+}
+function formatShelfBarcode(code) {
+  const seq = parseShelfBarcode(code);
+  return seq ? 'SHELF-' + String(seq).padStart(6, '0') : '';
+}
+function nextShelfBarcode() {
+  if (!Number.isInteger(db.settings.shelfBarcodeSeq) || db.settings.shelfBarcodeSeq < 0) db.settings.shelfBarcodeSeq = 0;
+  let num;
+  do {
+    db.settings.shelfBarcodeSeq += 1;
+    num = 'SHELF-' + String(db.settings.shelfBarcodeSeq).padStart(6, '0');
+  } while (ensureShelves().some((x) => x.barcode === num));
+  return num;
+}
+function ensureShelfBarcodes() {
+  let changed = false;
+  for (const sh of ensureShelves()) {
+    const formatted = formatShelfBarcode(sh.barcode);
+    if (!formatted || ensureShelves().some((x) => x !== sh && x.barcode === formatted)) {
+      sh.barcode = nextShelfBarcode(); changed = true;
+    } else if (sh.barcode !== formatted) { sh.barcode = formatted; changed = true; }
+  }
+  return changed;
+}
+function shelfBarcodeOfId(id) {
+  const sh = ensureShelves().find((x) => x.id === id);
+  return sh ? (sh.barcode || '') : '';
+}
+function findShelfByBarcode(code) {
+  const formatted = formatShelfBarcode(code);
+  if (!formatted) return null;
+  ensureShelfBarcodes();
+  return ensureShelves().find((x) => x.barcode === formatted) || null;
+}
 function shelfPermOk(actor) { return !!actor && (actor.role === 'owner' || actorHasPerm(actor, 'assess') || actorHasPerm(actor, 'finalize')); }
 function needShelfPerm(req, res) {
   const a = adminActorOf(req);
@@ -5656,54 +5744,139 @@ function needShelfPerm(req, res) {
   req.adminActor = a; return a;
 }
 /* 明細の種類→専用区分。kind が無い自由明細は名前の語から推定し、無理なら ''（区分なし） */
-function shelfCategoryOfItem(app, x) {
-  const item = (app.items || [])[x.itemIndex] || {};
-  const kind = item.kind || '';
-  if (kind.startsWith('psa')) return 'PSA';
+function shelfCategoryOfKind(kind, name) {
+  if (kind && kind.startsWith('psa')) return 'PSA';
   if (kind === 'raw') return '素体';
   if (kind === 'pack') return 'パック';
   if (kind === 'box') return 'BOX';
   if (kind === 'sealed') return '未開封';
-  const name = String(x.name || item.name || '');
-  if (/PSA/i.test(name)) return 'PSA';
-  if (/未開封|シュリンク/.test(name)) return '未開封';
-  if (/BOX|ボックス/i.test(name)) return 'BOX';
-  if (/パック/.test(name)) return 'パック';
+  if (kind === 'supply') return 'サプライ';
+  if (kind === 'other') return 'その他';
+  const n = String(name || '');
+  if (/PSA/i.test(n)) return 'PSA';
+  if (/未開封|シュリンク/.test(n)) return '未開封';
+  if (/BOX|ボックス/i.test(n)) return 'BOX';
+  if (/パック/.test(n)) return 'パック';
   return '';
+}
+function shelfCategoryOfItem(app, x) {
+  const item = (app.items || [])[x.itemIndex] || {};
+  return shelfCategoryOfKind(item.kind || x.kind || '', x.name || item.name || '');
+}
+/* 販売側在庫ミラー（連携時）：同じ商品の販売在庫・販売バーコード・販売価格 */
+function shelfSalesMirror(linkKey) {
+  const row = (db.linkStockMirror || []).find((r) => r.linkKey === linkKey);
+  if (!row) return { salesStock: null, salesBarcode: '', salesPrice: null };
+  return { salesStock: Math.max(0, Math.floor(Number(row.stock) || 0)),
+    salesBarcode: row.barcode || '', salesPrice: row.price == null ? null : Math.max(0, Math.floor(Number(row.price) || 0)) };
 }
 function shelfItemView(app, x, idx) {
   const item = (app.items || [])[x.itemIndex] || {};
+  const kind = item.kind || x.kind || '';
   return {
-    applicationId: app.id, applicationNumber: app.number, itemIndex: idx,
-    name: x.name || item.name || '', kind: item.kind || '', kindLabel: item.kind ? kindDef(item.kind).label : '',
-    category: shelfCategoryOfItem(app, x),
+    source: 'buyback', applicationId: app.id, applicationNumber: app.number, itemIndex: idx,
+    name: x.name || item.name || '', kind, kindLabel: kind ? kindDef(kind).label : '',
+    grade: x.grade || '', category: shelfCategoryOfItem(app, x),
     qty: assessBuyQty(x), price: Number(x.price) || 0, amount: assessBuyTotal(x),
+    note: x.note || '', image: (x.photos || [])[0] || item.image || '',
     paidAt: app.paidAt || null,
     shelfId: x.shelfId || '', shelfName: x.shelfName || '', shelfCategory: x.shelfCategory || '',
+    ...shelfSalesMirror(linkKeyForLine(app, x)),
+  };
+}
+/* §277 手入力在庫の連携キー：自由明細と同じ決め方（品名・種類・状態）で、
+   同じ種類の商品は販売側で1商品にまとまる */
+function shelfStockLinkKey(x) {
+  const kind = KIND_KEYS.includes(x.kind) ? x.kind : 'raw';
+  return 'free:' + sha256(String(x.name || '') + '|' + kind + '|' + (x.grade || '')).slice(0, 16) + ':' + kind + ':' + (x.grade || '');
+}
+function shelfStockItemView(x) {
+  return {
+    source: 'manual', manualId: x.id, applicationId: '', applicationNumber: '手入力', itemIndex: -1,
+    name: x.name || '', kind: x.kind || 'raw', kindLabel: kindDef(x.kind || 'raw').label,
+    grade: x.grade || '', category: shelfCategoryOfKind(x.kind || 'raw', x.name),
+    qty: Math.max(0, Math.floor(Number(x.qty) || 0)),
+    price: Math.max(0, Math.floor(Number(x.buyPrice) || 0)),
+    amount: Math.max(0, Math.floor(Number(x.buyPrice) || 0)) * Math.max(0, Math.floor(Number(x.qty) || 0)),
+    note: x.note || '', image: x.image || '', paidAt: x.createdAt || null,
+    shelfId: x.shelfId || '', shelfName: x.shelfName || '', shelfCategory: x.shelfCategory || '',
+    ...shelfSalesMirror(shelfStockLinkKey(x)),
   };
 }
 function shelfCounts() {
   const map = new Map();
+  const add = (shelfId, qty) => {
+    if (!shelfId || qty <= 0) return;
+    const c = map.get(shelfId) || { itemCount: 0, qtyTotal: 0, amountTotal: 0 };
+    c.itemCount += 1; c.qtyTotal += qty;
+    map.set(shelfId, c);
+  };
   for (const app of db.applications) {
     if (app.status !== '支払い完了') continue;
     for (const x of app.assessmentItems || []) {
-      if (!x.shelfId || assessBuyQty(x) <= 0) continue;
-      const c = map.get(x.shelfId) || { itemCount: 0, qtyTotal: 0 };
-      c.itemCount += 1; c.qtyTotal += assessBuyQty(x);
-      map.set(x.shelfId, c);
+      add(x.shelfId, assessBuyQty(x));
+      if (x.shelfId && assessBuyQty(x) > 0) map.get(x.shelfId).amountTotal += assessBuyTotal(x);
     }
+  }
+  for (const x of ensureShelfStockItems()) {
+    add(x.shelfId, Math.max(0, Math.floor(Number(x.qty) || 0)));
+    if (x.shelfId && Number(x.qty) > 0) map.get(x.shelfId).amountTotal += (Number(x.buyPrice) || 0) * (Number(x.qty) || 0);
   }
   return map;
 }
 function shelfView(sh, counts) {
-  const c = (counts || shelfCounts()).get(sh.id) || { itemCount: 0, qtyTotal: 0 };
-  return { id: sh.id, name: sh.name || '', category: sh.category || '', note: sh.note || '',
-    itemCount: c.itemCount, qtyTotal: c.qtyTotal, createdAt: sh.createdAt || '', updatedAt: sh.updatedAt || '' };
+  const c = (counts || shelfCounts()).get(sh.id) || { itemCount: 0, qtyTotal: 0, amountTotal: 0 };
+  return { id: sh.id, name: sh.name || '', barcode: sh.barcode || '', category: sh.category || '', note: sh.note || '',
+    itemCount: c.itemCount, qtyTotal: c.qtyTotal, amountTotal: c.amountTotal || 0,
+    createdAt: sh.createdAt || '', updatedAt: sh.updatedAt || '' };
+}
+function shelfListView() {
+  ensureShelfBarcodes();
+  const counts = shelfCounts();
+  return ensureShelves().map((sh) => shelfView(sh, counts));
+}
+/* 棚の中身・棚未定・他の棚の物（選択して追加／移動の候補）をまとめて集める */
+function collectShelfItems() {
+  const items = [];
+  for (const app of db.applications) {
+    if (app.status !== '支払い完了') continue;
+    (app.assessmentItems || []).forEach((x, idx) => {
+      if (assessBuyQty(x) > 0) items.push(shelfItemView(app, x, idx));
+    });
+  }
+  for (const x of ensureShelfStockItems()) {
+    if (Math.floor(Number(x.qty) || 0) > 0) items.push(shelfStockItemView(x));
+  }
+  return items;
+}
+function sortShelfItems(items) {
+  return items.sort((a, b) => String(b.paidAt || '').localeCompare(String(a.paidAt || ''))
+    || String(a.applicationNumber).localeCompare(String(b.applicationNumber)) || a.itemIndex - b.itemIndex);
 }
 route('GET', '/api/admin/shelves', async (req, res) => {
   if (!needShelfPerm(req, res)) return;
-  const counts = shelfCounts();
-  send(res, 200, { ok: true, shelves: ensureShelves().map((sh) => shelfView(sh, counts)), categories: SHELF_CATEGORIES });
+  send(res, 200, { ok: true, shelves: shelfListView(), categories: SHELF_CATEGORIES });
+});
+/* §277 棚バーコード／棚IDでその棚の中身を開く。候補（棚未定＋他の棚の物）も一緒に返す */
+route('GET', '/api/admin/shelves/detail', async (req, res) => {
+  if (!needShelfPerm(req, res)) return;
+  const q = new URL(req.url, 'http://localhost').searchParams;
+  const code = q.get('code') || '';
+  const shelfId = q.get('shelfId') || '';
+  ensureShelfBarcodes();
+  const sh = code ? findShelfByBarcode(code) : ensureShelves().find((x) => x.id === shelfId);
+  if (!sh) {
+    return send(res, 404, { ok: false, code: 'shelf-not-found', barcode: formatShelfBarcode(code),
+      error: code ? '棚バーコード「' + (formatShelfBarcode(code) || code) + '」の棚は買取サイトに登録されていません'
+        : '棚が見つかりません' });
+  }
+  const all = collectShelfItems();
+  const items = sortShelfItems(all.filter((it) => it.shelfId === sh.id));
+  const candidates = sortShelfItems(all.filter((it) => it.shelfId !== sh.id))
+    .sort((a, b) => (a.shelfId ? 1 : 0) - (b.shelfId ? 1 : 0));
+  send(res, 200, { ok: true, shelf: shelfView(sh), shelves: shelfListView(),
+    items, candidates: candidates.slice(0, 500), candidateTotal: candidates.length,
+    categories: SHELF_CATEGORIES });
 });
 route('POST', '/api/admin/shelves', async (req, res) => {
   if (!needShelfPerm(req, res)) return;
@@ -5713,21 +5886,50 @@ route('POST', '/api/admin/shelves', async (req, res) => {
   const category = String(b.category || '').trim().slice(0, 30);
   const note = String(b.note || '').trim().slice(0, 200);
   const now = new Date().toISOString();
+  ensureShelfBarcodes();
   if (b.id) {
     const sh = ensureShelves().find((x) => x.id === b.id);
     if (!sh) return send(res, 404, { ok: false, error: '棚が見つかりません' });
     sh.name = name; sh.category = category; sh.note = note; sh.updatedAt = now;
-    /* 割当済み明細の棚名・区分も追随させる（削除時は残す仕様と区別する） */
+    /* 割当済み明細・手入力在庫の棚名・区分も追随させる（削除時は残す仕様と区別する） */
     for (const app of db.applications) for (const x of app.assessmentItems || []) {
+      if (x.shelfId === sh.id) { x.shelfName = name; x.shelfCategory = category; }
+    }
+    for (const x of ensureShelfStockItems()) {
       if (x.shelfId === sh.id) { x.shelfName = name; x.shelfCategory = category; }
     }
     req.adminLogNote = '棚を編集「' + name + '」' + (category ? '（' + category + '専用）' : '');
     saveDB();
     return send(res, 200, { ok: true, shelf: shelfView(sh) });
   }
-  const sh = { id: uid(), name, category, note, createdAt: now, updatedAt: now };
+  /* §277 読み取った棚バーコードで登録する（販売サイトで発行済みのラベルをそのまま使う）。
+     同じ名前の棚が既にあれば、その棚のバーコードを読み取った番号に合わせる */
+  let barcode = '';
+  if (b.barcode) {
+    barcode = formatShelfBarcode(b.barcode);
+    if (!barcode) return send(res, 400, { ok: false, error: '棚バーコードの形式が正しくありません（例：SHELF-000001）' });
+    const used = ensureShelves().find((x) => x.barcode === barcode);
+    if (used) return send(res, 409, { ok: false, code: 'shelf-barcode-used', shelf: shelfView(used),
+      error: '棚バーコード「' + barcode + '」は棚「' + used.name + '」で使われています' });
+  }
+  const sameName = ensureShelves().find((x) => x.name === name);
+  if (barcode && sameName) {
+    const oldBarcode = sameName.barcode;
+    sameName.barcode = barcode;
+    if (category) sameName.category = category;
+    if (note) sameName.note = note;
+    sameName.updatedAt = now;
+    const seq = parseShelfBarcode(barcode);
+    if (seq && db.settings.shelfBarcodeSeq < seq) db.settings.shelfBarcodeSeq = seq;
+    req.adminLogNote = '棚バーコードを合わせる「' + name + '」' + oldBarcode + '→' + barcode;
+    saveDB();
+    return send(res, 200, { ok: true, shelf: shelfView(sameName), adopted: true });
+  }
+  const sh = { id: uid(), name, barcode: barcode || nextShelfBarcode(), category, note, createdAt: now, updatedAt: now };
+  const seq = parseShelfBarcode(sh.barcode);
+  if (seq && db.settings.shelfBarcodeSeq < seq) db.settings.shelfBarcodeSeq = seq;
   ensureShelves().push(sh);
-  req.adminLogNote = '棚を作成「' + name + '」' + (category ? '（' + category + '専用）' : '');
+  req.adminLogNote = '棚を作成「' + name + '」（' + sh.barcode + '）' + (category ? '（' + category + '専用）' : '');
   saveDB();
   send(res, 200, { ok: true, shelf: shelfView(sh) });
 });
@@ -5742,69 +5944,192 @@ route('POST', '/api/admin/shelves/delete', async (req, res) => {
       error: 'この棚には' + c.itemCount + '件（' + c.qtyTotal + '点）入っています。削除すると明細の棚名は残ったまま、棚未定一覧に戻ります。削除してよいですか？' });
   }
   db.shelves = ensureShelves().filter((x) => x.id !== sh.id);
-  /* 明細側の shelfId は外すが shelfName/shelfCategory は履歴として残す */
+  /* 明細・手入力在庫側の shelfId は外すが shelfName/shelfCategory は履歴として残す */
   for (const app of db.applications) for (const x of app.assessmentItems || []) {
     if (x.shelfId === sh.id) x.shelfId = '';
   }
-  req.adminLogNote = '棚を削除「' + sh.name + '」' + (c.itemCount ? '（入っていた' + c.itemCount + '件の棚名は明細に保持）' : '');
-  saveDB();
-  send(res, 200, { ok: true, deleted: { id: sh.id, name: sh.name } });
-});
-route('POST', '/api/admin/shelves/assign', async (req, res) => {
-  if (!needShelfPerm(req, res)) return;
-  const b = await readBody(req);
-  const app = db.applications.find((a) => a.id === b.applicationId);
-  if (!app) return send(res, 404, { ok: false, error: '申込が見つかりません' });
-  const idx = parseInt(b.itemIndex, 10);
-  const x = Number.isInteger(idx) ? (app.assessmentItems || [])[idx] : null;
-  if (!x) return send(res, 404, { ok: false, error: '明細が見つかりません' });
-  if (app.status !== '支払い完了') return send(res, 400, { ok: false, error: '棚に入れられるのは支払い完了した申込の明細だけです' });
-  if (assessBuyQty(x) <= 0) return send(res, 400, { ok: false, error: '買取していない明細（返却・辞退分）は棚に入れられません' });
-  const shelfId = String(b.shelfId || '').trim();
-  let sh = null;
-  if (shelfId) {
-    sh = ensureShelves().find((s2) => s2.id === shelfId);
-    if (!sh) return send(res, 404, { ok: false, error: '棚が見つかりません' });
+  for (const x of ensureShelfStockItems()) {
+    if (x.shelfId === sh.id) x.shelfId = '';
   }
+  req.adminLogNote = '棚を削除「' + sh.name + '」（' + (sh.barcode || '') + '）' + (c.itemCount ? '（入っていた' + c.itemCount + '件の棚名は明細に保持）' : '');
+  saveDB();
+  send(res, 200, { ok: true, deleted: { id: sh.id, name: sh.name, barcode: sh.barcode || '' } });
+});
+/* 棚への割当・棚移動（買取明細／手入力在庫共通）。販売側の保管場所へも反映する */
+function assignShelfToPaidItem(app, x, idx, sh) {
   x.shelfId = sh ? sh.id : '';
   x.shelfName = sh ? sh.name : '';
   x.shelfCategory = sh ? (sh.category || '') : '';
-  /* 在庫連携が有効なら販売側の保管場所へ反映する（無効時は送らない・エラーにしない） */
   enqueueLinkEvent('inventory-shelf',
-    { linkKey: linkKeyForLine(app, x), shelfName: x.shelfName, shelfCategory: x.shelfCategory, applicationNumber: app.number });
+    { linkKey: linkKeyForLine(app, x), shelfName: x.shelfName, shelfCategory: x.shelfCategory,
+      shelfBarcode: sh ? sh.barcode : '', applicationNumber: app.number });
+  return shelfItemView(app, x, idx);
+}
+function assignShelfToStockItem(item, sh) {
+  item.shelfId = sh ? sh.id : '';
+  item.shelfName = sh ? sh.name : '';
+  item.shelfCategory = sh ? (sh.category || '') : '';
+  item.updatedAt = new Date().toISOString();
+  enqueueLinkEvent('inventory-shelf',
+    { linkKey: shelfStockLinkKey(item), shelfName: item.shelfName, shelfCategory: item.shelfCategory,
+      shelfBarcode: sh ? sh.barcode : '', applicationNumber: '手入力' });
+  return shelfStockItemView(item);
+}
+function resolveShelfTarget(b) {
+  const shelfId = String((b && b.shelfId) || '').trim();
+  if (!shelfId) return { sh: null };
+  ensureShelfBarcodes();
+  const sh = ensureShelves().find((s2) => s2.id === shelfId);
+  return sh ? { sh } : { error: '棚が見つかりません', status: 404 };
+}
+function resolveShelfItemRef(ref) {
+  if (ref && ref.manualId) {
+    const item = ensureShelfStockItems().find((x) => x.id === ref.manualId);
+    if (!item) return { error: '手入力在庫が見つかりません', status: 404 };
+    return { manual: item };
+  }
+  const app = db.applications.find((a) => a.id === (ref && ref.applicationId));
+  if (!app) return { error: '申込が見つかりません', status: 404 };
+  const idx = parseInt(ref && ref.itemIndex, 10);
+  const x = Number.isInteger(idx) ? (app.assessmentItems || [])[idx] : null;
+  if (!x) return { error: '明細が見つかりません', status: 404 };
+  if (app.status !== '支払い完了') return { error: '棚に入れられるのは支払い完了した申込の明細だけです', status: 400 };
+  if (assessBuyQty(x) <= 0) return { error: '買取していない明細（返却・辞退分）は棚に入れられません', status: 400 };
+  return { app, x, idx };
+}
+route('POST', '/api/admin/shelves/assign', async (req, res) => {
+  if (!needShelfPerm(req, res)) return;
+  const b = await readBody(req);
+  const target = resolveShelfTarget(b);
+  if (target.error) return send(res, target.status, { ok: false, error: target.error });
+  const ref = resolveShelfItemRef(b);
+  if (ref.error) return send(res, ref.status, { ok: false, error: ref.error });
+  const sh = target.sh;
+  const item = ref.manual ? assignShelfToStockItem(ref.manual, sh)
+    : assignShelfToPaidItem(ref.app, ref.x, ref.idx, sh);
   req.adminLogNote = sh
-    ? '棚入れ「' + (x.name || '') + '」→「' + sh.name + '」（' + app.number + '）'
-    : '棚を未定に戻す「' + (x.name || '') + '」（' + app.number + '）';
+    ? '棚入れ「' + item.name + '」→「' + sh.name + '」（' + item.applicationNumber + '）'
+    : '棚を未定に戻す「' + item.name + '」（' + item.applicationNumber + '）';
   saveDB();
-  send(res, 200, { ok: true, item: shelfItemView(app, x, idx) });
+  send(res, 200, { ok: true, item });
+});
+/* §277 選択した物をまとめて棚へ入れる／棚移動する（棚未定に戻すこともできる） */
+route('POST', '/api/admin/shelves/assign-bulk', async (req, res) => {
+  if (!needShelfPerm(req, res)) return;
+  const b = await readBody(req);
+  const target = resolveShelfTarget(b);
+  if (target.error) return send(res, target.status, { ok: false, error: target.error });
+  const refs = Array.isArray(b.items) ? b.items : [];
+  if (!refs.length) return send(res, 400, { ok: false, error: '移動する物を選んでください' });
+  if (refs.length > 200) return send(res, 400, { ok: false, error: '一度に移動できるのは200件までです' });
+  const resolved = [];
+  for (const ref of refs) {
+    const r = resolveShelfItemRef(ref);
+    if (r.error) return send(res, r.status, { ok: false, error: r.error });
+    resolved.push(r);
+  }
+  const sh = target.sh;
+  const items = resolved.map((r) => r.manual ? assignShelfToStockItem(r.manual, sh)
+    : assignShelfToPaidItem(r.app, r.x, r.idx, sh));
+  req.adminLogNote = sh
+    ? '棚移動 ' + items.length + '件→「' + sh.name + '」'
+    : '棚を未定に戻す ' + items.length + '件';
+  saveDB();
+  send(res, 200, { ok: true, items, moved: items.length });
 });
 route('GET', '/api/admin/shelves/unassigned', async (req, res) => {
   if (!needShelfPerm(req, res)) return;
-  const items = [];
-  for (const app of db.applications) {
-    if (app.status !== '支払い完了') continue;
-    (app.assessmentItems || []).forEach((x, idx) => {
-      if (assessBuyQty(x) > 0 && !x.shelfId) items.push(shelfItemView(app, x, idx));
-    });
-  }
-  items.sort((a, b2) => String(a.paidAt || '').localeCompare(String(b2.paidAt || ''))
-    || String(a.applicationNumber).localeCompare(String(b2.applicationNumber)) || a.itemIndex - b2.itemIndex);
+  const items = sortShelfItems(collectShelfItems().filter((it) => !it.shelfId))
+    .sort((a, b2) => String(a.paidAt || '').localeCompare(String(b2.paidAt || '')));
   send(res, 200, { ok: true, items });
 });
 route('GET', '/api/admin/shelves/items', async (req, res) => {
   if (!needShelfPerm(req, res)) return;
   const shelfId = new URL(req.url, 'http://localhost').searchParams.get('shelfId') || '';
-  const items = [];
-  for (const app of db.applications) {
-    if (app.status !== '支払い完了') continue;
-    (app.assessmentItems || []).forEach((x, idx) => {
-      if (assessBuyQty(x) <= 0) return;
-      if (shelfId ? x.shelfId === shelfId : !!x.shelfId) items.push(shelfItemView(app, x, idx));
-    });
-  }
-  items.sort((a, b2) => String(b2.paidAt || '').localeCompare(String(a.paidAt || ''))
-    || String(a.applicationNumber).localeCompare(String(b2.applicationNumber)) || a.itemIndex - b2.itemIndex);
+  const items = sortShelfItems(collectShelfItems().filter((it) => shelfId ? it.shelfId === shelfId : !!it.shelfId));
   send(res, 200, { ok: true, items });
+});
+/* §277 棚へ手入力で追加する在庫（普通に買い取った値段などを入れて追加）。
+   サイトで買取完了した物は「選択して追加」で入れるため、ここはサイト外で
+   買い取った物・前からある在庫用。在庫連携が有効なら販売側在庫へも入る */
+function shelfStockLinkPayload(item, qty) {
+  const sh = ensureShelves().find((x) => x.id === item.shelfId) || null;
+  return {
+    linkKey: shelfStockLinkKey(item), name: item.name,
+    kind: item.kind || 'raw', kindLabel: kindDef(item.kind || 'raw').label,
+    grade: item.grade || '', qty,
+    assessedPrice: Math.max(0, Math.floor(Number(item.buyPrice) || 0)),
+    barcode: '', shelfName: item.shelfName || '', shelfCategory: item.shelfCategory || '',
+    shelfBarcode: sh ? sh.barcode : '', applicationNumber: '手入力',
+  };
+}
+route('POST', '/api/admin/shelves/stock', async (req, res) => {
+  if (!needShelfPerm(req, res)) return;
+  const b = await readBody(req);
+  const name = String(b.name || '').trim().slice(0, 200);
+  if (!name) return send(res, 400, { ok: false, error: '品名を入力してください' });
+  const kind = KIND_KEYS.includes(b.kind) ? b.kind : 'raw';
+  const grade = ['', '極美品', 'A', 'B', 'C', 'D'].includes(b.grade) ? b.grade : '';
+  const qty = Number(b.qty);
+  if (!Number.isInteger(qty) || qty < 1 || qty > 9999) return send(res, 400, { ok: false, error: '個数は1〜9999の整数で入力してください' });
+  const buyPrice = Number(b.buyPrice);
+  if (!Number.isInteger(buyPrice) || buyPrice < 0 || buyPrice > 100000000) {
+    return send(res, 400, { ok: false, error: '買い取った値段は0円以上の整数で入力してください（分からない場合は0）' });
+  }
+  const note = String(b.note || '').trim().slice(0, 500);
+  const image = String(b.image || '').trim().slice(0, 1000);
+  if (image && !image.startsWith('/uploads/') && !/^https:\/\//i.test(image)) {
+    return send(res, 400, { ok: false, error: '画像の指定が正しくありません' });
+  }
+  const target = resolveShelfTarget(b);
+  if (target.error) return send(res, target.status, { ok: false, error: target.error });
+  const sh = target.sh;
+  const now = new Date().toISOString();
+  let item = b.id ? ensureShelfStockItems().find((x) => x.id === b.id) : null;
+  if (b.id && !item) return send(res, 404, { ok: false, error: '手入力在庫が見つかりません' });
+  if (!item) {
+    item = { id: uid(), name, kind, grade, qty, buyPrice, note, image,
+      shelfId: sh ? sh.id : '', shelfName: sh ? sh.name : '', shelfCategory: sh ? (sh.category || '') : '',
+      createdAt: now, updatedAt: now };
+    ensureShelfStockItems().push(item);
+    enqueueLinkEvent('inventory-in', shelfStockLinkPayload(item, qty));
+    req.adminLogNote = '棚へ手入力で追加「' + name + '」×' + qty + '点・買取 ' + buyPrice + '円'
+      + (sh ? '→「' + sh.name + '」' : '（棚未定）');
+  } else {
+    const before = { ...item };
+    const oldKey = shelfStockLinkKey(before);
+    item.name = name; item.kind = kind; item.grade = grade; item.qty = qty;
+    item.buyPrice = buyPrice; item.note = note; item.image = image; item.updatedAt = now;
+    const newKey = shelfStockLinkKey(item);
+    if (oldKey !== newKey) {
+      enqueueLinkEvent('inventory-reversal',
+        { linkKey: oldKey, qty: Math.max(0, Math.floor(Number(before.qty) || 0)), applicationNumber: '手入力' });
+      item.shelfId = sh ? sh.id : ''; item.shelfName = sh ? sh.name : '';
+      item.shelfCategory = sh ? (sh.category || '') : '';
+      enqueueLinkEvent('inventory-in', shelfStockLinkPayload(item, qty));
+    } else {
+      const diff = qty - Math.max(0, Math.floor(Number(before.qty) || 0));
+      if (diff > 0) enqueueLinkEvent('inventory-in', shelfStockLinkPayload(item, diff));
+      else if (diff < 0) enqueueLinkEvent('inventory-reversal',
+        { linkKey: newKey, qty: -diff, applicationNumber: '手入力' });
+      if ((before.shelfId || '') !== (sh ? sh.id : '')) assignShelfToStockItem(item, sh);
+    }
+    req.adminLogNote = '棚の手入力在庫を編集「' + name + '」×' + qty + '点・買取 ' + buyPrice + '円';
+  }
+  saveDB();
+  send(res, 200, { ok: true, item: shelfStockItemView(item) });
+});
+route('POST', '/api/admin/shelves/stock/delete', async (req, res) => {
+  if (!needShelfPerm(req, res)) return;
+  const b = await readBody(req);
+  const item = ensureShelfStockItems().find((x) => x.id === b.id);
+  if (!item) return send(res, 404, { ok: false, error: '手入力在庫が見つかりません' });
+  db.shelfStockItems = ensureShelfStockItems().filter((x) => x.id !== item.id);
+  enqueueLinkEvent('inventory-reversal',
+    { linkKey: shelfStockLinkKey(item), qty: Math.max(0, Math.floor(Number(item.qty) || 0)), applicationNumber: '手入力' });
+  req.adminLogNote = '棚の手入力在庫を削除「' + item.name + '」×' + item.qty + '点';
+  saveDB();
+  send(res, 200, { ok: true, deleted: { id: item.id, name: item.name } });
 });
 
 /* ---- 販売バーコードラベル（§249・§271） ----
