@@ -13098,25 +13098,45 @@ function marketCandHtml(list,onclickName){
 }
 /* §271 海斗「候補を他のところタップしたら一回消えるようにしたい」：
    候補の外をタップしたら候補を消す。名前欄をタップ／入力し直せばまた出る。
-   スクロールでは消えないよう click で判定する */
+   §272 海斗「他のとこ押しても消えなくない？」：iPhoneでは普通の場所（文字や余白）を
+   タップしても click が来ないことがあり、調べる前の待ち時間中は候補欄が空のため
+   タイマーも止まらず後から出てきていた。指を離した時点で判定し（スクロールは除く）、
+   空の候補欄でもタイマー・応答を止める。別の名前欄を押したときは、その欄の候補だけ残す */
 const CANDIDATE_BOX_SELECTOR='[id$="MarketCand"],[id^="quickCand-"],[id^="addCardCandidates-"],[id^="addMarketCand-"],#contCapCandidates,[id$="BankSuggest"]';
 const CANDIDATE_INPUT_SELECTOR='#aName,#eName,#psManualName,.qName,[id^="addCardSearch-"],#contCapName,[id$="BankName"]';
-function hideCandidateBoxes(){
+function hideCandidateBoxes(keep){
   document.querySelectorAll(CANDIDATE_BOX_SELECTOR).forEach(box=>{
-    if(!box.innerHTML&&!box.classList.contains('hidden'))return;
+    if(keep&&keep.has(box))return;
     const key=box.dataset.candidateKey;
-    if(key){clearTimeout(marketCandTimers[key]);marketCandSeq[key]=(marketCandSeq[key]||0)+1;} /* 調べている途中でも後から出さない */
+    if(key){clearTimeout(marketCandTimers[key]);marketCandSeq[key]=(marketCandSeq[key]||0)+1;} /* 空でも止める：調べている途中・待ち時間中でも後から出さない */
     box.innerHTML='';
     if(/BankSuggest$/.test(box.id||''))box.classList.add('hidden');
   });
 }
-document.addEventListener('click',e=>{
-  const t=e.target;
+function candidateOutsideTap(t){
   if(!t||!t.closest)return;
   if(t.closest(CANDIDATE_BOX_SELECTOR))return; /* 候補そのもののタップ */
-  if(t.closest(CANDIDATE_INPUT_SELECTOR))return; /* 名前欄のタップはそのまま */
+  const input=t.closest(CANDIDATE_INPUT_SELECTOR);
+  if(input){
+    /* 別の名前欄を押したら前の候補は消し、その欄の候補だけ残す */
+    const scope=input.closest('.quickRow')||input.parentElement;
+    hideCandidateBoxes(new Set(scope?scope.querySelectorAll(CANDIDATE_BOX_SELECTOR):[]));
+    return;
+  }
   hideCandidateBoxes();
-});
+}
+let candidateTapStart=null;
+document.addEventListener('pointerdown',e=>{
+  candidateTapStart={x:e.clientX,y:e.clientY,at:Date.now(),id:e.pointerId};
+},true);
+document.addEventListener('pointerup',e=>{
+  const s=candidateTapStart; candidateTapStart=null;
+  if(!s||s.id!==e.pointerId)return;
+  if(Math.hypot(e.clientX-s.x,e.clientY-s.y)>12||Date.now()-s.at>1000)return; /* スクロール・長押しでは消さない */
+  candidateOutsideTap(e.target);
+},true);
+document.addEventListener('pointercancel',()=>{candidateTapStart=null;},true);
+document.addEventListener('click',e=>candidateOutsideTap(e.target),true);
 function marketCandSchedule(key,keyword,box,onPick,kind){
   clearTimeout(marketCandTimers[key]);
   box.dataset.candidateKey=key;
@@ -13140,10 +13160,13 @@ function marketCandSchedule(key,keyword,box,onPick,kind){
       }
     }
     if(!box.isConnected||marketCandSeq[key]!==seq)return;
-    const list=[...(data.snkrdunk||[]),...(data.mercari||[])];
+    /* §272 海斗「できるだけパックとBOXを最初に持ってきて」：
+       スニダン・メルカリを合わせても、パック・BOXを先に並べる（同じ区分の中の順はそのまま） */
+    const list=[...(data.snkrdunk||[]),...(data.mercari||[])]
+      .map((c,i)=>({c,i})).sort((a,b)=>(a.c.productKind==='boxpack'?0:1)-(b.c.productKind==='boxpack'?0:1)||a.i-b.i).map(x=>x.c);
     box._marketList=list; box._marketOnPick=onPick;
     if(list.length){
-      box.innerHTML='<p class="mut" style="margin:8px 0 0">スニダン・メルカリの候補（カード・パック・BOX。タップで名前・写真・価格が入ります）</p>'+marketCandHtml(list,'marketCandPick_'+key.replace(/[^A-Za-z0-9]/g,'_'));
+      box.innerHTML='<p class="mut" style="margin:8px 0 0">スニダン・メルカリの候補（パック・BOXを先に表示。タップで名前・写真・価格が入ります）</p>'+marketCandHtml(list,'marketCandPick_'+key.replace(/[^A-Za-z0-9]/g,'_'));
     }else{
       /* §252 何も出ないままにしない：取れなかった理由を出す */
       const why=[data.snkrdunkError?'スニダン：'+data.snkrdunkError:'',data.mercariError?'メルカリ：'+data.mercariError:''].filter(Boolean).join('／');
@@ -13163,26 +13186,36 @@ function quickNameCandidates(query,cards,apps){
   const q=quickNameNorm(query);
   if(!q)return [];
   const byNorm=new Map();
-  const put=(name,src,price,note,rank,kind,prices)=>{
+  /* §272 過去の買取候補を押したら画像も入るよう、候補に画像を持たせる。
+     同じ名前でも種類（BOX・パック・PSA10等）が違えば別の候補にする */
+  const put=(name,src,price,note,rank,kind,prices,image)=>{
     const nm=String(name||'').trim(); if(!nm)return;
-    const key=quickNameNorm(nm); if(!key||!key.includes(q))return;
+    const norm=quickNameNorm(nm); if(!norm||!norm.includes(q))return;
+    const kd=kind&&kind!=='raw'?kind:'';
+    const key=norm+'|'+kd;
     const prev=byNorm.get(key);
-    if(prev){prev.count++; if(rank<prev.rank){prev.name=nm;prev.src=src;prev.price=price;prev.note=note;prev.rank=rank;prev.kind=kind||'';prev.prices=prices||null;} return;}
-    byNorm.set(key,{name:nm,src,price:price==null?null:Number(price),note:note||'',rank,count:1,starts:key.startsWith(q)?0:1,kind:kind||'',prices:prices||null});
+    if(prev){prev.count++;
+      if(!prev.image&&image)prev.image=image; /* 画像がある方を残す */
+      if(rank<prev.rank){prev.name=nm;prev.src=src;prev.price=price;prev.note=note;prev.rank=rank;prev.kind=kd;prev.prices=prices||null;if(image)prev.image=image;}
+      return;}
+    byNorm.set(key,{name:nm,src,price:price==null?null:Number(price),note:note||'',rank,count:1,starts:norm.startsWith(q)?0:1,kind:kd,prices:prices||null,image:image||''});
   };
   (cards||[]).forEach(c=>{
     if(c.badge==='郵送買取限定')return; /* ちょっとだけ買取は店頭 */
     /* §270 種類ごとの店頭価格を持たせ、選んでいる種類（PSA10・パック等）の価格を入れる */
     const prices={}; KIND_DEFS.forEach(k=>{prices[k.key]=c[k.storeField];});
-    put(c.name,'登録カード',c.storePrice,c.category||'',c.active?0:2,'',prices);
+    put(c.name,'登録カード',c.storePrice,c.category||'',c.active?0:2,'',prices,c.image||'');
   });
   (apps||[]).forEach(a=>{
-    (a.assessmentItems||[]).forEach(x=>{const it=(a.items||[])[x.itemIndex];put(x.name,'過去の買取',x.price,'',1,x.kind||(it&&it.kind)||'');});
-    (a.items||[]).forEach(x=>put(x.name,'過去の買取',x.unitListPrice,'',1,x.kind||''));
+    (a.assessmentItems||[]).forEach(x=>{const it=(a.items||[])[x.itemIndex];
+      put(x.name,'過去の買取',x.price,'',1,x.kind||(it&&it.kind)||'',null,(x.photos&&x.photos[0])||(it&&it.image)||'');});
+    (a.items||[]).forEach(x=>put(x.name,'過去の買取',x.unitListPrice,'',1,x.kind||'',null,x.image||''));
   });
+  const packBoxFirst=c=>['box','pack','unopened'].includes(c.kind)?0:1;
   return [...byNorm.values()]
     .filter(c=>c.name!==String(query||'').trim()) /* 入力と表記まで同じ名前は候補に出さない（かな違いは出す） */
-    .sort((x,y)=>x.starts-y.starts||x.rank-y.rank||y.count-x.count||x.name.length-y.name.length)
+    /* §272 できるだけパックとBOXを最初に持ってくる */
+    .sort((x,y)=>packBoxFirst(x)-packBoxFirst(y)||x.starts-y.starts||x.rank-y.rank||y.count-x.count||x.name.length-y.name.length)
     .slice(0,8);
 }
 function quickCandHtml(i,query){
@@ -13190,9 +13223,10 @@ function quickCandHtml(i,query){
   quickCandCache[i]=list;
   if(!list.length)return '';
   return list.map((c,n)=>
-    '<button type="button" class="btn" style="width:100%;text-align:left;font-size:17px;padding:12px 14px;margin-top:6px" onmousedown="event.preventDefault()" onclick="quickPickName('+i+','+n+')">'
-    +'<b>'+esc(c.name)+'</b>'+(c.kind&&c.kind!=='raw'?' <span class="mut">（'+esc(kindDefOf(c.kind).label)+'）</span>':'')+' <span class="mut">'+esc(c.src)+(c.note?'・'+esc(c.note):'')+'</span>'
-    +(c.price!=null&&c.price>0?'<span style="float:right;font-weight:800">'+yen(c.price)+'</span>':'')
+    '<button type="button" class="btn" style="width:100%;text-align:left;font-size:17px;padding:12px 14px;margin-top:6px;display:flex;gap:10px;align-items:center" onmousedown="event.preventDefault()" onclick="quickPickName('+i+','+n+')">'
+    +(c.image?'<img src="'+escAttr(c.image)+'" alt="カード画像" style="width:44px;height:62px;object-fit:contain;background:#fff;border:1px solid var(--line);border-radius:6px;flex:none">':'') /* §272 過去の買取・登録カードの画像も候補に出す */
+    +'<span style="flex:1;min-width:0"><b>'+esc(c.name)+'</b>'+(c.kind&&c.kind!=='raw'?' <span class="mut">（'+esc(kindDefOf(c.kind).label)+'）</span>':'')+' <span class="mut">'+esc(c.src)+(c.note?'・'+esc(c.note):'')+'</span></span>'
+    +(c.price!=null&&c.price>0?'<b>'+yen(c.price)+'</b>':'')
     +'</button>').join('');
 }
 window.quickNameInput=(i,el)=>{
@@ -13227,19 +13261,21 @@ window.quickPickName=(i,n)=>{
        過去の買取候補は、そのときの種類（PSA10・パック等）も一緒に入れる */
     if(c.prices){const kp=c.prices[quickRows[i].kind||'raw']; if(kp!=null&&Number(kp)>0)pickPrice=kp;}
     else if(c.kind&&KIND_DEFS.some(k=>k.key===c.kind))quickRows[i].kind=c.kind;
+    else if(c.src==='過去の買取')quickRows[i].kind='raw';
     if(pickPrice!=null&&Number(pickPrice)>0)quickRows[i].price=Math.floor(Number(pickPrice));
+    /* §272 過去の買取（・登録カード）候補の画像も、スニダン・メルカリ候補と同じくカード画像欄に入れる */
+    if(c.image&&marketImageOverwriteOk(quickRows[i].photos[0]||'',c.image))
+      quickRows[i].photos=[c.image,...quickRows[i].photos.filter(ph=>ph!==c.image)].slice(0,6);
   }
+  renderQuickBuyback(); /* 入った画像がその場で見える形にする（候補も消える） */
   const row=document.querySelectorAll('#quickRows .quickRow')[i];
   if(row){
-    const nameEl=row.querySelector('.qName'); if(nameEl)nameEl.value=c.name;
-    const kindEl=row.querySelector('.qKind'); if(kindEl&&quickRows[i])kindEl.value=quickRows[i].kind||'raw';
-    const box=document.getElementById('quickCand-'+i); if(box)box.innerHTML='';
+    const nameEl=row.querySelector('.qName');
     const priceEl=row.querySelector('.qPrice');
-    if(priceEl&&pickPrice!=null&&Number(pickPrice)>0)priceEl.value=Math.floor(Number(pickPrice));
-    if(priceEl&&(pickPrice!=null&&Number(pickPrice)>0)){priceEl.focus(); if(priceEl.select)priceEl.select();}
+    if(priceEl){priceEl.focus(); if(pickPrice!=null&&Number(pickPrice)>0&&priceEl.select)priceEl.select();}
     else if(nameEl)nameEl.focus();
   }
-  quickSyncRows(); updateQuickTotal();
+  updateQuickTotal();
 };
 function renderQuickBuyback(){
   const box=document.getElementById('quickBody'); if(!box)return;
