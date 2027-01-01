@@ -1441,7 +1441,7 @@ tr.memberHit td{background:var(--acc-soft)}
       <div class="card hidden" id="aScanPanel">
         <label>会員／商品／受付番号バーコード読み取り</label>
         <div class="row">
-          <input id="aScanInput" placeholder="例：M000001（会員証）／ C0000019（商品ラベル）／ KB-000001（受付票）" autocomplete="off" style="flex:1;min-width:220px;margin:0">
+          <input id="aScanInput" placeholder="例：M000001（会員証）／ C0000019（商品ラベル）／ KB-000001（受付票）／ SHELF-000001（棚）" autocomplete="off" style="flex:1;min-width:220px;margin:0">
           <button type="button" class="btn primary" id="aScanBtn">読み取る</button>
           <button type="button" class="btn hidden" id="aCameraScanBtn">カメラで読み取る</button>
         </div>
@@ -1726,7 +1726,7 @@ tr.memberHit td{background:var(--acc-soft)}
       </div>
       <div id="aSecShelves">
       <h3>棚（買取した物の保管場所）</h3>
-      <p class="mut">棚ごとに「PSA専用」「素体専用」のような専用区分を決められます。買取が完了した物は、完了直後の画面か、下の「棚未定」一覧から順番に棚へ入れられます（後回しにしても棚未定に残ります）。おすすめは明細の種類に合う専用棚で、決めるのは人です。</p>
+      <p class="mut">棚ごとに「PSA専用」「素体専用」のような専用区分と、棚バーコード（SHELF-…）が付きます。<b>棚のバーコードを読み取ると、その棚の中身（在庫）が開きます。</b>そこから棚未定・他の棚の物を選択して入れる／移動する、買い取った値段などを入力して追加する、まとめて棚移動する、ができます。買取が完了した物は、完了直後の画面か、下の「棚未定」一覧からも順番に棚へ入れられます。</p>
       <div id="shelfBody"><p class="mut">読み込み中…</p></div>
       </div>
       <div id="aSecSalesLabels">
@@ -4380,19 +4380,125 @@ function autoPriceSettings(){
 function guaranteePanelHtml(onclickPrefix){
   if(!ipCanUse())return '';
   const list=guaranteePrices();
+  const row=(x,n,indent)=>'<button type="button" class="btn" style="width:100%;text-align:left;font-size:17px;padding:11px 14px;margin-top:6px;display:flex;justify-content:space-between;gap:10px'+(indent?';margin-left:18px;width:calc(100% - 18px)':'')+'" onmousedown="event.preventDefault()" onclick="'+onclickPrefix+n+')"><span><b>'+esc(x.label)+'</b> <span class="mut">'+esc(ipKindLabel(x.kind))+'</span></span><b>'+yen(x.price)+'</b></button>';
+  /* §277 PSAは最初「PSA」1欄だけ。押したら10〜1が出る（全部並べない） */
+  let rows='', psaDone=false;
+  list.forEach((x,n)=>{
+    if(isPsaKind(x.kind)){
+      if(psaDone)return;
+      psaDone=true;
+      const psa=list.map((y,m)=>({y,m})).filter(o=>isPsaKind(o.y.kind));
+      rows+='<button type="button" class="btn" style="width:100%;text-align:left;font-size:17px;padding:11px 14px;margin-top:6px;display:flex;justify-content:space-between;gap:10px" onmousedown="event.preventDefault()" onclick="guaranteePsaToggle(this)" aria-expanded="false"><span><b>PSA保証</b> <span class="mut">押すと10〜1が出ます</span></span><span>▼</span></button>'
+        +'<div class="guaranteePsaList hidden">'+psa.map(o=>row(o.y,o.m,true)).join('')+'</div>';
+      return;
+    }
+    rows+=row(x,n,false);
+  });
   return '<div class="guaranteeBox" style="margin-top:6px">'
     +'<button type="button" class="btn" style="width:100%;text-align:left;font-size:17px;padding:12px 14px;border:2px solid #137333;background:#e6f4ea" onmousedown="event.preventDefault()" onclick="guaranteeToggle(this)" aria-expanded="false"><b>保証</b> <span class="mut">押すと保証価格が出ます</span><span style="float:right">▼</span></button>'
-    +'<div class="guaranteeList hidden">'
-    +list.map((x,n)=>'<button type="button" class="btn" style="width:100%;text-align:left;font-size:17px;padding:11px 14px;margin-top:6px;display:flex;justify-content:space-between;gap:10px" onmousedown="event.preventDefault()" onclick="'+onclickPrefix+n+')"><span><b>'+esc(x.label)+'</b> <span class="mut">'+esc(ipKindLabel(x.kind))+'</span></span><b>'+yen(x.price)+'</b></button>').join('')
+    +'<div class="guaranteeList hidden">'+rows+'</div></div>';
+}
+window.guaranteePsaToggle=btn=>{
+  const list=btn.nextElementSibling;
+  if(!list||!list.classList.contains('guaranteePsaList'))return;
+  const open=list.classList.toggle('hidden')===false;
+  btn.setAttribute('aria-expanded',open?'true':'false');
+  const arrow=btn.lastElementChild; if(arrow)arrow.textContent=open?'▲':'▼';
+};
+/* §277 過去の買取：検索の候補には出さず、保証の下に置いて押したら開く。
+   新しい順に同じ品名・種類は1件へまとめ、押すと名前・種類・過去の査定額・画像が入る */
+window.pastCandCache={};
+function pastBuybackCandidates(){
+  const apps=[...(adminData&&adminData.applications||[])]
+    .sort((a,b)=>String(b.paidAt||b.createdAt||'').localeCompare(String(a.paidAt||a.createdAt||'')));
+  const byKey=new Map();
+  for(const a of apps){
+    const rows=(a.assessmentItems&&a.assessmentItems.length)
+      ? a.assessmentItems.map(x=>{const it=(a.items||[])[x.itemIndex]||{};
+          return {name:x.name,price:x.price,kind:x.kind||it.kind||'',image:(x.photos&&x.photos[0])||it.image||''};})
+      : (a.items||[]).map(x=>({name:x.name,price:x.unitListPrice,kind:x.kind||'',image:x.image||''}));
+    for(const r of rows){
+      const nm=String(r.name||'').trim(); if(!nm)continue;
+      const kd=r.kind&&r.kind!=='raw'?r.kind:'';
+      const key=searchNorm(nm)+'|'+kd;
+      const prev=byKey.get(key);
+      if(prev){prev.count++; if(!prev.image&&r.image)prev.image=r.image; continue;}
+      byKey.set(key,{name:nm,src:'過去の買取',price:r.price==null?null:Number(r.price),
+        kind:kd,count:1,image:r.image||'',prices:null});
+    }
+  }
+  return [...byKey.values()].slice(0,60);
+}
+function pastBuybackPanelHtml(onclickPrefix){
+  const list=pastBuybackCandidates();
+  window.pastCandCache[onclickPrefix]=list;
+  if(!list.length)return '';
+  return '<div class="pastBox" style="margin-top:6px">'
+    +'<button type="button" class="btn" style="width:100%;text-align:left;font-size:17px;padding:12px 14px" onmousedown="event.preventDefault()" onclick="pastBuybackToggle(this)" aria-expanded="false"><b>過去の買取</b> <span class="mut">押すと前に買い取った物が出ます（'+list.length+'件）</span><span style="float:right">▼</span></button>'
+    +'<div class="pastList hidden">'
+    +'<input placeholder="過去の買取を絞り込む（品名）" autocomplete="off" style="margin-top:6px" oninput="pastBuybackFilter(this)">'
+    +list.map((c,n)=>'<button type="button" class="btn pastCandRow" data-search="'+escAttr(searchNorm(c.name))+'" style="width:100%;text-align:left;font-size:17px;padding:12px 14px;margin-top:6px;display:flex;gap:10px;align-items:center" onmousedown="event.preventDefault()" onclick="'+onclickPrefix+n+')">'
+      +(c.image?'<img src="'+escAttr(c.image)+'" alt="カード画像" style="width:44px;height:62px;object-fit:contain;background:#fff;border:1px solid var(--line);border-radius:6px;flex:none">':'')
+      +'<span style="flex:1;min-width:0"><b>'+esc(c.name)+'</b>'+(c.kind?' <span class="mut">（'+esc(kindDefOf(c.kind).label)+'）</span>':'')
+      +' <span class="mut">過去の買取'+(c.count>1?'・'+c.count+'回':'')+'</span></span>'
+      +(c.price!=null&&c.price>0?'<b>'+yen(c.price)+'</b>':'')+'</button>').join('')
     +'</div></div>';
 }
+window.pastBuybackToggle=btn=>{
+  const box=btn.closest('.pastBox');
+  const list=box?box.querySelector('.pastList'):null;
+  if(!list)return;
+  const open=list.classList.toggle('hidden')===false;
+  btn.setAttribute('aria-expanded',open?'true':'false');
+  const arrow=btn.lastElementChild; if(arrow)arrow.textContent=open?'▲':'▼';
+};
+window.pastBuybackFilter=el=>{
+  const q=searchNorm(el.value||'');
+  const box=el.closest('.pastBox'); if(!box)return;
+  box.querySelectorAll('.pastCandRow').forEach(row=>{
+    row.style.display=(!q||String(row.dataset.search||'').includes(q))?'':'none';
+  });
+};
+function guaranteeWithPastHtml(guaranteePrefix,pastPrefix){
+  return guaranteePanelHtml(guaranteePrefix)+pastBuybackPanelHtml(pastPrefix);
+}
+window.quickPickPast=(i,n)=>{
+  const list=window.pastCandCache['quickPickPast('+i+',']||[];
+  if(!list[n])return;
+  quickCandCache[i]=list;
+  window.quickPickName(i,n);
+};
+window.assessPickPast=(aid,p,n)=>{
+  const c=(window.pastCandCache["assessPickPast('"+aid+"','"+p+"',"]||[])[n]; if(!c)return;
+  const d=syncFreeDraft(aid,p);
+  const row=d.free.find(f=>!f.name.trim())||d.free[0];
+  if(!row)return;
+  row.name=c.name; row.kind=c.kind||'raw';
+  if(c.price!=null&&Number(c.price)>0)row.price=String(Math.floor(Number(c.price)));
+  if(c.image&&marketImageOverwriteOk(row.marketImage||((row.photos||[]).length?'入力済みの写真':''),c.image))
+    row.marketImage=c.image;
+  renderFreeRows(aid,p,d.free.indexOf(row),'price');
+  const mbox=document.getElementById('addMarketCand-'+p+aid);
+  if(mbox)mbox.innerHTML='<p class="mut">過去の買取「'+esc(c.name)+'」をリスト外の行に入れました。「リスト外をまとめて追加」を押してください。</p>';
+};
+window.contCapPickPast=n=>{
+  const c=(window.pastCandCache['contCapPickPast(']||[])[n];
+  if(!c||typeof contCap==='undefined'||!contCap)return;
+  contCap.name=c.name; contCap.kind=c.kind||'raw';
+  if(c.price!=null&&Number(c.price)>0)contCap.price=String(Math.floor(Number(c.price)));
+  if(c.image&&marketImageOverwriteOk((contCap.photos||[])[0]||'',c.image))
+    contCap.photos=[c.image,...(contCap.photos||[]).filter(ph=>ph!==c.image)].slice(0,6);
+  renderContCapture('edit');
+  const priceEl=document.getElementById('contCapPrice');
+  if(priceEl){priceEl.focus();priceEl.select();}
+};
 window.guaranteeToggle=btn=>{
   const box=btn.closest('.guaranteeBox');
   const list=box?box.querySelector('.guaranteeList'):null;
   if(!list)return;
   const open=list.classList.toggle('hidden')===false;
   btn.setAttribute('aria-expanded',open?'true':'false');
-  const arrow=btn.querySelector('span:last-child'); if(arrow)arrow.textContent=open?'▲':'▼';
+  const arrow=btn.lastElementChild; if(arrow)arrow.textContent=open?'▲':'▼';
 };
 let ipPriceSettingsDraft=null;
 function ipPriceSettingsValues(){
@@ -4438,8 +4544,13 @@ function ipPriceSettingsHtml(){
     +'<p class="mut" style="margin:4px 0">保証は候補を開く前の「保証」欄から選べます。保証だけの買取表にもこの価格が入ります。自動価格は、候補を選んだときにメルカリで一番最近売れた価格から計算して金額欄へ入れます（後から直せます）。</p>'
     +'<h4 style="margin:12px 0 4px">保証価格（変更しやすいよう、ここでまとめて直せます）</h4>'
     +'<div class="row" style="flex-wrap:wrap;gap:10px;align-items:end">'
-    +gp.map(x=>'<span><label>'+esc(x.label)+'（円）</label><input type="number" min="0" step="1" inputmode="numeric" data-guarantee-key="'+x.key+'" value="'+escAttr(x.price)+'" style="width:130px" oninput="ipPriceSettingsInput()"'+dis+'></span>').join('')
+    +gp.filter(x=>!isPsaKind(x.kind)).map(x=>'<span><label>'+esc(x.label)+'（円）</label><input type="number" min="0" step="1" inputmode="numeric" data-guarantee-key="'+x.key+'" value="'+escAttr(x.price)+'" style="width:130px" oninput="ipPriceSettingsInput()"'+dis+'></span>').join('')
     +'</div>'
+    /* §277 PSA保証の価格変更も最初は「PSA」1欄だけ。押したら10〜1の入力欄が出る */
+    +'<div style="margin-top:10px"><button type="button" class="btn" style="font-size:16px;padding:10px 16px" onclick="guaranteePsaToggle(this)" aria-expanded="false"><b>PSA保証</b> <span class="mut">押すと10〜1の価格が出ます</span> <span>▼</span></button>'
+    +'<div class="guaranteePsaList hidden"><div class="row" style="flex-wrap:wrap;gap:10px;align-items:end;margin-top:8px">'
+    +gp.filter(x=>isPsaKind(x.kind)).map(x=>'<span><label>'+esc(x.label)+'（円）</label><input type="number" min="0" step="1" inputmode="numeric" data-guarantee-key="'+x.key+'" value="'+escAttr(x.price)+'" style="width:130px" oninput="ipPriceSettingsInput()"'+dis+'></span>').join('')
+    +'</div></div></div>'
     +'<h4 style="margin:16px 0 4px">自動で入れる価格の決め方</h4>'
     +'<label style="display:block;margin:8px 0"><input type="checkbox" data-auto-key="enabled" style="width:auto" '+(a.enabled?'checked':'')+' onchange="ipPriceSettingsInput()"'+dis+'> 自動価格を使う</label>'
     +'<p class="mut" style="margin:4px 0">売れ行きがいい判定：直近7日で下の件数以上、または直近30日で下の件数以上売れているとき（大体すべて売れ行きがいい前提で、初期値は7日1件・30日3件）。</p>'
@@ -4874,11 +4985,18 @@ setInterval(async()=>{
       msg('価格の答えが来ました：「'+fresh[0].name+'」'+yen(fresh[0].answerPrice),1);
   }catch(e){}finally{priceAskPollBusy=false;}
 },15000);
+/* §277 「価格を決める」の場所には「価格を聞く」を置く（決められる人も聞ける）。
+   「価格を決める」は行の下に小さく移した */
+window.decideQuickPrice=i=>{
+  quickSyncRows();
+  const row=quickRows[i]; if(!row)return;
+  if(!String(row.name||'').trim()){msg('物の名前を入れてから価格を決めてください');return;}
+  window.ipPrefillDecide(row.name.trim(),row.kind,row.grade,row.photos[0]||'');
+};
 window.askQuickPrice=async i=>{
   quickSyncRows();
   const row=quickRows[i]; if(!row)return;
   if(!String(row.name||'').trim()){msg('物の名前を入れてから価格を聞いてください');return;}
-  if(ipCanDecide()){window.ipPrefillDecide(row.name.trim(),row.kind,row.grade,row.photos[0]||'');return;}
   try{
     const r=await askPrice({name:row.name.trim(),kind:row.kind||'raw',grade:row.grade||'',
       image:row.photos[0]||'',context:'ちょっとだけ買取'},{type:'quick',index:i});
@@ -4890,12 +5008,18 @@ window.askQuickPrice=async i=>{
     }
   }catch(e){msg(e.message);}
 };
+window.decideAssessPrice=(aid,p)=>{
+  const d=syncListedDraft(aid,p); syncFreeDraft(aid,p);
+  const name=String(d.search||'').trim()
+    ||String((d.free.find(f=>String(f.name||'').trim())||{}).name||'').trim();
+  if(!name){msg('カード名を入れてから価格を決めてください');return;}
+  window.ipPrefillDecide(name,d.kind||'raw',d.grade||'','');
+};
 window.askAssessPrice=async(aid,p)=>{
   const d=syncListedDraft(aid,p); syncFreeDraft(aid,p);
   const name=String(d.search||'').trim()
     ||String((d.free.find(f=>String(f.name||'').trim())||{}).name||'').trim();
   if(!name){msg('カード名を入れてから価格を聞いてください');return;}
-  if(ipCanDecide()){window.ipPrefillDecide(name,d.kind||'raw',d.grade||'','');return;}
   try{
     const r=await askPrice({name,kind:d.kind||'raw',grade:d.grade||'',context:'査定'},
       {type:'assess',aid,p});
@@ -4910,11 +5034,16 @@ window.askAssessPrice=async(aid,p)=>{
     }
   }catch(e){msg(e.message);}
 };
+window.decideContCapPrice=()=>{
+  if(typeof contCap==='undefined'||!contCap)return;
+  const name=String(contCap.name||'').trim();
+  if(!name){msg('名前を入れてから価格を決めてください');return;}
+  window.ipPrefillDecide(name,contCap.kind||'raw',contCap.grade||'',contCap.photos[0]||'');
+};
 window.askContCapPrice=async()=>{
   if(typeof contCap==='undefined'||!contCap)return;
   const name=String(contCap.name||'').trim();
   if(!name){msg('名前を入れてから価格を聞いてください');return;}
-  if(ipCanDecide()){window.ipPrefillDecide(name,contCap.kind||'raw',contCap.grade||'',contCap.photos[0]||'');return;}
   try{
     const r=await askPrice({name,kind:contCap.kind||'raw',grade:contCap.grade||'',
       image:contCap.photos[0]||'',context:'連続撮影'},{type:'contcap'});
@@ -6000,6 +6129,8 @@ function globalScanNormalize(raw){
 function globalScanKind(raw){
   const s=globalScanNormalize(raw);
   if(/^STF[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{16}$/.test(s))return 'staff'; /* §204 店員バーコード */
+  if(/^SHELF\d{6,}$/.test(s))return 'shelf'; /* §277 棚バーコード */
+  if(/^CASE\d{6,}$/.test(s))return 'sisterCase'; /* ケースは販売サイトの保管場所 */
   if(/^KB\d+$/.test(s))return 'application';
   if(/^TO\d+$/.test(s))return 'inquiry';
   if(/^K\d{7,}$/.test(s))return 'coupon';
@@ -6016,6 +6147,8 @@ function globalScanFormat(raw){
   const s=globalScanNormalize(raw);
   const m=s.match(/^(KB|TO)(\d+)$/);
   if(m)return m[1]+'-'+m[2].padStart(6,'0');
+  const sh=s.match(/^(SHELF|CASE)(\d+)$/); /* §277 */
+  if(sh)return sh[1]+'-'+sh[2].padStart(6,'0');
   const lt=s.match(/^LT([A-Z0-9]{8})$/);
   if(lt)return 'LT-'+lt[1].slice(0,4)+'-'+lt[1].slice(4);
   const en=s.match(/^EN([A-Z0-9]{8})$/);
@@ -6099,7 +6232,7 @@ function currentViewName(){
   return sec?sec.id.replace(/^view-/,''):'';
 }
 function sisterScanGuide(kind){
-  const labels={sisterReceipt:'レシート',sisterProduct:'商品',sisterPrize:'当選',sisterTicket:'抽選番号',sisterEntry:'応募受付番号'};
+  const labels={sisterReceipt:'レシート',sisterProduct:'商品',sisterPrize:'当選',sisterTicket:'抽選番号',sisterEntry:'応募受付番号',sisterCase:'ケース'};
   const url=(typeof sisterSiteUrl==='function'&&typeof pub!=='undefined')?sisterSiteUrl(pub):'';
   const href=url?(adminToken?url+'#shop-admin':url):'';
   const text='これは販売サイトの'+(labels[kind]||'')+'バーコードです。買取サイトでは開けません。販売サイトで読み取ってください';
@@ -6133,6 +6266,11 @@ async function customerScanRoute(raw){
   const code=globalScanFormat(raw);
   if(kind&&kind.startsWith('sister'))return sisterScanGuide(kind);
   if(kind==='staff')return staffBarcodeLoginGuide(); /* §204 未ログインでは入れない */
+  if(kind==='shelf'){
+    msg('棚バーコードは店舗用です。お客様画面では開けません');
+    showScanGuide('店舗用バーコード',['バーコード確認','店員へ渡す'],2,'店員にこのバーコードを読み取ってもらってください');
+    return false;
+  }
   if(kind==='card'){
     msg('商品バーコードは店舗用です。お客様画面では開けません');
     showScanGuide('店舗用バーコード',['バーコード確認','店員へ渡す'],2,'店員にこのバーコードを読み取ってもらってください');
@@ -6200,7 +6338,7 @@ async function customerScanRoute(raw){
     await window.applyMailCoupon();
     return true;
   }
-  msg('バーコードの形式が分かりません（会員証M…／受付票KB-…／クーポンK…）');
+  msg('バーコードの形式が分かりません（会員証M…／受付票KB-…／クーポンK…／棚SHELF-…）');
   return false;
 }
 function customerScanContext(view,kind){
@@ -6212,7 +6350,7 @@ function customerScanContext(view,kind){
 }
 async function globalScanRoute(raw){
   const kind=globalScanKind(raw);
-  if(!kind){msg('バーコードの形式が分かりません（会員証M…／商品C…／受付票KB-…／クーポンK…／店員STF-…）');return false;}
+  if(!kind){msg('バーコードの形式が分かりません（会員証M…／商品C…／受付票KB-…／クーポンK…／棚SHELF-…／店員STF-…）');return false;}
   const view=currentViewName();
   if(kind==='staff'&&!adminToken)return staffBarcodeLoginGuide(); /* §204 */
   if(view==='admin'){
@@ -7299,6 +7437,7 @@ function renderAdminMembers(){
 function scanRouteKind(raw){
   const s=String(raw==null?'':raw).trim().toUpperCase().replace(/[\s-]/g,'');
   if(/^STF[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{16}$/.test(s))return 'staff'; /* §204 店員バーコード */
+  if(/^SHELF\d{6,}$/.test(s))return 'shelf'; /* §277 棚バーコード */
   if(/^KB\d+$/.test(s))return 'application';
   if(/^TO\d+$/.test(s))return 'inquiry';
   if(/^K\d+$/.test(s))return 'coupon';
@@ -7327,6 +7466,7 @@ function scanPermGate(kind){
     coupon:[['assess','受付・査定'],['coupons','クーポン管理']],
     card:[['cards','カード登録・編集'],['assess','受付・査定'],['pricesheet','買取表作成']],
     inquiry:[['messages','メッセージ・問い合わせ対応']],
+    shelf:[['assess','受付・査定'],['finalize','確定・支払い']], /* §277 */
   };
   const need=map[kind];
   if(!need)return true;
@@ -7374,10 +7514,11 @@ async function routeScanInput(raw,opts){
   if(kind==='staff'&&adminSec==='aSecPunch'&&currentViewName()==='admin')return lookupPunch(raw); /* 打刻専用画面だけ打刻 */
   if(kind==='staff')return switchStaffByBarcode(raw); /* §204 担当切り替え */
   if(!kind){
-    scanMsg('バーコード番号の形式が正しくありません（会員証はM始まり、商品ラベルはC始まり、受付票はKB始まり、クーポンはK始まり、店員バーコードはSTF始まりです）');
+    scanMsg('バーコード番号の形式が正しくありません（会員証はM始まり、商品ラベルはC始まり、受付票はKB始まり、クーポンはK始まり、棚はSHELF始まり、店員バーコードはSTF始まりです）');
     return false;
   }
   if(!scanPermGate(kind))return false;
+  if(kind==='shelf')return openShelfByBarcode(raw); /* §277 棚の中身を開く */
   if(kind==='inquiry')return lookupInquiryByScan(raw);
   if(kind==='application'){
     const ok=await lookupApplicationByNumber(raw);
@@ -10863,7 +11004,7 @@ window.renderCardCandidates=(aid,p)=>{
       r2.price=String(auto.price);
       renderFreeRows(aid,p,d2.free.indexOf(r2),'price');
     }};
-  },d.kind,{guaranteeHtml:guaranteePanelHtml("assessPickGuarantee('"+aid+"','"+p+"',")});
+  },d.kind,{guaranteeHtml:guaranteeWithPastHtml("assessPickGuarantee('"+aid+"','"+p+"',","assessPickPast('"+aid+"','"+p+"',")});
 };
 window.addAppSearchedCard=(aid,p,cardId)=>{
   syncFreeDraft(aid,p);
@@ -10893,12 +11034,13 @@ function addAppItemsHtml(a,p){
     `<button type="button" class="btn" style="padding:10px 14px;font-size:18px" onclick="stepListedQty('${a.id}','${p}',1)" aria-label="枚数を増やす">＋</button><span>枚</span>`+
     `<select id="addGradeSel-${p}${a.id}" style="width:auto;margin:0" aria-label="状態" onchange="syncListedDraft('${a.id}','${p}')">${['','極美品','A','B','C','D'].map(g=>`<option value="${g}"${d.grade===g?' selected':''}>${g||'状態'}</option>`).join('')}</select>`+
     `<input id="addPrice-${p}${a.id}" type="number" min="0" placeholder="査定額（空欄=買取表価格）" value="${escAttr(d.price??'')}" style="width:170px;margin:0" aria-label="査定額（1枚・空欄なら買取表価格）" oninput="syncListedDraft('${a.id}','${p}')"></div>`+
-    `<div id="addCardCandidates-${p}${a.id}">${cardCandidatesHtml(a,p)}</div><div id="addMarketCand-${p}${a.id}">${String(d.search||'').trim()?'':guaranteePanelHtml("assessPickGuarantee('"+a.id+"','"+p+"',")}</div>`:'')+
+    `<div id="addCardCandidates-${p}${a.id}">${cardCandidatesHtml(a,p)}</div><div id="addMarketCand-${p}${a.id}">${String(d.search||'').trim()?'':guaranteeWithPastHtml("assessPickGuarantee('"+a.id+"','"+p+"',","assessPickPast('"+a.id+"','"+p+"',")}</div>`:'')+
     `<label style="font-size:16px;font-weight:700;display:block;margin-top:14px">リスト外（名前・枚数・状態・査定額・画像）</label>`+
     `<p class="mut" style="margin:2px 0 0">同じカードは枚数を入れてください（デフォルト1枚・1行に「×枚数」で入ります・査定額は1枚分の金額）。</p>`+
     `<div id="addFreeRows-${p}${a.id}">${freeRowsHtml(a.id,p)}</div>`+
     `<div class="row" style="margin-top:8px;flex-wrap:wrap;gap:8px"><button type="button" class="btn" style="font-size:15px;padding:10px 14px" onclick="addFreeRow('${a.id}','${p}')">＋ 行を追加</button>`+
-    ((typeof ipCanUse==='function'&&ipCanUse())?`<button type="button" class="btn" style="font-size:16px;padding:12px 16px;border:2px solid #b26a00;background:#fff8e1" onclick="askAssessPrice('${a.id}','${p}')">${ipCanDecide()?'💴 価格を決める':'💴 価格を聞く'}</button>`:'')+
+    ((typeof ipCanUse==='function'&&ipCanUse())?`<button type="button" class="btn" style="font-size:16px;padding:12px 16px;border:2px solid #b26a00;background:#fff8e1" onclick="askAssessPrice('${a.id}','${p}')">💴 価格を聞く</button>`:'')+
+    ((typeof ipCanDecide==='function'&&ipCanDecide())?`<button type="button" class="btn" style="font-size:13px;padding:8px 12px" onclick="decideAssessPrice('${a.id}','${p}')">価格を決める</button>`:'')+
     `<button type="button" class="btn primary" style="font-size:16px;padding:10px 18px" onclick="addAppFreeItems('${a.id}','${p}')">リスト外をまとめて追加（<span id="addFreeCount-${p}${a.id}">${d.free.filter(f=>f.name.trim()).reduce((n,f)=>n+(f.qty||1),0)}</span>枚）</button></div></div>`;
 }
 async function postAppItems(aid,p,body,focusId){
@@ -11050,7 +11192,7 @@ function renderContCapture(phase){
      <br><label class="btn" style="padding:8px 14px;cursor:pointer">📷 写真を追加<input type="file" accept="image/*" capture="environment" id="contCapFileAdd" class="hidden" onchange="contCapPhoto(this,true)"></label></div>
      <label style="font-size:16px;font-weight:700">名前（買取表の候補をタップでもOK）</label>
      <input id="contCapName" placeholder="カード名・品名" autocomplete="off" value="${escAttr(c.name)}" style="font-size:20px;padding:14px;margin:4px 0" oninput="contCap.name=this.value;renderContCandidates()" onfocus="renderContCandidates()">
-     <div id="contCapCandidates">${c.name.trim()?((typeof ipCandidateHtml==='function')?ipCandidateHtml(contIpCache,'contCapPickInternal('):'')+candidates.map(cd=>{const pr=cardKindPrice(cd,c.kind||'raw',a?a.method:'store');return `<button type="button" class="btn" style="width:100%;text-align:left;font-size:17px;padding:12px;margin-top:6px" onclick="contCapPickCard('${cd.id}')"><b>${esc(cd.name)}</b>${pr!=null?`<span style="float:right;font-weight:800">${yen(pr)}</span>`:''}</button>`;}).join(''):guaranteePanelHtml('contCapPickGuarantee(')}</div>
+     <div id="contCapCandidates">${c.name.trim()?((typeof ipCandidateHtml==='function')?ipCandidateHtml(contIpCache,'contCapPickInternal('):'')+candidates.map(cd=>{const pr=cardKindPrice(cd,c.kind||'raw',a?a.method:'store');return `<button type="button" class="btn" style="width:100%;text-align:left;font-size:17px;padding:12px;margin-top:6px" onclick="contCapPickCard('${cd.id}')"><b>${esc(cd.name)}</b>${pr!=null?`<span style="float:right;font-weight:800">${yen(pr)}</span>`:''}</button>`;}).join(''):guaranteeWithPastHtml('contCapPickGuarantee(','contCapPickPast(')}</div>
      <div class="row" style="margin-top:12px;align-items:center"><b style="font-size:16px">種類</b>${kindSelectHtml({id:'contCapKind',kind:c.kind||'raw',onchange:'contCap.kind=kindValueOfMain(document.getElementById(\'contCapKind\'));renderContCandidates()',style:'width:150px;margin:0'})}</div>
      <div class="row" style="margin-top:12px;align-items:center"><b style="font-size:16px">枚数</b>
        <button type="button" class="btn" style="font-size:22px;padding:12px 20px" onclick="contCapStepQty(-1)" aria-label="枚数を減らす">−</button>
@@ -11061,7 +11203,8 @@ function renderContCapture(phase){
        ${['極美品','A','B','C','D'].map(g=>`<button type="button" class="btn" id="contCapGrade-${g}" style="font-size:20px;padding:14px 20px;${c.grade===g?'background:#c8102e;color:#fff;border-color:#c8102e;':''}" onclick="contCapSetGrade('${g}')">${g}</button>`).join('')}</div>
      <label style="font-size:16px;font-weight:700;display:block;margin-top:12px">査定額（1枚・円）</label>
      <input id="contCapPrice" type="number" min="0" inputmode="numeric" placeholder="査定額" value="${escAttr(c.price)}" style="font-size:24px;padding:14px;margin:4px 0" oninput="contCap.price=this.value" onkeydown="if(event.key==='Enter'&&!event.isComposing){event.preventDefault();contCapNext();}">
-     ${(typeof ipCanUse==='function'&&ipCanUse())?`<button type="button" class="btn" style="width:100%;font-size:18px;padding:14px;margin:6px 0;border:2px solid #b26a00;background:#fff8e1" onclick="askContCapPrice()">${ipCanDecide()?'💴 価格を決める':'💴 価格を聞く'}</button>`:''}
+     ${(typeof ipCanUse==='function'&&ipCanUse())?`<button type="button" class="btn" style="width:100%;font-size:18px;padding:14px;margin:6px 0;border:2px solid #b26a00;background:#fff8e1" onclick="askContCapPrice()">💴 価格を聞く</button>`:''}
+     ${(typeof ipCanDecide==='function'&&ipCanDecide())?`<div style="text-align:right"><button type="button" class="btn" style="font-size:13px;padding:6px 10px" onclick="decideContCapPrice()">価格を決める（店内価格に入れる）</button></div>`:''}
      <input id="contCapNote" placeholder="備考（任意）" value="${escAttr(c.note)}" style="font-size:16px;padding:11px;margin:4px 0" oninput="contCap.note=this.value">
      <div class="row" style="margin:10px 0;gap:16px">
        <label><input type="checkbox" ${c.keepGrade?'checked':''} onchange="contCap.keepGrade=this.checked"> 状態は前と同じ</label>
@@ -11083,7 +11226,7 @@ window.renderContCandidates=()=>{
   box.innerHTML=contCap.name.trim()
     ? ((typeof ipCandidateHtml==='function')?ipCandidateHtml(contIpCache,'contCapPickInternal('):'')
       +candidates.map(cd=>{const pr=cardKindPrice(cd,contCap.kind||'raw',a?a.method:'store');return `<button type="button" class="btn" style="width:100%;text-align:left;font-size:17px;padding:12px;margin-top:6px" onclick="contCapPickCard('${cd.id}')"><b>${esc(cd.name)}</b>${pr!=null?`<span style="float:right;font-weight:800">${yen(pr)}</span>`:''}</button>`;}).join('')
-    : guaranteePanelHtml('contCapPickGuarantee('); /* §276 候補前は保証、候補が出たら保証は消える */
+    : guaranteeWithPastHtml('contCapPickGuarantee(','contCapPickPast('); /* §276 候補前は保証、候補が出たら保証は消える */
 };
 /* §276 保証を選んだら名前・種類・保証価格が入る */
 window.quickPickGuarantee=(i,n)=>{
@@ -14073,7 +14216,7 @@ function marketCandSchedule(key,keyword,box,onPick,kind,opts){
   },400);
 }
 
-/* §244 物の名前の候補：登録カード名＋過去の買取品名から出す。
+/* §244 物の名前の候補：登録カード名から出す（§277 過去の買取は検索候補に出さない）。
    ひらがな・カタカナ・全角半角・小さいかな・空白や記号の違いでも当たるように寄せる。
    §245: 濁点・半濁点の違いでも当たる（「ぴ」でも「ひ」でもピカチュウが出る）。
    1文字だけでも候補が出る（部分一致のまま） */
@@ -14103,11 +14246,8 @@ function quickNameCandidates(query,cards,apps){
     const prices={}; KIND_DEFS.forEach(k=>{prices[k.key]=c[k.storeField];});
     put(c.name,'登録カード',c.storePrice,c.category||'',c.active?0:2,'',prices,c.image||'');
   });
-  (apps||[]).forEach(a=>{
-    (a.assessmentItems||[]).forEach(x=>{const it=(a.items||[])[x.itemIndex];
-      put(x.name,'過去の買取',x.price,'',1,x.kind||(it&&it.kind)||'',null,(x.photos&&x.photos[0])||(it&&it.image)||'');});
-    (a.items||[]).forEach(x=>put(x.name,'過去の買取',x.unitListPrice,'',1,x.kind||'',null,x.image||''));
-  });
+  /* §277 過去の買取は検索の候補には出さない（保証の下の「過去の買取」を押したら開く）。
+     ここは登録カードだけ */
   const packBoxFirst=c=>['box','pack','unopened'].includes(c.kind)?0:1;
   return [...byNorm.values()]
     .filter(c=>c.name!==String(query||'').trim()) /* 入力と表記まで同じ名前は候補に出さない（かな違いは出す） */
@@ -14135,7 +14275,7 @@ function quickCandHtml(i,query){
 window.quickNameInput=(i,el)=>{
   quickSyncRows(); updateQuickTotal();
   const box=document.getElementById('quickCand-'+i);
-  if(box)box.innerHTML=String(el.value||'').trim()?quickCandHtml(i,el.value):guaranteePanelHtml('quickPickGuarantee('+i+','); /* §276 候補前は保証、候補が出たら保証は消える */
+  if(box)box.innerHTML=String(el.value||'').trim()?quickCandHtml(i,el.value):guaranteeWithPastHtml('quickPickGuarantee('+i+',','quickPickPast('+i+','); /* §276 候補前は保証、候補が出たら保証は消える */
   /* §247 スニダン・メルカリ候補も下に並べる */
   const mbox=document.getElementById('quickMarketCand-'+i);
   if(mbox)marketCandSchedule('quick'+i,el.value,mbox,(c)=>{
@@ -14367,17 +14507,18 @@ function renderQuickBuyback(){
   +'<div id="quickRows">'+quickRows.map((r,i)=>
     '<div class="quickRow card" style="margin:8px 0">'
     +'<label>物の名前 *</label><input class="qName" maxlength="200" autocomplete="off" placeholder="例：ピカチュウSAR（入力すると候補が出ます）" value="'+escAttr(r.name)+'" oninput="quickNameInput('+i+',this)" onfocus="quickNameInput('+i+',this)">'
-    +'<div id="quickCand-'+i+'">'+guaranteePanelHtml('quickPickGuarantee('+i+',')+'</div><div id="quickMarketCand-'+i+'"></div>'
+    +'<div id="quickCand-'+i+'">'+guaranteeWithPastHtml('quickPickGuarantee('+i+',','quickPickPast('+i+',')+'</div><div id="quickMarketCand-'+i+'"></div>'
     +'<div class="row" style="align-items:end;flex-wrap:wrap;gap:10px">'
     +'<span><label>個数</label><input class="qQty" type="number" min="1" max="999" step="1" value="'+escAttr(r.qty)+'" style="width:110px" oninput="quickInput()"></span>'
     +'<span><label>種類</label>'+kindSelectHtml({className:'qKind',kind:r.kind||'raw',onchange:'quickKindInput('+i+')'})+'</span>'
     +'<span><label>状態（任意）</label><select class="qGrade" style="width:130px" onchange="quickInput()">'+['','極美品','A','B','C','D'].map(g=>'<option value="'+g+'"'+(r.grade===g?' selected':'')+'>'+(g||'状態')+'</option>').join('')+'</select></span>'
     +'<span><label>金額（1点分・円）*</label><input class="qPrice" type="number" min="0" step="1" placeholder="例：3000" value="'+escAttr(r.price)+'" style="width:180px" oninput="quickInput()"></span>'
     +'<span class="mut qLineTotal" style="font-size:17px;font-weight:800"></span>'
-    +((typeof ipCanUse==='function'&&ipCanUse())?'<button type="button" class="btn" style="font-size:16px;padding:12px 16px;border:2px solid #b26a00;background:#fff8e1" onclick="askQuickPrice('+i+')">'+(ipCanDecide()?'💴 価格を決める':'💴 価格を聞く')+'</button>':'') /* §275 */
+    +((typeof ipCanUse==='function'&&ipCanUse())?'<button type="button" class="btn" style="font-size:16px;padding:12px 16px;border:2px solid #b26a00;background:#fff8e1" onclick="askQuickPrice('+i+')">💴 価格を聞く</button>':'') /* §277 決めるの場所に聞く */
     +(quickRows.length>1?'<button type="button" class="btn danger" onclick="quickRemoveRow('+i+')">この行を消す</button>':'')
     +'</div>'
     +'<div style="margin-top:8px"><label style="margin:0">写真（任意・6枚まで） <input type="file" accept="image/*" multiple style="width:auto" onchange="quickPhoto('+i+',this)"></label>'
+    +((typeof ipCanDecide==='function'&&ipCanDecide())?'<div style="text-align:right;margin-top:4px"><button type="button" class="btn" style="font-size:13px;padding:6px 10px" onclick="decideQuickPrice('+i+')">価格を決める（店内価格に入れる）</button></div>':'') /* §277 決めるは小さく下へ */
     +(r.photos.length?'<div style="margin-top:6px"><span class="mut">カード画像</span>'+r.photos.map((ph,n)=>'<span style="position:relative;display:inline-block;margin:2px;vertical-align:top"><img src="'+ph+'" alt="カード画像" style="width:64px;height:90px;object-fit:contain;background:#fff;border:1px solid var(--line);border-radius:6px"><button type="button" class="btn" style="position:absolute;top:0;right:0;padding:2px 7px" onclick="quickRemovePhoto('+i+','+n+')" aria-label="写真を消す">✕</button></span>').join('')+'</div>':'')
     +'</div></div>').join('')+'</div>'
   +'<button type="button" class="btn" style="font-size:17px;padding:14px 18px" onclick="quickAddRow()">＋ 物を追加する</button>'
@@ -14600,7 +14741,7 @@ function sortedShelvesFor(item,shelves){
     return ra-rb||String(a.name).localeCompare(String(b.name),'ja');
   }).map(sh=>({...sh,recommended:!!(cat&&sh.category===cat)}));
 }
-let shelfState={shelves:[],unassigned:[],items:[],editId:''};
+let shelfState={shelves:[],unassigned:[],items:[],editId:'',detail:null,unknownBarcode:'',stockEditId:'',detailSearch:'',candidateSearch:''}; /* §277 */
 async function loadShelves(){
   const box=document.getElementById('shelfBody'); if(!box)return;
   try{
@@ -14610,15 +14751,127 @@ async function loadShelves(){
       api('/api/admin/shelves/items',{headers:aHead()}),
     ]);
     shelfState.shelves=r.shelves||[]; shelfState.unassigned=u.items||[]; shelfState.items=i.items||[];
+    if(shelfState.detail&&shelfState.detail.shelf){
+      try{
+        shelfState.detail=await api('/api/admin/shelves/detail?shelfId='+encodeURIComponent(shelfState.detail.shelf.id),{headers:aHead()});
+      }catch(e){shelfState.detail=null;}
+    }
     renderShelves();
   }catch(e){box.innerHTML='<p class="err">'+esc(e.message)+'</p>';}
+}
+function shelfItemKey(it){return it.manualId?('m:'+it.manualId):('a:'+it.applicationId+':'+it.itemIndex);}
+function shelfRefFromKey(key){
+  const s=String(key||'');
+  if(s.startsWith('m:'))return {manualId:s.slice(2)};
+  const parts=s.split(':');
+  return {applicationId:parts[1]||'',itemIndex:Number(parts[2])};
 }
 function shelfButtonsHtml(item,onclickName){
   const list=sortedShelvesFor(item,shelfState.shelves);
   if(!list.length)return '<p class="mut">棚がまだ登録されていません。下の「棚を作る」で先に棚を作ってください。</p>';
   return '<div style="display:flex;flex-wrap:wrap;gap:8px">'+list.map(sh=>
-    '<button type="button" class="btn'+(sh.recommended?' primary':'')+'" style="font-size:17px;padding:14px 18px;font-weight:800" onclick="'+onclickName+'(\''+item.applicationId+'\','+item.itemIndex+',\''+sh.id+'\')">'
+    '<button type="button" class="btn'+(sh.recommended?' primary':'')+'" style="font-size:17px;padding:14px 18px;font-weight:800" onclick="'+onclickName+'(\''+escAttr(item.applicationId||'')+'\','+(item.itemIndex==null?-1:item.itemIndex)+',\''+sh.id+'\',\''+escAttr(item.manualId||'')+'\')">'
     +(sh.recommended?'おすすめ：':'')+esc(sh.name)+(sh.category?'（'+esc(sh.category)+'専用）':'')+'</button>').join('')+'</div>';
+}
+function shelfItemRowHtml(it,opts){
+  const o=opts||{}, key=shelfItemKey(it);
+  const destOptions='<option value="">棚未定に戻す</option>'
+    +sortedShelvesFor(it,shelfState.shelves).map(sh=>'<option value="'+sh.id+'"'+(sh.id===it.shelfId?' selected':'')+'>'+(sh.recommended?'おすすめ：':'')+esc(sh.name)+(sh.category?'（'+esc(sh.category)+'専用）':'')+'</option>').join('');
+  return '<div class="card" style="margin:6px 0">'
+    +'<div style="display:flex;gap:10px;align-items:flex-start">'
+    +(o.checkbox?'<input type="checkbox" class="'+o.checkbox+'" value="'+escAttr(key)+'" style="width:auto;transform:scale(1.4);margin-top:6px" aria-label="選択">':'')
+    +(it.image?'<img src="'+escAttr(it.image)+'" alt="" style="width:44px;height:62px;object-fit:contain;flex:none;border:1px solid var(--line);border-radius:6px;background:#fff">':'')
+    +'<div style="flex:1;min-width:0"><b style="font-size:17px">'+esc(it.name)+'</b>'
+    +(it.kindLabel?'（'+esc(it.kindLabel)+'）':'')+(it.grade?' 状態'+esc(it.grade):'')
+    +' × '+it.qty+'点'
+    +'<br><span class="mut">'+esc(it.applicationNumber)+' ｜ 買取 '+(it.price?yen(it.price)+'／点・合計 '+yen(it.amount):'値段未入力')
+    +(it.shelfName?' ｜ 今の棚：'+esc(it.shelfName):' ｜ 棚未定')
+    +(it.salesBarcode?' ｜ 販売バーコード '+esc(it.salesBarcode)+(it.salesStock!=null?'・販売在庫 '+it.salesStock+'点':''):'')
+    +'</span>'
+    +(it.note?'<br><span class="mut">'+esc(it.note)+'</span>':'')
+    +'</div></div>'
+    +'<div class="row" style="margin-top:8px;align-items:center;flex-wrap:wrap">'
+    +(o.addToShelfId?'<button type="button" class="btn primary" style="font-size:16px;padding:10px 16px" onclick="shelfAssignRef(\''+escAttr(key)+'\',\''+o.addToShelfId+'\')">'+(it.shelfId?'この棚へ移動する':'この棚へ入れる')+'</button>':'')
+    +'<span>棚移動：</span><select data-shelf-move="'+escAttr(key)+'" style="width:auto;margin:0">'+destOptions+'</select>'
+    +'<button type="button" class="btn" onclick="shelfMoveRef(\''+escAttr(key)+'\')">移動する</button>'
+    +(it.manualId?'<button type="button" class="btn" onclick="editShelfStock(\''+escAttr(it.manualId)+'\')">手入力を編集</button>'
+      +'<button type="button" class="btn danger" onclick="deleteShelfStock(\''+escAttr(it.manualId)+'\',\''+escAttr(it.name)+'\','+it.qty+')">削除</button>':'')
+    +'</div></div>';
+}
+function shelfSearchMatch(it,q){
+  if(!q)return true;
+  const hay=searchNorm([it.name,it.kindLabel,it.grade,it.applicationNumber,it.shelfName,it.note].join(' '));
+  return searchNorm(q).split(/\s+/).filter(Boolean).every(w=>hay.includes(w));
+}
+function renderShelfDetailItems(){
+  const box=document.getElementById('shelfDetailItems'); if(!box||!shelfState.detail)return;
+  const items=shelfState.detail.items.filter(it=>shelfSearchMatch(it,shelfState.detailSearch));
+  box.innerHTML=items.length?items.map(it=>shelfItemRowHtml(it,{checkbox:'shelfDetailCheck'})).join('')
+    :'<p class="mut">この棚に入っている物はありません。下の「選択して追加」か「手入力で追加」から入れられます。</p>';
+}
+function renderShelfCandidateItems(){
+  const box=document.getElementById('shelfCandidateItems'); if(!box||!shelfState.detail)return;
+  const items=shelfState.detail.candidates.filter(it=>shelfSearchMatch(it,shelfState.candidateSearch));
+  box.innerHTML=items.length?items.slice(0,200).map(it=>shelfItemRowHtml(it,{checkbox:'shelfCandidateCheck',addToShelfId:shelfState.detail.shelf.id})).join('')
+    +(items.length>200?'<p class="mut">候補が多いため先頭200件だけ出しています。検索で絞ってください。</p>':'')
+    :'<p class="mut">追加できる物はありません（棚未定・他の棚の物がここに出ます）。</p>';
+}
+window.shelfDetailSearchInput=v=>{shelfState.detailSearch=v;renderShelfDetailItems();};
+window.shelfCandidateSearchInput=v=>{shelfState.candidateSearch=v;renderShelfCandidateItems();};
+function shelfDetailHtml(){
+  const d=shelfState.detail; if(!d)return '';
+  const sh=d.shelf;
+  const editItem=shelfState.stockEditId
+    ?[...d.items,...d.candidates,...shelfState.unassigned,...shelfState.items].find(it=>it.manualId===shelfState.stockEditId)
+    :null;
+  const nameOptions=[...new Set([...(adminData&&adminData.cards||[]).map(c=>c.name),
+    ...d.items.map(it=>it.name),...d.candidates.map(it=>it.name)].filter(Boolean))].slice(0,300);
+  return '<div class="card" id="shelfDetailCard" style="border:3px solid var(--acc);margin-bottom:14px">'
+    +'<div class="row" style="justify-content:space-between;align-items:flex-start;flex-wrap:wrap">'
+    +'<div><p style="font-size:26px;font-weight:800;margin:0">🗄️ '+esc(sh.name)
+    +(sh.category?' <span class="badge">'+esc(sh.category)+'専用</span>':'')+'</p>'
+    +'<p class="mut" style="margin:4px 0">棚バーコード <b>'+esc(sh.barcode||'')+'</b> ｜ '+sh.itemCount+'件・'+sh.qtyTotal+'点'
+    +(sh.amountTotal?' ｜ 買取合計 '+yen(sh.amountTotal):'')+(sh.note?' ｜ '+esc(sh.note):'')+'</p></div>'
+    +'<div class="row"><button type="button" class="btn" onclick="printShelfLabelsById(\''+sh.id+'\')">棚ラベル印刷</button>'
+    +'<button type="button" class="btn" onclick="closeShelfDetail()">閉じる</button></div></div>'
+    +'<h4 style="margin:14px 0 4px">この棚の在庫（'+d.items.length+'件）</h4>'
+    +'<input class="compactSearch" placeholder="品名・買取番号で検索" autocomplete="off" value="'+escAttr(shelfState.detailSearch)+'" oninput="shelfDetailSearchInput(this.value)">'
+    +'<div class="row" style="align-items:center;flex-wrap:wrap;margin:8px 0"><span>選択した物を</span>'
+    +'<select id="shelfBulkDest" style="width:auto;margin:0"><option value="">棚未定に戻す</option>'
+    +shelfState.shelves.filter(x=>x.id!==sh.id).map(x=>'<option value="'+x.id+'">'+esc(x.name)+(x.category?'（'+esc(x.category)+'専用）':'')+'</option>').join('')
+    +'</select><button type="button" class="btn primary" style="font-size:16px;padding:10px 16px" onclick="shelfBulkAssign(\'detail\')">まとめて棚移動する</button></div>'
+    +'<div id="shelfDetailItems"></div>'
+    +'<h4 style="margin:18px 0 4px">選択して追加（棚未定・他の棚の物）</h4>'
+    +'<p class="mut" style="margin:4px 0">買取完了した物はここから選んでこの棚へ入れられます。他の棚の物を選ぶと棚移動になります。</p>'
+    +'<input class="compactSearch" placeholder="品名・買取番号・今の棚で検索" autocomplete="off" value="'+escAttr(shelfState.candidateSearch)+'" oninput="shelfCandidateSearchInput(this.value)">'
+    +'<div class="row" style="margin:8px 0"><button type="button" class="btn primary" style="font-size:16px;padding:10px 16px" onclick="shelfBulkAssign(\'candidate\')">選択した物をこの棚へ入れる</button></div>'
+    +'<div id="shelfCandidateItems"></div>'
+    +'<h4 style="margin:18px 0 4px">'+(editItem?'手入力在庫を編集':'手入力で追加（買い取った値段など）')+'</h4>'
+    +'<p class="mut" style="margin:4px 0">サイト外で買い取った物・前からある在庫を、品名と買い取った値段を入れてこの棚へ追加できます。サイトで買取完了した物は上の「選択して追加」から入れてください（手入力すると二重になります）。</p>'
+    +'<label>品名 *</label><input id="shelfStockName" list="shelfStockNameList" maxlength="200" placeholder="例：ピカチュウex SAR" value="'+escAttr(editItem?editItem.name:'')+'">'
+    +'<datalist id="shelfStockNameList">'+nameOptions.map(n=>'<option value="'+escAttr(n)+'">').join('')+'</datalist>'
+    +'<div class="row" style="flex-wrap:wrap;gap:10px;align-items:end">'
+    +'<span><label>種類</label>'+kindSelectHtml({id:'shelfStockKind',kind:editItem?editItem.kind:'raw'})+'</span>'
+    +'<span><label>状態</label><select id="shelfStockGrade" style="width:120px;margin:0">'
+    +['','極美品','A','B','C','D'].map(g=>'<option value="'+g+'"'+(editItem&&editItem.grade===g?' selected':'')+'>'+(g||'指定なし')+'</option>').join('')+'</select></span>'
+    +'<span><label>個数 *</label><input id="shelfStockQty" type="number" min="1" max="9999" step="1" inputmode="numeric" value="'+(editItem?editItem.qty:1)+'" style="width:100px;margin:0"></span>'
+    +'<span><label>買い取った値段（1点・円）</label><input id="shelfStockBuyPrice" type="number" min="0" step="1" inputmode="numeric" placeholder="例：3900" value="'+(editItem?editItem.price:'')+'" style="width:150px;margin:0"></span>'
+    +'</div>'
+    +'<label>メモ（任意）</label><input id="shelfStockNote" maxlength="500" placeholder="例：〇〇で購入" value="'+escAttr(editItem?editItem.note:'')+'">'
+    +'<div class="row" style="margin-top:10px"><button type="button" class="btn primary" style="font-size:17px;padding:12px 20px" onclick="saveShelfStock()">'+(editItem?'保存する':'この棚へ追加する')+'</button>'
+    +(editItem?'<button type="button" class="btn" onclick="cancelShelfStockEdit()">編集をやめる</button>':'')+'</div>'
+    +'</div>';
+}
+function shelfUnknownHtml(){
+  if(!shelfState.unknownBarcode)return '';
+  return '<div class="card" id="shelfUnknownCard" style="border:3px solid #c8102e;margin-bottom:14px">'
+    +'<p style="font-size:20px;font-weight:800;margin:0">棚バーコード '+esc(shelfState.unknownBarcode)+' は未登録です</p>'
+    +'<p class="mut">販売サイトで発行した棚ラベルなら、棚の名前を入れて登録すると、このバーコードのまま買取サイトでも使えます。同じ名前の棚が既にある場合は、その棚のバーコードをこの番号に合わせます。</p>'
+    +'<label>棚の名前 *</label><input id="shelfUnknownName" maxlength="50" placeholder="例：PSA棚1">'
+    +'<label>専用区分（任意）</label><input id="shelfUnknownCategory" list="shelfCatList" maxlength="30" placeholder="例：PSA">'
+    +'<label>メモ（任意）</label><input id="shelfUnknownNote" maxlength="200" placeholder="例：ショーケース横">'
+    +'<div class="row" style="margin-top:10px"><button type="button" class="btn primary" style="font-size:17px;padding:12px 20px" onclick="registerUnknownShelf()">このバーコードで棚を登録する</button>'
+    +'<button type="button" class="btn" onclick="closeShelfDetail()">閉じる</button></div></div>';
 }
 function renderShelves(){
   const box=document.getElementById('shelfBody'); if(!box)return;
@@ -14626,20 +14879,28 @@ function renderShelves(){
   const edit=shelfState.shelves.find(s=>s.id===shelfState.editId)||null;
   const first=shelfState.unassigned[0]||null;
   box.innerHTML=
-  '<div class="card"><h4 style="margin-top:0">'+(edit?'棚を編集':'棚を作る')+'</h4>'
+  shelfUnknownHtml()
+  +shelfDetailHtml()
+  +'<div class="card"><h4 style="margin-top:0">'+(edit?'棚を編集':'棚を作る')+'</h4>'
+  +'<p class="mut" style="margin:4px 0">作ると棚バーコード（SHELF-…）が発行されます。ラベルを印刷して棚に貼り、読み取るとその棚の中身が開きます。</p>'
   +'<label>棚の名前 *</label><input id="shelfName" placeholder="例：PSA棚1" value="'+escAttr(edit?edit.name:'')+'">'
-  +'<label>専用区分（PSA／素体／パック／BOX／未開封／その他、自由入力も可・空欄＝区分なし）</label>'
+  +(edit&&edit.barcode?'<p class="mut">棚バーコード：<b>'+esc(edit.barcode)+'</b></p>':'')
+  +'<label>専用区分（PSA／素体／パック／BOX／未開封／サプライ／その他、自由入力も可・空欄＝区分なし）</label>'
   +'<input id="shelfCategory" list="shelfCatList" maxlength="30" placeholder="例：PSA" value="'+escAttr(edit?edit.category:'')+'">'
   +'<datalist id="shelfCatList">'+SHELF_CATS.map(c=>'<option value="'+c+'">').join('')+'</datalist>'
   +'<label>メモ（任意）</label><input id="shelfNote" maxlength="200" placeholder="例：ショーケース横" value="'+escAttr(edit?edit.note:'')+'">'
   +'<div class="row"><button type="button" class="btn primary" onclick="saveShelf()">'+(edit?'棚を保存':'棚を作る')+'</button>'
   +(edit?'<button type="button" class="btn" onclick="cancelShelfEdit()">編集をやめる</button>':'')+'</div></div>'
-  +'<h4>棚の一覧（'+shelfState.shelves.length+'件）</h4>'
+  +'<div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap"><h4 style="margin:14px 0 6px">棚の一覧（'+shelfState.shelves.length+'件）</h4>'
+  +(shelfState.shelves.length?'<button type="button" class="btn" onclick="printAllShelfLabels()">棚ラベルを全部印刷</button>':'')+'</div>'
   +(shelfState.shelves.length?shelfState.shelves.map(sh=>'<div class="card" style="margin:6px 0"><b style="font-size:18px">'+esc(sh.name)+'</b>'
     +(sh.category?' <span class="badge">'+esc(sh.category)+'専用</span>':'')
-    +' <span class="mut">'+sh.itemCount+'件・'+sh.qtyTotal+'点入っています</span>'
+    +' <span class="mut">'+esc(sh.barcode||'')+' ｜ '+sh.itemCount+'件・'+sh.qtyTotal+'点入っています'
+    +(sh.amountTotal?' ｜ 買取合計 '+yen(sh.amountTotal):'')+'</span>'
     +(sh.note?'<br><span class="mut">'+esc(sh.note)+'</span>':'')
-    +'<div class="row" style="margin-top:6px"><button type="button" class="btn" onclick="editShelf(\''+sh.id+'\')">編集</button>'
+    +'<div class="row" style="margin-top:6px;flex-wrap:wrap"><button type="button" class="btn primary" onclick="openShelfDetailById(\''+sh.id+'\')">中身を見る</button>'
+    +'<button type="button" class="btn" onclick="printShelfLabelsById(\''+sh.id+'\')">棚ラベル印刷</button>'
+    +'<button type="button" class="btn" onclick="editShelf(\''+sh.id+'\')">編集</button>'
     +(isOwner?'<button type="button" class="btn danger" onclick="deleteShelf(\''+sh.id+'\',\''+escAttr(sh.name)+'\')">削除</button>':'')
     +'</div></div>').join(''):'<p class="mut">棚はまだありません。</p>')
   +'<h4>棚未定（'+shelfState.unassigned.length+'件）順番に棚へ入れる</h4>'
@@ -14650,20 +14911,16 @@ function renderShelves(){
     +shelfState.unassigned.slice(1).map(it=>'<div class="card" style="margin:6px 0"><b>'+esc(it.name)+'</b>'+(it.kindLabel?'（'+esc(it.kindLabel)+'）':'')+' × '+it.qty+'点 <span class="mut">'+esc(it.applicationNumber)+' ｜ '+yen(it.amount)+'</span><div style="margin-top:6px">'+shelfButtonsHtml(it,'assignShelf')+'</div></div>').join('')
     :'<p class="mut">棚未定の物はありません。</p>')
   +'<h4>棚に入っている物（'+shelfState.items.length+'件）棚の変更</h4>'
-  +(shelfState.items.length?shelfState.items.map(it=>'<div class="card" style="margin:6px 0"><b>'+esc(it.name)+'</b>'+(it.kindLabel?'（'+esc(it.kindLabel)+'）':'')+' × '+it.qty+'点'
-    +' <span class="badge">'+esc(it.shelfName||'棚名なし')+(it.shelfCategory?'（'+esc(it.shelfCategory)+'専用）':'')+'</span>'
-    +' <span class="mut">'+esc(it.applicationNumber)+'</span>'
-    +'<div class="row" style="margin-top:6px;align-items:center"><span>棚を変える：</span><select id="shelfMove-'+it.applicationId+'-'+it.itemIndex+'" style="width:auto">'
-    +'<option value="">棚未定に戻す</option>'
-    +sortedShelvesFor(it,shelfState.shelves).map(sh=>'<option value="'+sh.id+'"'+(sh.id===it.shelfId?' selected':'')+'>'+(sh.recommended?'おすすめ：':'')+esc(sh.name)+(sh.category?'（'+esc(sh.category)+'専用）':'')+'</option>').join('')
-    +'</select><button type="button" class="btn" onclick="assignShelfFromSelect(\''+it.applicationId+'\','+it.itemIndex+')">変更する</button></div></div>').join('')
+  +(shelfState.items.length?shelfState.items.map(it=>shelfItemRowHtml(it,{})).join('')
     :'<p class="mut">まだ棚に入っている物はありません。</p>');
+  renderShelfDetailItems();
+  renderShelfCandidateItems();
 }
 window.saveShelf=async()=>{
   try{
-    await api('/api/admin/shelves',{method:'POST',headers:aHead(),body:JSON.stringify({
+    const r=await api('/api/admin/shelves',{method:'POST',headers:aHead(),body:JSON.stringify({
       id:shelfState.editId||undefined,name:$('#shelfName').value,category:$('#shelfCategory').value,note:$('#shelfNote').value})});
-    shelfState.editId=''; msg('棚を保存しました',1); await loadShelves();
+    shelfState.editId=''; msg('棚を保存しました（'+(r.shelf.barcode||'')+'）',1); await loadShelves();
   }catch(e){msg(e.message);}
 };
 window.editShelf=id=>{shelfState.editId=id;renderShelves();const el=$('#shelfName');if(el){el.focus();el.scrollIntoView({behavior:'smooth',block:'center'});}};
@@ -14672,25 +14929,168 @@ window.deleteShelf=async(id,name)=>{
   if(!confirm('棚「'+name+'」を削除しますか？'))return;
   try{
     await api('/api/admin/shelves/delete',{method:'POST',headers:aHead(),body:JSON.stringify({id})});
+    if(shelfState.detail&&shelfState.detail.shelf.id===id)shelfState.detail=null;
     msg('棚を削除しました',1); await loadShelves();
   }catch(e){
     if(e.code==='shelf-not-empty'&&confirm(e.message)){
       try{await api('/api/admin/shelves/delete',{method:'POST',headers:aHead(),body:JSON.stringify({id,force:true})});
+        if(shelfState.detail&&shelfState.detail.shelf.id===id)shelfState.detail=null;
         msg('棚を削除しました（明細の棚名は残ります）',1); await loadShelves();}catch(e2){msg(e2.message);}
     }else msg(e.message);
   }
 };
-window.assignShelf=async(applicationId,itemIndex,shelfId)=>{
+window.assignShelf=async(applicationId,itemIndex,shelfId,manualId)=>{
   try{
-    const r=await api('/api/admin/shelves/assign',{method:'POST',headers:aHead(),body:JSON.stringify({applicationId,itemIndex,shelfId})});
+    const body=manualId?{manualId,shelfId}:{applicationId,itemIndex,shelfId};
+    const r=await api('/api/admin/shelves/assign',{method:'POST',headers:aHead(),body:JSON.stringify(body)});
     msg(r.item.shelfName?'「'+r.item.name+'」を棚「'+r.item.shelfName+'」に入れました':'棚未定に戻しました',1);
     await loadShelves();
   }catch(e){msg(e.message);}
 };
-window.assignShelfFromSelect=(applicationId,itemIndex)=>{
-  const sel=document.getElementById('shelfMove-'+applicationId+'-'+itemIndex);
-  assignShelf(applicationId,itemIndex,sel?sel.value:'');
+window.shelfAssignRef=async(key,shelfId)=>{
+  try{
+    const r=await api('/api/admin/shelves/assign',{method:'POST',headers:aHead(),
+      body:JSON.stringify({...shelfRefFromKey(key),shelfId})});
+    msg('「'+r.item.name+'」を棚「'+r.item.shelfName+'」に入れました',1);
+    await loadShelves();
+  }catch(e){msg(e.message);}
 };
+window.shelfMoveRef=async key=>{
+  const sel=document.querySelector('select[data-shelf-move="'+key+'"]');
+  try{
+    const r=await api('/api/admin/shelves/assign',{method:'POST',headers:aHead(),
+      body:JSON.stringify({...shelfRefFromKey(key),shelfId:sel?sel.value:''})});
+    msg(r.item.shelfName?'「'+r.item.name+'」を棚「'+r.item.shelfName+'」へ移動しました':'「'+r.item.name+'」を棚未定に戻しました',1);
+    await loadShelves();
+  }catch(e){msg(e.message);}
+};
+window.shelfBulkAssign=async mode=>{
+  if(!shelfState.detail)return;
+  const cls=mode==='candidate'?'shelfCandidateCheck':'shelfDetailCheck';
+  const keys=[...document.querySelectorAll('input.'+cls+':checked')].map(el=>el.value);
+  if(!keys.length){msg('移動する物を選んでください');return;}
+  const shelfId=mode==='candidate'?shelfState.detail.shelf.id:(($('#shelfBulkDest')||{}).value||'');
+  try{
+    const r=await api('/api/admin/shelves/assign-bulk',{method:'POST',headers:aHead(),
+      body:JSON.stringify({shelfId,items:keys.map(shelfRefFromKey)})});
+    msg(r.moved+'件を'+(shelfId?'棚へ移動しました':'棚未定に戻しました'),1);
+    await loadShelves();
+  }catch(e){msg(e.message);}
+};
+window.openShelfDetailById=async id=>{
+  showAdminSec('aSecShelves');
+  try{
+    shelfState.detail=await api('/api/admin/shelves/detail?shelfId='+encodeURIComponent(id),{headers:aHead()});
+    shelfState.unknownBarcode=''; shelfState.stockEditId='';
+    await loadShelves();
+    const el=document.getElementById('shelfDetailCard');
+    if(el)el.scrollIntoView({behavior:'smooth',block:'start'});
+    return true;
+  }catch(e){msg(e.message);return false;}
+};
+/* §277 棚バーコードを読み取ったらその棚の中身を開く。未登録ならその番号で登録できる */
+async function openShelfByBarcode(raw){
+  const code=globalScanFormat(raw);
+  showAdminSec('aSecShelves');
+  try{
+    shelfState.detail=await api('/api/admin/shelves/detail?code='+encodeURIComponent(code),{headers:aHead()});
+    shelfState.unknownBarcode=''; shelfState.stockEditId='';
+    await loadShelves();
+    const sh=shelfState.detail.shelf;
+    const text='棚「'+sh.name+'」（'+sh.barcode+'）の中身を開きました。'+sh.itemCount+'件・'+sh.qtyTotal+'点入っています';
+    scanMsg(text,true); msg(text,1);
+    showScanGuide('棚の中身',['棚バーコード読み取り','中身を確認','追加・棚移動'],2,
+      '選択して追加、手入力で追加、棚移動がこの画面でできます');
+    const el=document.getElementById('shelfDetailCard');
+    if(el)el.scrollIntoView({behavior:'smooth',block:'start'});
+    return true;
+  }catch(e){
+    if(e.code==='shelf-not-found'){
+      shelfState.detail=null;
+      shelfState.unknownBarcode=e.barcode||code;
+      await loadShelves();
+      const text='棚バーコード「'+shelfState.unknownBarcode+'」は未登録です。棚の名前を入れて登録すると、このバーコードのまま使えます';
+      scanMsg(text); msg(text);
+      showScanGuide('棚の登録',['棚バーコード読み取り','棚の名前を入れる','登録して中身を開く'],2,
+        '棚の名前を入れて「このバーコードで棚を登録する」を押してください');
+      const el=document.getElementById('shelfUnknownCard');
+      if(el)el.scrollIntoView({behavior:'smooth',block:'start'});
+      const nameEl=document.getElementById('shelfUnknownName');
+      if(nameEl)nameEl.focus();
+      return true;
+    }
+    scanMsg(e.message); msg(e.message);
+    return false;
+  }
+}
+window.openShelfByBarcode=openShelfByBarcode;
+window.closeShelfDetail=()=>{shelfState.detail=null;shelfState.unknownBarcode='';shelfState.stockEditId='';renderShelves();};
+window.registerUnknownShelf=async()=>{
+  try{
+    const r=await api('/api/admin/shelves',{method:'POST',headers:aHead(),body:JSON.stringify({
+      name:($('#shelfUnknownName')||{}).value||'',category:($('#shelfUnknownCategory')||{}).value||'',
+      note:($('#shelfUnknownNote')||{}).value||'',barcode:shelfState.unknownBarcode})});
+    shelfState.unknownBarcode='';
+    msg('棚「'+r.shelf.name+'」（'+r.shelf.barcode+'）を登録しました',1);
+    await openShelfDetailById(r.shelf.id);
+  }catch(e){
+    if(e.code==='shelf-barcode-used'&&e.shelf){msg(e.message);await openShelfDetailById(e.shelf.id);return;}
+    msg(e.message);
+  }
+};
+window.saveShelfStock=async()=>{
+  if(!shelfState.detail)return;
+  const name=(($('#shelfStockName')||{}).value||'').trim();
+  if(!name){msg('品名を入力してください');return;}
+  const qty=Number((($('#shelfStockQty')||{}).value)||'');
+  const buyPriceRaw=(($('#shelfStockBuyPrice')||{}).value||'').trim();
+  const buyPrice=buyPriceRaw===''?0:Number(buyPriceRaw);
+  if(!Number.isInteger(qty)||qty<1){msg('個数は1以上の整数で入力してください');return;}
+  if(!Number.isInteger(buyPrice)||buyPrice<0){msg('買い取った値段は0円以上の整数で入力してください');return;}
+  try{
+    const r=await api('/api/admin/shelves/stock',{method:'POST',headers:aHead(),body:JSON.stringify({
+      id:shelfState.stockEditId||undefined,shelfId:shelfState.detail.shelf.id,name,
+      kind:kindValueOfMain(document.getElementById('shelfStockKind')),
+      grade:(($('#shelfStockGrade')||{}).value||''),qty,buyPrice,
+      note:(($('#shelfStockNote')||{}).value||'').trim()})});
+    const wasEdit=!!shelfState.stockEditId;
+    shelfState.stockEditId='';
+    msg(wasEdit?'手入力在庫を保存しました':'「'+r.item.name+'」を棚へ追加しました',1);
+    await loadShelves();
+  }catch(e){msg(e.message);}
+};
+window.editShelfStock=manualId=>{
+  shelfState.stockEditId=manualId;
+  renderShelves();
+  const el=document.getElementById('shelfStockName');
+  if(el){el.focus();el.scrollIntoView({behavior:'smooth',block:'center'});}
+};
+window.cancelShelfStockEdit=()=>{shelfState.stockEditId='';renderShelves();};
+window.deleteShelfStock=async(manualId,name,qty)=>{
+  if(!confirm('手入力在庫「'+name+'」×'+qty+'点を削除しますか？\n販売側在庫からも引かれます。'))return;
+  try{
+    await api('/api/admin/shelves/stock/delete',{method:'POST',headers:aHead(),body:JSON.stringify({id:manualId})});
+    if(shelfState.stockEditId===manualId)shelfState.stockEditId='';
+    msg('手入力在庫を削除しました',1);
+    await loadShelves();
+  }catch(e){msg(e.message);}
+};
+/* §277 棚ラベル印刷（棚名・専用区分・棚バーコード。印刷記録は付けない） */
+function printShelfLabels(list){
+  const cards=(list||[]).filter(sh=>sh.barcode).map(sh=>({
+    id:'shelf:'+sh.id,name:sh.name,barcodeNumber:sh.barcode,
+    labelPriceText:'棚（保管場所）'+(sh.category?'・'+sh.category+'専用':'')}));
+  if(!cards.length){msg('印刷できる棚がありません');return;}
+  msg('棚ラベル'+cards.length+'枚の印刷ページを開きました',1);
+  openStandalonePrint({title:'棚バーコードラベル',kind:'labels',cls:'labels',
+    page:'A4 portrait',padding:'10mm',previewWidth:'210mm',html:labelSheetHtml(cards,'large')});
+}
+window.printShelfLabelsById=id=>{
+  const sh=shelfState.shelves.find(x=>x.id===id)
+    ||(shelfState.detail&&shelfState.detail.shelf.id===id?shelfState.detail.shelf:null);
+  if(sh)printShelfLabels([sh]);
+};
+window.printAllShelfLabels=()=>printShelfLabels(shelfState.shelves);
 /* 買取完了直後の「棚に入れる」画面：順番に1つずつ。「後で入れる」でそのまま進める（必須にしない） */
 let shelfQueue=null;
 async function maybeShelfAfterPaid(app,proceed){
