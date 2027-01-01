@@ -141,6 +141,8 @@ const DEFAULT_AUTO_PRICE_SETTINGS = {
   /* §281 状態ごとの％（自動価格・登録カード価格に掛ける。状態未選択はA扱い） */
   gradePercentPristine: 105, gradePercentA: 100, gradePercentB: 70,
   gradePercentC: 30, gradePercentD: 10,
+  /* §288 BOXは20%引いた後1000円引き、パックは50%を参考価格にする（変更可） */
+  boxReferenceDiscountPercent: 20, boxReferenceMinusYen: 1000, packReferencePercent: 50,
 };
 const GRADE_PERCENT_KEYS = {
   '極美品': 'gradePercentPristine', A: 'gradePercentA', B: 'gradePercentB',
@@ -172,6 +174,8 @@ function autoPriceSettingsOf(value) {
     roundingYen: [1, 100000], minimumYen: [0, 100000000], mailDiscountPercent: [0, 100], /* §284 */
     gradePercentPristine: [0, 1000], gradePercentA: [0, 1000], gradePercentB: [0, 1000],
     gradePercentC: [0, 1000], gradePercentD: [0, 1000], /* §281 */
+    boxReferenceDiscountPercent: [0, 100], boxReferenceMinusYen: [0, 100000000],
+    packReferencePercent: [0, 100], /* §288 */
   };
   for (const [k, [lo, hi]] of Object.entries(limits)) {
     const n = Number(src[k]);
@@ -9553,6 +9557,8 @@ function marketLatestOf(list,unit){
   const now=Date.now();
   const within=days=>a.filter(x=>{const t=Date.parse(x.date||'');return Number.isFinite(t)&&t<=now+86400000&&now-t<=days*86400000;}).length;
   return {price:latest.price,date:latest.date||'',name:latest.name||'',url:latest.url||'',
+    packQty:latest.packQty||0,originalPrice:latest.originalPrice||null, /* §288 100パック売り */
+    prevPackQty:prev?(prev.packQty||0):0,prevOriginalPrice:prev?(prev.originalPrice||null):null,
     prevPrice:prev?prev.price:null,prevDate:prev?(prev.date||''):'',
     ratio:ratio?Math.round(ratio*100)/100:null,
     warning:!!(prev&&ratio>=1.5&&latest.price-prev.price>=500),
@@ -9572,7 +9578,7 @@ function marketSoldKeywordOf(name){
    セット記号（M6a等）・ポケモンカード等の語は出品名に無くても数える。
    型番が無いときはレアリティ等も含めて従来通り絞る（別レアリティを混ぜない） */
 const MARKET_SOLD_GENERIC_TOKENS=/^(ポケモンカード|ポケカ|ワンピースカード|遊戯王|トレカ|シングルカード|カード|PSA(10|[1-9])|BGS(10|[1-9](\.[05])?)?|CGC(10|[1-9])?|ARS(10\+?|[1-9])?|鑑定品?|状態[A-D]|美品|極美品|訳あり|訳アリ|プロモ|30th|30周年|周年|拡張パック|ハイクラスパック|強化拡張パック|ブースターパック|シングル|未使用|新品|中古)$/i;
-function marketSoldSpecOf(name){
+function marketSoldSpecOf(name,kind){
   const kw=marketSoldKeywordOf(name);
   const model=(kw.match(/\d{1,3}\/\d{1,3}/)||[])[0]||'';
   let tokens=kw.split(/[\s　]+/).filter(Boolean)
@@ -9583,11 +9589,36 @@ function marketSoldSpecOf(name){
       &&!/^(SAR|SR|AR|CHR|CSR|UR|HR|RRR|RR|R|U|C|ACE|K|TR|PR|SSR|SP|SEC|L|P)$/i.test(t));
   }
   const core=tokens[0]||'';
-  const searchKeyword=(model&&core?(core+' '+model):(tokens.join(' ')||kw)).slice(0,80);
-  return {keyword:kw,model,core,tokens,searchKeyword};
+  let searchKeyword=(model&&core?(core+' '+model):(tokens.join(' ')||kw)).slice(0,80);
+  /* §288 BOX・パックはめちゃくちゃ売れているのに「売れていない」となっていた。
+     候補名は「ポケモンカードゲームMEGA 拡張パック「30th CELEBRATION」ボックス」のように長く、
+     メルカリ出品名と語が合わず全部外れていた。シリーズ名（「」の中）＋種類で探し直す */
+  const hintKind=KIND_KEYS.includes(kind)?kind:marketKindInfoOf(name).kind;
+  let boxPackTitle='', boxPackKind='';
+  if(['box','pack','sealed'].includes(hintKind)){
+    const quoted=String(name||'').match(/[「『]([^」』]+)[」』]/);
+    boxPackTitle=quoted?quoted[1].trim():'';
+    boxPackKind=hintKind;
+    if(boxPackTitle){
+      const term=hintKind==='box'?'BOX':hintKind==='pack'?'100パック':'未開封';
+      searchKeyword=(boxPackTitle+' '+term).slice(0,80);
+    }
+  }
+  return {keyword:kw,model,core,tokens,searchKeyword,boxPackTitle,boxPackKind};
 }
 function marketSoldNameMatches(itemName,spec){
   if(!spec)return false;
+  if(spec.boxPackTitle){
+    const titleKey=marketNameKey(spec.boxPackTitle);
+    const itemKey=marketNameKey(itemName);
+    const titleTokens=spec.boxPackTitle.split(/[\s　]+/).filter(Boolean);
+    const titleOk=(titleKey&&itemKey.includes(titleKey))
+      ||titleTokens.every(t=>itemKey.includes(marketNameKey(t)));
+    if(!titleOk)return false;
+    const kinds=marketKindInfoOf(itemName).kinds||[];
+    if(spec.boxPackKind==='pack')return kinds.includes('pack')||marketPackQuantityOf(itemName)===100;
+    return kinds.includes(spec.boxPackKind);
+  }
   if(spec.model&&spec.core){
     return marketNameMatchesKeyword(itemName,spec.core)
       && marketNameKey(itemName).includes(marketNameKey(spec.model));
@@ -9596,6 +9627,17 @@ function marketSoldNameMatches(itemName,spec){
 }
 /* §280 まとめ売り・セット・専用出品は1枚の価格ではないため売れた価格・件数に入れない */
 const MARKET_SOLD_BUNDLE_WORDS=/(\d+\s*枚\s*(セット|まとめ)|連番|専用|まとめ売り|複数枚|大量|一式|引退|オリパ|福袋|^\S{1,12}様[\s　])/;
+/* §288 パックは100パックで売れている物を参考にし、1パックあたりを出す */
+function marketPackQuantityOf(name){
+  const n=String(name||'').replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0));
+  const m=n.match(/(?:^|[^0-9])(\d{1,3})\s*(?:パック|pack|P)(?![A-Za-z0-9])/i);
+  return m?Number(m[1]):0;
+}
+function marketBoxQuantityOf(name){
+  const n=String(name||'').replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0));
+  const m=n.match(/(?:^|[^0-9])(\d{1,2})\s*(?:BOX|ボックス|箱)(?![A-Za-z0-9])/i);
+  return m?Number(m[1]):0;
+}
 function marketMercariSoldKind(name){
   /* §276 PSAは10・9・8・7・6・5・4・3・2・1を分ける。§286 未開封・素体の判定も統一 */
   return marketKindInfoOf(name).kind;
@@ -9611,7 +9653,13 @@ function marketMercariSoldKinds(name){
 function autoPriceFromMercariLatest(latest, kind, snkLatest, grade, method) { /* §281 状態％／§284 郵送は店頭の何%引き */
   const st = autoPriceSettingsView();
   const k = KIND_KEYS.includes(kind) ? kind : 'raw';
-  const x = latest && (latest[k] || (['supply','other'].includes(k) ? latest.raw : null)); /* §276 サプライ・その他は素体の売れた価格でも計算 */
+  let x = latest && (latest[k] || (['supply','other'].includes(k) ? latest.raw : null)); /* §276 サプライ・その他は素体の売れた価格でも計算 */
+  let baseSource = 'mercari';
+  /* §288 BOX・パックはメルカリで取れなくても、スニダンの取引価格を参考にする */
+  if ((!x || !(Number(x.price) > 0)) && ['box','pack','sealed'].includes(k)
+    && snkLatest && snkLatest.product && Number(snkLatest.product.price) > 0) {
+    x = snkLatest.product; baseSource = 'snkrdunk';
+  }
   if (!st.enabled || !x || !(Number(x.price) > 0)) return null;
   const base = Math.floor(Number(x.price));
   const sales7 = Number(x.sales7) || 0, sales30 = Number(x.sales30) || 0;
@@ -9619,13 +9667,24 @@ function autoPriceFromMercariLatest(latest, kind, snkLatest, grade, method) { /*
      スニダンでよく売れている物でもメルカリ側の件数が少ないと悪い方になっていた。
      どちらかで売れ行きが良ければ良い方で計算する（スニダンは取引があった日数で判定） */
   /* §284 PSA9〜1はスニダンの素体取引で売れ行きを代用しない（PSA10だけPSA10欄） */
-  const snkX = snkLatest && (k === 'psa10' ? snkLatest.psa10 : (k.startsWith('psa') ? null : snkLatest.raw));
+  const snkX = snkLatest && (k === 'psa10' ? snkLatest.psa10
+    : (k.startsWith('psa') ? null
+      : (['box','pack','sealed'].includes(k) ? (snkLatest.product || snkLatest.raw) : snkLatest.raw))); /* §288 */
   const snkGood = !!(snkX && (snkX.salesUnit === 'days'
     ? (Number(snkX.sales7) >= 4 || Number(snkX.sales30) >= 15)
     : (Number(snkX.sales7) >= st.goodSales7Min || Number(snkX.sales30) >= st.goodSales30Min)));
   const good = sales7 >= st.goodSales7Min || sales30 >= st.goodSales30Min || snkGood;
   let raw, rule;
-  if (good) {
+  if (k === 'box') {
+    /* §288 BOXは20%引いた後1000円引いた価格を参考にする */
+    raw = base * (100 - st.boxReferenceDiscountPercent) / 100 - st.boxReferenceMinusYen;
+    rule = 'BOX参考：' + st.boxReferenceDiscountPercent + '%引きの後' + st.boxReferenceMinusYen + '円引き';
+  } else if (k === 'pack') {
+    /* §288 パックは50%の価格を参考にする（100パック売りは1パックあたりから） */
+    raw = base * st.packReferencePercent / 100;
+    rule = 'パック参考：' + st.packReferencePercent + '%の価格'
+      + (x.packQty === 100 ? '（100パック売り ' + x.originalPrice + '円÷100の1パックあたりから）' : '');
+  } else if (good) {
     if (base <= st.goodLowThreshold) {
       raw = base * (100 - st.goodLowDiscountPercent) / 100 - st.goodLowMinusYen;
       rule = '売れ行きがいい・' + st.goodLowThreshold + '円以下：' + st.goodLowDiscountPercent + '%引きから' + st.goodLowMinusYen + '円引き';
@@ -9665,11 +9724,12 @@ function autoPriceFromMercariLatest(latest, kind, snkLatest, grade, method) { /*
   if (isMail) rule += '、郵送買取は店頭買取 ' + storePrice + '円の' + mailDiscountPercent + '%引き';
   return { price, storePrice, method: isMail ? 'mail' : 'store', mailDiscountPercent,
     priceBeforeGrade, grade: g, gradePercent,
-    basePrice: base, baseDate: x.date || '', kind: k,
+    basePrice: base, baseDate: x.date || '', kind: k, baseSource,
+    packQty: x.packQty || 0, originalPrice: x.originalPrice || null,
     kindLabel: kindDef(k).label, good, sales7, sales30, rule };
 }
 async function marketMercariLatest(keyword, kind){
-  const spec=marketSoldSpecOf(keyword); /* §280 名前＋型番で数える */
+  const spec=marketSoldSpecOf(keyword, kind); /* §280 名前＋型番／§288 BOX・パックはシリーズ名＋種類 */
   /* §284 買取表でPSAを選んでも自動価格が出ない修正：PSAの等級を検索語に入れて、
      その等級の売れた出品を先に集める（名前＋型番だけでは素体に埋もれて
      PSA9〜1・PSA10の売れた価格が取れないことがあった） */
@@ -9693,13 +9753,27 @@ async function marketMercariLatest(keyword, kind){
     .filter(it=>!MARKET_SOLD_BUNDLE_WORDS.test(it.name)) /* §276 BOX・パック・未開封も種類別に数える */
     .sort((a,b)=>((b.updated||b.created)-(a.updated||a.created))||(b.created-a.created));
   const byKind=Object.fromEntries(KIND_KEYS.map(k=>[k,[]])); /* §276 素体・PSA10〜1・BOX・パック・未開封 */
+  const pack100=[], packSingle=[];
   for(const it of items){
+    const date=new Date((it.updated||it.created)*1000).toISOString();
+    const packQty=marketPackQuantityOf(it.name);
+    if(packQty===100){
+      /* §288 100パック売りを参考にし、1パックあたりを出す */
+      pack100.push({price:Math.round(it.price/100),name:it.name,url:it.url,date,
+        packQty:100,originalPrice:it.price});
+    }
     for(const kind of marketMercariSoldKinds(it.name)){ /* §286 未開封BOX等は両方へ */
       if(!byKind[kind])continue;
-      byKind[kind].push({price:it.price,name:it.name,url:it.url,
-        date:new Date((it.updated||it.created)*1000).toISOString()});
+      if(kind==='pack'){
+        if(packQty>1)continue; /* 100パックは上で1パックあたり、他のまとめ売りは混ぜない */
+        packSingle.push({price:it.price,name:it.name,url:it.url,date});
+        continue;
+      }
+      if(kind==='box'&&marketBoxQuantityOf(it.name)>1)continue; /* 複数BOXの価格を1BOXに混ぜない */
+      byKind[kind].push({price:it.price,name:it.name,url:it.url,date});
     }
   }
+  byKind.pack=pack100.length?pack100:packSingle; /* §288 100パック売りがあればそれを参考にする */
   /* §270 売れ行きの材料として現在の出品数も数える（先頭100件まで・素体／PSA10別） */
   let listing=null;
   try{
@@ -9715,6 +9789,17 @@ async function marketMercariLatest(keyword, kind){
   /* §280 5ページ読み切っても続きがあるときは件数が下限になるため、その旨を付ける */
   if(truncated)for(const k of KIND_KEYS)if(out[k])out[k].salesCapped=true;
   return {...out,listing};
+}
+function marketSnkrdunkChartLatestOf(json,url){
+  const points=(json&&Array.isArray(json.points)?json.points:[])
+    .map(pt=>{
+      if(Array.isArray(pt))return {price:Math.round(Number(pt[1])),date:new Date(Number(pt[0])).toISOString(),url};
+      if(pt&&typeof pt==='object')return {price:Math.round(Number(pt.price)),
+        date:new Date(Number(pt.timestamp_ms||pt.timestamp||pt.date)).toISOString(),url};
+      return null;
+    })
+    .filter(pt=>pt&&pt.price>0&&!Number.isNaN(Date.parse(pt.date)));
+  return marketLatestOf(points,'days');
 }
 function marketSnkrdunkHistoryOf(html,url){
   /* §270 日次チャートの点ではなく、売買履歴の個別取引から一番最近とひとつ前を取る。
@@ -9747,8 +9832,20 @@ function marketSnkrdunkHistoryOf(html,url){
     return rows.length?rows:null;
   };
   const rawRows=section('A'), psaRows=section('PSA10');
-  if(rawRows===null&&psaRows===null)return null;
-  return {raw:marketLatestOf(rawRows||[]),psa10:marketLatestOf(psaRows||[])};
+  /* §288 BOX・パック等は状態A／PSA10の欄が無く、売れているのに「売れていない」となっていた。
+     売買履歴の行そのもの（日付・価格）も拾って商品全体の取引にする */
+  const allRows=[];
+  const allRe=/(20\d{2})\/(\d{1,2})\/(\d{1,2})\s+(?:[^0-9]{0,24}?)\s*([\d,]{3,})(?=\s|$)/g;
+  let am;
+  while((am=allRe.exec(text))&&allRows.length<100){
+    const price=Number(String(am[4]).replace(/,/g,''));
+    if(!(price>0))continue;
+    allRows.push({price,url,
+      date:new Date(Date.UTC(Number(am[1]),Number(am[2])-1,Number(am[3]),12,0,0)).toISOString()});
+  }
+  const product=marketLatestOf(allRows);
+  if(rawRows===null&&psaRows===null&&!product)return null;
+  return {raw:marketLatestOf(rawRows||[]),psa10:marketLatestOf(psaRows||[]),product};
 }
 async function marketSnkrdunkLatest(url){
   const m=String(url||'').match(/\/apparels\/(\d+)/);
@@ -9756,22 +9853,32 @@ async function marketSnkrdunkLatest(url){
   const id=m[1];
   let offerCount=null;
   try{const info=await marketSnkrdunk(url);offerCount=info.offerCount;}catch(e){/* 出品数は取れなくても価格は出す */}
+  let hist=null;
   try{
     const histHtml=await marketFetchText('https://snkrdunk.com/apparels/'+id+'/sales-histories');
-    const hist=marketSnkrdunkHistoryOf(histHtml,url);
-    if(hist&&(hist.raw||hist.psa10))return {...hist,offerCount};
+    hist=marketSnkrdunkHistoryOf(histHtml,url);
+    if(hist&&hist.raw&&hist.psa10)return {...hist,offerCount};
   }catch(e){/* 履歴が読めなければ日次チャートで代用する */}
-  const fetchPoint=async(optionId)=>{
-    const text=await marketFetchText('https://snkrdunk.com/v1/apparels/'+id+'/sales-chart/used?salesChartOptionId='+optionId);
-    const j=JSON.parse(text);
-    const points=(j.points||[]).filter(pt=>Array.isArray(pt)&&Number(pt[1])>0)
-      .map(pt=>({price:Math.round(Number(pt[1])),date:new Date(Number(pt[0])).toISOString(),url}))
-      .sort((a,b)=>String(b.date).localeCompare(String(a.date)));
-    return marketLatestOf(points,'days'); /* チャートは日ごとの点なので件数ではなく取引があった日数 */
+  const fetchChart=async(path)=>{
+    const text=await marketFetchText('https://snkrdunk.com/v1/apparels/'+id+'/sales-chart/'+path);
+    return marketSnkrdunkChartLatestOf(JSON.parse(text),url);
   };
-  /* 素体は状態A（18）、PSA10は22。履歴が読めないときだけ日次チャートで代用する */
-  const [raw,psa10]=await Promise.all([fetchPoint(18),fetchPoint(22)]);
-  return {raw,psa10,offerCount};
+  /* 素体は状態A（18）、PSA10は22。
+     §288 BOX・パック・未開封は新品側（new）と全状態（-1）も見る。
+     状態Aだけ見ていたため、めちゃくちゃ売れているBOX・パックが
+     「売れていない」になっていた */
+  const [raw,psa10,newAll,newPlain,newRange,usedAll]=await Promise.allSettled([
+    fetchChart('used?salesChartOptionId=18'),
+    fetchChart('used?salesChartOptionId=22'),
+    fetchChart('new?salesChartOptionId=-1'),
+    fetchChart('new'),
+    fetchChart('new?range=all'),
+    fetchChart('used?salesChartOptionId=-1'),
+  ]);
+  const val=x=>x.status==='fulfilled'?x.value:null;
+  const product=(hist&&hist.product)||val(newAll)||val(newPlain)||val(newRange)||val(usedAll)||val(raw);
+  return {raw:(hist&&hist.raw)||val(raw),psa10:(hist&&hist.psa10)||val(psa10),
+    product,offerCount};
 }
 /* §287 カード管理でPSAの価格が勝手に入らない修正：素体の候補を選んでも
    PSA10・PSA9の売れた価格をその等級で取り直して一緒に返す。
@@ -9833,7 +9940,7 @@ route('POST', '/api/admin/market-price', async (req, res) => {
 /* §247 候補検索：カード名を打つとスニダン商品（名前・写真・最安値）と
    メルカリ出品（名前・写真・出品価格）を候補として返す。管理画面だけ。
    入力のたびに叩かないよう画面側で間隔を空け、同じキーワードは1時間キャッシュ。 */
-async function marketSnkrdunkSearchCategory(keyword,categoryId,productKind,want){
+async function marketSnkrdunkSearchCategory(keyword,categoryId,productKind,want,filterKind){ /* §288 種類ボタン */
   const clean=s=>String(s||'').replace(/&quot;/g,'"').replace(/&#x27;|&#39;/g,"'").replace(/&amp;/g,'&').trim();
   const out=[]; const seen=new Set();
   for(const page of [1,2]){
@@ -9845,7 +9952,9 @@ async function marketSnkrdunkSearchCategory(keyword,categoryId,productKind,want)
     let m;
     while((m=re.exec(html))&&out.length<80){
       const id=m[1], name=clean(m[2]);
-      if(!id||seen.has(id)||!marketIsCardName(name))continue;
+      /* §288 サプライボタンだけは、普段グッズとして除くスリーブ等も候補にする */
+      if(!id||seen.has(id)||(!marketIsCardName(name)
+        &&!(filterKind==='supply'&&marketKindInfoOf(name).kind==='supply')))continue;
       /* §256 写真は同じ商品リンクの中のものを優先するが、alt不一致・写真なしでも候補に出す */
       const imgTags=(m[4].match(/<img\b[^>]*>/g)||[]).filter(tag=>/\bsrc="https:\/\/cdn\.snkrdunk\.com\//.test(tag));
       const imgTag=imgTags.find(tag=>{const alt=tag.match(/\balt="([^"]*)"/);return alt&&clean(alt[1])===name;})||imgTags[0];
@@ -9856,30 +9965,72 @@ async function marketSnkrdunkSearchCategory(keyword,categoryId,productKind,want)
          名前から何も分からない物だけ、カテゴリ通りパックにする */
       const info=marketKindInfoOf(name);
       const kindHint=(productKind==='boxpack'&&!info.explicit)?'pack':info.kind;
-      out.push({source:'snkrdunk',name,price:Number(String(m[3]||'').replace(/,/g,''))||0,
+      const kindHints=kindHint==='pack'&&!info.explicit?['pack']:(info.kinds||[]);
+      const rawPrice=Number(String(m[3]||'').replace(/,/g,''))||0;
+      const packQty=marketPackQuantityOf(name);
+      out.push({source:'snkrdunk',name,
+        price:packQty===100?Math.round(rawPrice/100):rawPrice, /* §288 1パックあたり */
+        packQty:packQty===100?100:0,originalPrice:packQty===100?rawPrice:null,
         image,url:'https://snkrdunk.com/apparels/'+id,
-        productKind:['sealed','box','pack'].includes(kindHint)?'boxpack':'single',kindHint}); /* §276 PSAの等級も候補に持たせる */
+        productKind:['sealed','box','pack'].includes(kindHint)?'boxpack':'single',kindHint,kindHints}); /* §276・§288 未開封BOX等は両方の種類に持たせる */
     }
     if(out.filter(c=>marketNameMatchesKeyword(c.name,keyword)).length>=want)break;
   }
   return out;
 }
-async function marketSnkrdunkSearch(keyword){
+async function marketSnkrdunkSearch(keyword,filterKind){
   /* §256 シングルカードのカテゴリ（6/33）で検索する。グッズ・サプライに埋もれず、
      「ミモザ」のような名前でもカードが出る。足りなければ2ページ目も見る。
      §271 トレカ（ボックス・パック）（6/26）も別に検索する。シングルだけでは
-     パック・BOXが候補に出てこなかった。片方が取れなくてももう片方は出す */
-  const [single,boxpack]=await Promise.allSettled([
-    marketSnkrdunkSearchCategory(keyword,'6/33','single',12),
-    marketSnkrdunkSearchCategory(keyword,'6/26','boxpack',10), /* §272 パック・BOXをできるだけ先に多く出す */
-  ]);
-  if(single.status==='rejected'&&boxpack.status==='rejected')throw single.reason;
-  const singles=single.status==='fulfilled'?single.value:[];
-  const packs=boxpack.status==='fulfilled'?boxpack.value:[];
-  const seen=new Set(singles.map(c=>c.url));
-  const extra=packs.filter(c=>!seen.has(c.url));
+     パック・BOXが候補に出てこなかった。片方が取れなくてももう片方は出す。
+     §288 種類ボタンを押したときは、その種類に合うカテゴリだけを探す */
+  const fk=KIND_KEYS.includes(filterKind)?filterKind:'';
+  const searches=[];
+  if(!fk||fk==='raw'||/^psa(10|[1-9])$/.test(fk)||fk==='supply')
+    searches.push(marketSnkrdunkSearchCategory(keyword,'6/33','single',fk?20:12,fk));
+  if(!fk||['box','pack','sealed','supply'].includes(fk))
+    searches.push(marketSnkrdunkSearchCategory(keyword,'6/26','boxpack',fk?20:10,fk)); /* §272 */
+  if(fk==='supply') /* サプライはカテゴリ外にもあるため、全体検索も見る */
+    searches.push(marketSnkrdunkSearchCategory(keyword,'','single',20,fk));
+  const settled=await Promise.allSettled(searches);
+  if(settled.every(x=>x.status==='rejected'))throw settled[0].reason;
+  const seen=new Set(), out=[];
+  for(const x of settled){
+    if(x.status!=='fulfilled')continue;
+    for(const c of x.value){if(seen.has(c.url))continue;seen.add(c.url);out.push(c);}
+  }
+  if(fk)return out;
   /* 相場の商品特定では、BOX・パックと書いていない限りシングルを先にする */
-  return marketKeywordWantsPackBox(keyword)?[...extra,...singles]:[...singles,...extra];
+  const singles=out.filter(c=>c.productKind!=='boxpack');
+  const packs=out.filter(c=>c.productKind==='boxpack');
+  return marketKeywordWantsPackBox(keyword)?[...packs,...singles]:[...singles,...packs];
+}
+/* §288 種類ボタン：名前があるときは名前＋種類の語でスニダンを探し、
+   名前が空のときは種類の語だけで探す（押したら候補が出る形） */
+function marketKindButtonSearchKeyword(keyword,filterKind){
+  const term=filterKind==='box'?'BOX':filterKind==='pack'?'パック'
+    :filterKind==='sealed'?'未開封':filterKind==='supply'?'スリーブ':'';
+  if(!keyword){
+    if(filterKind==='pack')return '拡張パック';
+    if(filterKind==='supply')return 'スリーブ';
+    if(filterKind==='raw'||/^psa(10|[1-9])$/.test(filterKind))return 'ポケモンカード';
+    return term;
+  }
+  /* PSAはスニダンの商品名に付かない（状態で分かれる）ため、名前だけで探す */
+  if(filterKind==='raw'||/^psa(10|[1-9])$/.test(filterKind))return keyword;
+  return keyword+' '+term;
+}
+function marketKindButtonMatches(candidate,filterKind){
+  const hints=candidate.kindHints||[candidate.kindHint];
+  const name=String(candidate.name||'');
+  /* PSAボタンはシングルカード候補を出し、選んだ等級で入れる */
+  if(/^psa(10|[1-9])$/.test(filterKind))return hints.includes(filterKind)||hints.includes('raw');
+  if(!hints.includes(filterKind))return false;
+  /* カテゴリ由来でパック扱いになった構築デッキ等を、パックボタンに混ぜない */
+  if(filterKind==='pack')return /パック|pack/i.test(name);
+  if(filterKind==='box')return /BOX|ボックス|箱/i.test(name);
+  if(filterKind==='sealed')return /未開封|シュリンク/.test(name);
+  return true;
 }
 /* §256 候補を選んだ時に、素体・PSA10の一番最新の売れた価格を出す */
 route('POST', '/api/admin/market-latest', async (req, res) => {
@@ -9911,33 +10062,43 @@ route('POST', '/api/admin/market-search', async (req, res) => {
   }
   const b = await readBody(req);
   const keyword = marketKeywordOf(b.keyword); /* §252 ひらがな→カタカナ等 */
-  if (!keyword) return send(res, 400, { ok: false, error: 'カード名を入れてください' });
+  const filterKind = KIND_KEYS.includes(String(b.filterKind || '')) ? String(b.filterKind) : ''; /* §288 種類ボタン */
+  const snkOnly = !!filterKind || b.source === 'snkrdunk'; /* §288 ボタンはスニダン候補だけ */
+  if (!keyword && !filterKind) return send(res, 400, { ok: false, error: 'カード名を入れてください' });
   const kind = String(b.kind || '');
   const wantsPackBox = marketKeywordWantsPackBox(keyword, kind); /* §271 */
-  const key = 'search286|' + keyword + '|' + kind; /* §286 種類判定を直したので古い候補を使わない */ /* §270 候補価格も10分で取り直す */
+  const key = 'search288|' + keyword + '|' + kind + '|' + filterKind + '|' + (snkOnly ? 'snk' : 'all'); /* §288 */ /* §270 候補価格も10分で取り直す */
   const cached = marketCache.get(key);
   if (cached && Date.now() - cached.at < 10 * 60 * 1000) {
     return send(res, 200, { ok: true, cached: true, ...cached.data });
   }
-  const data = { snkrdunk: [], snkrdunkError: '', mercari: [], mercariError: '' };
+  const data = { snkrdunk: [], snkrdunkError: '', mercari: [], mercariError: '', filterKind, source: snkOnly ? 'snkrdunk' : '' };
   try {
-    const snk = await marketSnkrdunkSearch(keyword);
+    const snk = await marketSnkrdunkSearch(
+      filterKind ? marketKindButtonSearchKeyword(keyword, filterKind) : keyword, filterKind); /* §288 */
     /* §253 入力に関係する候補だけ（関係ない候補は出さない）。
        §254 名前が入力で始まるカードを先に出し、カード画像付きを優先する。
        §272 海斗「できるだけパックとBOXを最初に持ってきて」：
        パック・BOXを常に先に並べ、枠も広げる（通常は最大12件のうちパック・BOXを最大8件、
        シングルも最低4件は残す。BOX・パック指定時はパック・BOXで埋めてよい） */
     const kwKey = marketNameKey(keyword);
-    const ranked = snk.filter(c => marketNameMatchesKeyword(c.name, keyword))
-      .map((c, i) => ({ c, i, head: marketNameKey(c.name).startsWith(kwKey) ? 0 : 1, img: c.image ? 0 : 1 }))
+    const ranked = snk
+      /* §288 名前が空の種類ボタンは種類だけで出す。名前があるときは関係ない候補を出さない */
+      .filter(c => !keyword || marketNameMatchesKeyword(c.name, keyword))
+      .filter(c => !filterKind || marketKindButtonMatches(c, filterKind)) /* §288 */
+      .map((c, i) => ({ c, i, head: keyword && marketNameKey(c.name).startsWith(kwKey) ? 0 : 1, img: c.image ? 0 : 1 }))
       .sort((a, b2) => a.head - b2.head || a.img - b2.img || a.i - b2.i).map(x => x.c);
-    const packs = ranked.filter(c => c.productKind === 'boxpack');
-    const singles = ranked.filter(c => c.productKind !== 'boxpack');
-    data.snkrdunk = wantsPackBox
-      ? [...packs, ...singles].slice(0, 12)
-      : [...packs.slice(0, Math.max(0, 12 - Math.min(4, singles.length))), ...singles].slice(0, 12);
+    if (filterKind) {
+      data.snkrdunk = ranked.slice(0, 20); /* §288 押した種類のスニダン候補だけ */
+    } else {
+      const packs = ranked.filter(c => c.productKind === 'boxpack');
+      const singles = ranked.filter(c => c.productKind !== 'boxpack');
+      data.snkrdunk = wantsPackBox
+        ? [...packs, ...singles].slice(0, 12)
+        : [...packs.slice(0, Math.max(0, 12 - Math.min(4, singles.length))), ...singles].slice(0, 12);
+    }
   } catch (e) { data.snkrdunkError = e.message; }
-  try {
+  if (!snkOnly) try { /* §288 種類ボタンではメルカリを混ぜない */
     /* §271 メルカリもパック・BOXを混ぜる。通常検索に加え、BOX・パック寄りの検索も並行して読む。
        §272 種類でBOX・パックを選んでいるときも、名前にBOX・パックが無ければ寄せた検索を読む */
     const searches = [marketMercariSearch(keyword, 'STATUS_ON_SALE')];
@@ -9951,8 +10112,13 @@ route('POST', '/api/admin/market-search', async (req, res) => {
       if (seenM.has(k)) continue;
       seenM.add(k);
       const kindHint = marketMercariSoldKind(it.name); /* §276 PSA10〜1も。§286 未開封・素体も */
-      dedup.push({ source: 'mercari', name: it.name, price: it.price, image: it.image || '', url: it.url,
-        productKind: ['sealed','box','pack'].includes(kindHint) ? 'boxpack' : 'single', kindHint });
+      const packQty = marketPackQuantityOf(it.name);
+      dedup.push({ source: 'mercari', name: it.name,
+        price: packQty === 100 ? Math.round(it.price / 100) : it.price, /* §288 1パックあたり */
+        packQty: packQty === 100 ? 100 : 0, originalPrice: packQty === 100 ? it.price : null,
+        image: it.image || '', url: it.url,
+        productKind: ['sealed','box','pack'].includes(kindHint) ? 'boxpack' : 'single', kindHint,
+        kindHints: marketMercariSoldKinds(it.name) }); /* §288 */
     }
     const packs = dedup.filter(c => c.productKind === 'boxpack');
     const singles = dedup.filter(c => c.productKind !== 'boxpack');
