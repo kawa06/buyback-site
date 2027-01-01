@@ -5707,7 +5707,13 @@ function salesLabelPaidLines(linkKey) {
 }
 /* その明細について、今ラベル発行が必要かどうか。
    reason: issue（発行が必要）／waiting（バーコード未着）／existing-stock（同じ種類の在庫が残っている）／
-           issued（この在庫分は発行済み）／sold-out（販売済みで今は不要） */
+           issued（この在庫分は発行済み）／sold-out（販売済みで今は不要）
+   §273 海斗「バーコード印刷で印刷してないやつが発行必要にならない」。
+   印刷してない種類は、必ずどこか1明細が「発行が必要」になる形にする
+   （1種類で1枚だけは不変。同じ種類の未印刷が複数あっても発行が必要は1明細だけ）。
+   在庫数が買取履歴より多い（販売側で手入力した在庫・連携前の在庫等）場合や、
+   在庫0（販売済み・在庫反映前）でも、まだ1枚も印刷していなければ発行必要に出す。
+   印刷済みの1枚が現在の在庫分に残っている間だけ発行不要にする */
 function salesLabelNeedOf(app, x, idx) {
   ensureLink();
   const linkKey = linkKeyForLine(app, x);
@@ -5715,37 +5721,41 @@ function salesLabelNeedOf(app, x, idx) {
   if (!mirror || !mirror.barcode) return { needed: true, reason: 'waiting', mirror, linkKey };
   const lines = salesLabelPaidLines(linkKey);
   const stock = Math.max(0, Math.floor(Number(mirror.stock) || 0));
-  const paidAt = String(app.paidAt || app.createdAt || '');
+  const designatedOf = (o) => (o ? { applicationId: o.app.id, number: o.number || '' } : null);
   if (stock <= 0) {
-    /* 前の分が販売済みで、この買取分がまだ販売側の在庫に反映されていない間は発行する。
-       反映済みで在庫0なら、この分も販売済みなので今は発行しない */
+    /* 在庫0でも、最新の買取分がまだ印刷されてなければ発行必要に出す
+       （在庫反映前・販売済みでも未印刷は残さない）。
+       最新分が印刷済みなら販売済みとして発行不要。
+       古い未印刷分は、後の買取分（発行が必要な分）で1枚出すので重ねて出さない */
     const latest = lines[lines.length - 1];
-    const isLatest = latest && latest.app.id === app.id && latest.idx === idx;
-    const mirrorAt = String(mirror.updatedAt || '');
-    if (isLatest && (!mirrorAt || mirrorAt < paidAt)) {
-      return { needed: true, reason: 'issue', mirror, linkKey };
+    if (latest && salesLabelPrintedQty(latest.x) <= 0) {
+      if (latest.app.id === app.id && latest.idx === idx) {
+        return { needed: true, reason: 'issue', mirror, linkKey, designated: designatedOf(latest) };
+      }
+      return { needed: false, reason: 'existing-stock', mirror, linkKey, designated: designatedOf(latest) };
     }
     return { needed: false, reason: 'sold-out', mirror, linkKey };
   }
   /* 現在の在庫を作っている買取分（新しい順に在庫数まで）を現在の在庫分とする。
-     前の在庫が残っている買取はここに前の分も含まれるため、新しい買取分では発行しない */
+     前の在庫が残っている買取はここに前の分も含まれるため、新しい買取分では発行しない。
+     在庫が買取履歴より多くても（rest>0）、現在の在庫分が未印刷なら発行必要に出す（§273。
+     前はここで発行不要にしていたため、印刷してない物が発行必要にならなかった） */
   const contributors = [];
   let rest = stock;
   for (let i = lines.length - 1; i >= 0 && rest > 0; i--) {
     contributors.unshift(lines[i]);
     rest -= lines[i].qty;
   }
-  if (rest > 0) return { needed: false, reason: 'existing-stock', mirror, linkKey }; /* 買取履歴より在庫が多い＝既に在庫・ラベルがある分 */
   if (contributors.some((o) => salesLabelPrintedQty(o.x) > 0)) {
     return { needed: false, reason: 'issued', mirror, linkKey };
   }
   /* まだ1枚も出ていないときは、現在の在庫分の中で一番古い買取分にだけ発行を出す
      （同じ種類で何枚も出さない・新しい買取の完了画面には出さない） */
-  const designated = contributors[0];
+  const designated = contributors[0] || lines[lines.length - 1];
   if (designated && designated.app.id === app.id && designated.idx === idx) {
-    return { needed: true, reason: 'issue', mirror, linkKey };
+    return { needed: true, reason: 'issue', mirror, linkKey, designated: designatedOf(designated) };
   }
-  return { needed: false, reason: 'existing-stock', mirror, linkKey };
+  return { needed: false, reason: 'existing-stock', mirror, linkKey, designated: designatedOf(designated) };
 }
 function salesLabelLineView(app, x, idx) {
   const item = (app.items || [])[x.itemIndex] || {};
@@ -5761,6 +5771,7 @@ function salesLabelLineView(app, x, idx) {
     qty, printedQty: salesLabelPrintedQty(x) > 0 ? 1 : 0,
     remainingQty: need.needed ? 1 : 0, /* §271 1種類で1枚だけ */
     labelNeeded: need.needed, labelReason: need.reason,
+    labelDesignatedNumber: need.designated ? need.designated.number : '', /* §273 発行が必要な分が別の買取にあるとき、その買取番号 */
     printedAt: x.salesLabelPrintedAt || null,
     barcode: mirror ? String(mirror.barcode || '') : '',
     ready: !!(mirror && mirror.barcode),
