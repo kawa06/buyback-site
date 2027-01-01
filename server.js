@@ -137,7 +137,20 @@ const DEFAULT_AUTO_PRICE_SETTINGS = {
   poorLowThreshold: 1000, poorLowFixedYen: 50,
   poorMidDiscountPercent: 70, poorHighThreshold: 10000, poorHighDiscountPercent: 40,
   roundingYen: 10, minimumYen: 50,
+  /* §281 状態ごとの％（自動価格・登録カード価格に掛ける。状態未選択はA扱い） */
+  gradePercentPristine: 105, gradePercentA: 100, gradePercentB: 70,
+  gradePercentC: 30, gradePercentD: 10,
 };
+const GRADE_PERCENT_KEYS = {
+  '極美品': 'gradePercentPristine', A: 'gradePercentA', B: 'gradePercentB',
+  C: 'gradePercentC', D: 'gradePercentD',
+};
+function gradePercentOf(settings, grade) {
+  const st = settings || DEFAULT_AUTO_PRICE_SETTINGS;
+  const key = GRADE_PERCENT_KEYS[grade] || 'gradePercentA'; /* §281 未選択はA扱い */
+  const n = Number(st[key]);
+  return Number.isFinite(n) ? n : DEFAULT_AUTO_PRICE_SETTINGS[key];
+}
 function guaranteePricesOf(value) {
   const src = Array.isArray(value) ? value : [];
   return GUARANTEE_PRICE_DEFS.map((d) => {
@@ -156,6 +169,8 @@ function autoPriceSettingsOf(value) {
     poorLowThreshold: [0, 100000000], poorLowFixedYen: [0, 100000000],
     poorMidDiscountPercent: [0, 100], poorHighThreshold: [0, 100000000], poorHighDiscountPercent: [0, 100],
     roundingYen: [1, 100000], minimumYen: [0, 100000000],
+    gradePercentPristine: [0, 1000], gradePercentA: [0, 1000], gradePercentB: [0, 1000],
+    gradePercentC: [0, 1000], gradePercentD: [0, 1000], /* §281 */
   };
   for (const [k, [lo, hi]] of Object.entries(limits)) {
     const n = Number(src[k]);
@@ -8272,6 +8287,13 @@ route('POST', '/api/admin/internal-prices/price-settings', async (req, res) => {
       return send(res, 400, { ok: false, error: '保証価格は0円以上の整数で入力してください' });
     }
   }
+  for (const key of Object.values(GRADE_PERCENT_KEYS)) { /* §281 状態ごとの％ */
+    if (b.autoPriceSettings[key] !== undefined
+      && (!Number.isInteger(Number(b.autoPriceSettings[key]))
+        || Number(b.autoPriceSettings[key]) < 0 || Number(b.autoPriceSettings[key]) > 1000)) {
+      return send(res, 400, { ok: false, error: '状態ごとの％は0〜1000の整数で入力してください' });
+    }
+  }
   ensureInternalPrices();
   db.settings.guaranteePrices = guaranteePricesOf(b.guaranteePrices);
   db.settings.autoPriceSettings = autoPriceSettingsOf(b.autoPriceSettings);
@@ -9499,6 +9521,38 @@ function marketSoldKeywordOf(name){
     .replace(/\((?:拡張パック|ハイクラスパック|強化拡張パック|プロモーションカード|ブースターパック)[^)]*\)/g,' ')
     .replace(/[\[\]【】]/g,' ').replace(/\s+/g,' ')).slice(0,80);
 }
+/* §280 売れ行きの件数が合わない修正。候補名の語を全部含む出品だけ数えていたため、
+   同じカードでも候補名の書き方で件数が大きく変わっていた（実測 2027-01-02：
+   ピカチュウex SAR M6a 127/103 は素体 直近7日7件・30日29件、メルカリ出品名
+   「ポケモンカード ピカチュウex SAR 127/103 M6a 30th」からだと7日1件・30日4件）。
+   型番（127/103）があるときは「名前＋型番」で同じカードとみなし、レアリティ・
+   セット記号（M6a等）・ポケモンカード等の語は出品名に無くても数える。
+   型番が無いときはレアリティ等も含めて従来通り絞る（別レアリティを混ぜない） */
+const MARKET_SOLD_GENERIC_TOKENS=/^(ポケモンカード|ポケカ|ワンピースカード|遊戯王|トレカ|シングルカード|カード|PSA(10|[1-9])|BGS(10|[1-9](\.[05])?)?|CGC(10|[1-9])?|ARS(10\+?|[1-9])?|鑑定品?|状態[A-D]|美品|極美品|訳あり|訳アリ|プロモ|30th|30周年|周年|拡張パック|ハイクラスパック|強化拡張パック|ブースターパック|シングル|未使用|新品|中古)$/i;
+function marketSoldSpecOf(name){
+  const kw=marketSoldKeywordOf(name);
+  const model=(kw.match(/\d{1,3}\/\d{1,3}/)||[])[0]||'';
+  let tokens=kw.split(/[\s　]+/).filter(Boolean)
+    .filter(t=>t!==model&&!MARKET_SOLD_GENERIC_TOKENS.test(t));
+  if(model){
+    /* セット記号（M6a・SV3等）とレアリティは型番で特定できるため落とす */
+    tokens=tokens.filter(t=>!/^[A-Za-z]{1,4}\d+[A-Za-z]?$/.test(t)
+      &&!/^(SAR|SR|AR|CHR|CSR|UR|HR|RRR|RR|R|U|C|ACE|K|TR|PR|SSR|SP|SEC|L|P)$/i.test(t));
+  }
+  const core=tokens[0]||'';
+  const searchKeyword=(model&&core?(core+' '+model):(tokens.join(' ')||kw)).slice(0,80);
+  return {keyword:kw,model,core,tokens,searchKeyword};
+}
+function marketSoldNameMatches(itemName,spec){
+  if(!spec)return false;
+  if(spec.model&&spec.core){
+    return marketNameMatchesKeyword(itemName,spec.core)
+      && marketNameKey(itemName).includes(marketNameKey(spec.model));
+  }
+  return marketNameMatchesKeyword(itemName,spec.tokens.join(' ')||spec.keyword);
+}
+/* §280 まとめ売り・セット・専用出品は1枚の価格ではないため売れた価格・件数に入れない */
+const MARKET_SOLD_BUNDLE_WORDS=/(\d+\s*枚\s*(セット|まとめ)|連番|専用|まとめ売り|複数枚|大量|一式|引退|オリパ|福袋|^\S{1,12}様[\s　])/;
 function marketMercariSoldKind(name){
   const n=String(name||'');
   /* §276 PSAは10・9・8・7・6・5・4・3・2・1を分ける */
@@ -9516,14 +9570,21 @@ function marketMercariSoldKind(name){
    売れ行きがいい／良くないで決め方を変える。境界は「1000円以下」
    「1000円より上」「10000円以上」。金額は設定の単位で切り捨て、
    最低金額を下回らない。決め方は店内価格画面で変更できる */
-function autoPriceFromMercariLatest(latest, kind) {
+function autoPriceFromMercariLatest(latest, kind, snkLatest, grade) { /* §281 状態ごとの％も掛ける */
   const st = autoPriceSettingsView();
   const k = KIND_KEYS.includes(kind) ? kind : 'raw';
   const x = latest && (latest[k] || (['supply','other'].includes(k) ? latest.raw : null)); /* §276 サプライ・その他は素体の売れた価格でも計算 */
   if (!st.enabled || !x || !(Number(x.price) > 0)) return null;
   const base = Math.floor(Number(x.price));
   const sales7 = Number(x.sales7) || 0, sales30 = Number(x.sales30) || 0;
-  const good = sales7 >= st.goodSales7Min || sales30 >= st.goodSales30Min;
+  /* §280 売れ行きがいいのに悪い価格で決まる修正：メルカリの件数だけで判定していたため、
+     スニダンでよく売れている物でもメルカリ側の件数が少ないと悪い方になっていた。
+     どちらかで売れ行きが良ければ良い方で計算する（スニダンは取引があった日数で判定） */
+  const snkX = snkLatest && (k === 'psa10' ? snkLatest.psa10 : snkLatest.raw);
+  const snkGood = !!(snkX && (snkX.salesUnit === 'days'
+    ? (Number(snkX.sales7) >= 4 || Number(snkX.sales30) >= 15)
+    : (Number(snkX.sales7) >= st.goodSales7Min || Number(snkX.sales30) >= st.goodSales30Min)));
+  const good = sales7 >= st.goodSales7Min || sales30 >= st.goodSales30Min || snkGood;
   let raw, rule;
   if (good) {
     if (base <= st.goodLowThreshold) {
@@ -9546,26 +9607,41 @@ function autoPriceFromMercariLatest(latest, kind) {
     raw = base * (100 - st.poorMidDiscountPercent) / 100;
     rule = '売れ行きが良くない：' + st.poorMidDiscountPercent + '%引き';
   }
+  /* §281 状態ごとの％：極美品105・A100・B70・C30・D10（初期値・変更可）。
+     状態未選択はA扱い。切り捨て・最低金額は％を掛けた後に当てる */
+  const g = ['極美品', 'A', 'B', 'C', 'D'].includes(grade) ? grade : '';
+  const gradePercent = gradePercentOf(st, g);
+  const rawBeforeGrade = raw;
+  raw = raw * gradePercent / 100;
+  if (g || gradePercent !== 100) {
+    rule += '、状態' + (g || '未選択（A扱い）') + 'は' + gradePercent + '%';
+  }
   const unit = Math.max(1, st.roundingYen || 1);
   const price = Math.max(st.minimumYen, Math.floor(raw / unit) * unit);
-  return { price, basePrice: base, baseDate: x.date || '', kind: k,
+  const priceBeforeGrade = Math.max(st.minimumYen, Math.floor(rawBeforeGrade / unit) * unit);
+  return { price, priceBeforeGrade, grade: g, gradePercent,
+    basePrice: base, baseDate: x.date || '', kind: k,
     kindLabel: kindDef(k).label, good, sales7, sales30, rule };
 }
 async function marketMercariLatest(keyword){
-  const kw=marketSoldKeywordOf(keyword);
+  const spec=marketSoldSpecOf(keyword); /* §280 名前＋型番で数える */
+  const kw=spec.searchKeyword;
   /* §270 メルカリ検索は出品日時順しかないため、先頭100件だけでは
      「前から出ていて最近売れた物」を取りこぼす。最大5ページ（500件）読み、
-     更新日時（売れた頃）の新しい順に並べ直して一番最近とひとつ前を取る */
-  const found=[]; const seenUrl=new Set(); let pageToken='';
+     更新日時（売れた頃）の新しい順に並べ直して一番最近とひとつ前を取る。
+     §280 1ページが100件未満でも次のページがある（実測94件＋続きあり）ため、
+     件数では止めず次ページの有無だけで続ける */
+  const found=[]; const seenUrl=new Set(); let pageToken=''; let truncated=false;
   for(let page=0;page<5;page++){
     const r=await marketMercariSearchPage(kw,'STATUS_SOLD_OUT','SORT_CREATED_TIME',pageToken);
     for(const it of r.items){if(it.url&&!seenUrl.has(it.url)){seenUrl.add(it.url);found.push(it);}}
-    if(!r.nextPageToken||r.items.length<100)break;
+    if(!r.nextPageToken)break;
+    if(page===4)truncated=true;
     pageToken=r.nextPageToken;
   }
   const items=found
-    .filter(it=>marketMercariPhotoIsCard(it)&&marketNameMatchesKeyword(it.name,kw))
-    .filter(it=>!/(まとめ|複数|大量|一式|引退|オリパ|福袋)/i.test(it.name)) /* §276 BOX・パック・未開封も種類別に数える */
+    .filter(it=>marketMercariPhotoIsCard(it)&&marketSoldNameMatches(it.name,spec))
+    .filter(it=>!MARKET_SOLD_BUNDLE_WORDS.test(it.name)) /* §276 BOX・パック・未開封も種類別に数える */
     .sort((a,b)=>((b.updated||b.created)-(a.updated||a.created))||(b.created-a.created));
   const byKind=Object.fromEntries(KIND_KEYS.map(k=>[k,[]])); /* §276 素体・PSA10〜1・BOX・パック・未開封 */
   for(const it of items){
@@ -9578,14 +9654,17 @@ async function marketMercariLatest(keyword){
   let listing=null;
   try{
     const onSale=(await marketMercariSearch(kw,'STATUS_ON_SALE','SORT_CREATED_TIME'))
-      .filter(it=>marketMercariPhotoIsCard(it)&&marketNameMatchesKeyword(it.name,kw))
-      .filter(it=>!/(まとめ|複数|大量|一式|引退|オリパ|福袋)/i.test(it.name)) /* §276 BOX・パック・未開封も種類別に数える */;
+      .filter(it=>marketMercariPhotoIsCard(it)&&marketSoldNameMatches(it.name,spec))
+      .filter(it=>!MARKET_SOLD_BUNDLE_WORDS.test(it.name)) /* §276 BOX・パック・未開封も種類別に数える */;
     listing={};
     for(const k of KIND_KEYS){listing[k]=0;listing[k+'Capped']=false;}
     for(const it of onSale){const kind=marketMercariSoldKind(it.name);if(kind&&listing[kind]!=null)listing[kind]++;}
     if(onSale.length>=100)for(const k of KIND_KEYS)listing[k+'Capped']=listing[k]>=100;
   }catch(e){listing=null;}
-  return {...Object.fromEntries(KIND_KEYS.map(k=>[k,marketLatestOf(byKind[k])])),listing};
+  const out=Object.fromEntries(KIND_KEYS.map(k=>[k,marketLatestOf(byKind[k])]));
+  /* §280 5ページ読み切っても続きがあるときは件数が下限になるため、その旨を付ける */
+  if(truncated)for(const k of KIND_KEYS)if(out[k])out[k].salesCapped=true;
+  return {...out,listing};
 }
 function marketSnkrdunkHistoryOf(html,url){
   /* §270 日次チャートの点ではなく、売買履歴の個別取引から一番最近とひとつ前を取る。
@@ -9670,8 +9749,8 @@ route('POST', '/api/admin/market-price', async (req, res) => {
   if (keyword) { try { data.mercari = await marketMercari(keyword); } catch (e) { data.mercariError = e.message; } }
   /* §256 素体・PSA10の一番最新の売れた価格（スニダン／メルカリ） */
   data.latest = { snkrdunk: null, mercari: data.mercari ? data.mercari.latest : null };
-  data.autoPrice = autoPriceFromMercariLatest(data.latest.mercari, b.kind || 'raw'); /* §276 */
   if (useSnkUrl) { try { data.latest.snkrdunk = await marketSnkrdunkLatest(useSnkUrl); } catch (e) { data.latest.snkrdunk = null; } }
+  data.autoPrice = autoPriceFromMercariLatest(data.latest.mercari, b.kind || 'raw', data.latest.snkrdunk, b.grade || ''); /* §276・§280・§281 状態％ */
   if ((snkUrl && !data.snkrdunk) && (keyword && !data.mercari)) {
     return send(res, 502, { ok: false, error: '相場が取れませんでした（スニダン：' + (data.snkrdunkError || '-') + '／メルカリ：' + (data.mercariError || '-') + '）' });
   }
@@ -9741,7 +9820,7 @@ route('POST', '/api/admin/market-latest', async (req, res) => {
   }
   if (snkUrl) { try { data.snkrdunk = await marketSnkrdunkLatest(snkUrl); } catch (e) { data.snkrdunkError = e.message; } }
   if (keyword) { try { data.mercari = await marketMercariLatest(keyword); } catch (e) { data.mercariError = e.message; } }
-  data.autoPrice = autoPriceFromMercariLatest(data.mercari, b.kind || 'raw'); /* §276 */
+  data.autoPrice = autoPriceFromMercariLatest(data.mercari, b.kind || 'raw', data.snkrdunk, b.grade || ''); /* §276・§280・§281 状態％ */
   send(res, 200, { ok: true, cached: false, fetchedAt: new Date().toISOString(), ...data });
 });
 route('POST', '/api/admin/market-search', async (req, res) => {
