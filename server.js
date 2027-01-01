@@ -5662,34 +5662,89 @@ route('GET', '/api/admin/shelves/items', async (req, res) => {
   send(res, 200, { ok: true, items });
 });
 
-/* ---- 販売バーコードラベル（§249） ----
-   買い取った人ごと（1申込＝1人分）に、買い取った物の販売バーコードを
-   まとめて／一部だけ選んで出せる。バーコードは販売サイトの連携在庫
-   （inventory-in で作られた下書き商品）の商品バーコード（P始まり）で、
-   販売側から届く在庫ミラー（linkStockMirror）の barcode を使う。
-   同じカード・種類・状態は販売側で1商品にまとまるため、明細の数量分
-   同じバーコードのラベルを1点1枚で出す。販売価格が未設定の下書きでも
-   ラベル自体は先に貼れて、価格設定・公開後にレジで読める。
-   印刷済み枚数は明細に salesLabelPrintedQty で記録し、残り枚数が分かる。
+/* ---- 販売バーコードラベル（§249・§271） ----
+   §271 海斗「販売バーコードは一個の種類の商品で一つのバーコードがいい。
+   前に買い取りしたので同じ種類のがあったら販売済みじゃなかったらバーコードはいらない。
+   販売済みならバーコード発行」。
+   同じカード／品名・種類・状態は販売側で1商品・1バーコードにまとまる（linkKey）。
+   ラベルも点数分ではなく、その種類で1枚だけ発行する。
+   前に買い取った同じ種類がまだ売れ残っている間は、新しく買い取っても発行しない。
+   前の分が販売済み（在庫0）になってから買い取ったときだけ、もう1枚発行する。
+   バーコード番号自体は販売側の同じ商品の番号をそのまま使う（番号は増えない）。
    お客様画面・公開APIには出さない */
 function salesLabelPrintedQty(x) {
-  const q = assessBuyQty(x);
-  const n = Math.floor(Number(x && x.salesLabelPrintedQty) || 0);
-  return Math.max(0, Math.min(q, n));
+  return Math.max(0, Math.floor(Number(x && x.salesLabelPrintedQty) || 0));
+}
+function salesLabelPaidLines(linkKey) {
+  const out = [];
+  for (const app of db.applications) {
+    if (app.status !== '支払い完了') continue;
+    (app.assessmentItems || []).forEach((x, idx) => {
+      if (assessBuyQty(x) <= 0) return;
+      if (linkKeyForLine(app, x) !== linkKey) return;
+      out.push({ app, x, idx, qty: assessBuyQty(x),
+        at: String(app.paidAt || app.createdAt || ''), number: String(app.number || '') });
+    });
+  }
+  return out.sort((a, b) => a.at.localeCompare(b.at)
+    || a.number.localeCompare(b.number) || String(a.app.id).localeCompare(String(b.app.id)) || a.idx - b.idx);
+}
+/* その明細について、今ラベル発行が必要かどうか。
+   reason: issue（発行が必要）／waiting（バーコード未着）／existing-stock（同じ種類の在庫が残っている）／
+           issued（この在庫分は発行済み）／sold-out（販売済みで今は不要） */
+function salesLabelNeedOf(app, x, idx) {
+  ensureLink();
+  const linkKey = linkKeyForLine(app, x);
+  const mirror = db.linkStockMirror.find((r) => r.linkKey === linkKey) || null;
+  if (!mirror || !mirror.barcode) return { needed: true, reason: 'waiting', mirror, linkKey };
+  const lines = salesLabelPaidLines(linkKey);
+  const stock = Math.max(0, Math.floor(Number(mirror.stock) || 0));
+  const paidAt = String(app.paidAt || app.createdAt || '');
+  if (stock <= 0) {
+    /* 前の分が販売済みで、この買取分がまだ販売側の在庫に反映されていない間は発行する。
+       反映済みで在庫0なら、この分も販売済みなので今は発行しない */
+    const latest = lines[lines.length - 1];
+    const isLatest = latest && latest.app.id === app.id && latest.idx === idx;
+    const mirrorAt = String(mirror.updatedAt || '');
+    if (isLatest && (!mirrorAt || mirrorAt < paidAt)) {
+      return { needed: true, reason: 'issue', mirror, linkKey };
+    }
+    return { needed: false, reason: 'sold-out', mirror, linkKey };
+  }
+  /* 現在の在庫を作っている買取分（新しい順に在庫数まで）を現在の在庫分とする。
+     前の在庫が残っている買取はここに前の分も含まれるため、新しい買取分では発行しない */
+  const contributors = [];
+  let rest = stock;
+  for (let i = lines.length - 1; i >= 0 && rest > 0; i--) {
+    contributors.unshift(lines[i]);
+    rest -= lines[i].qty;
+  }
+  if (rest > 0) return { needed: false, reason: 'existing-stock', mirror, linkKey }; /* 買取履歴より在庫が多い＝既に在庫・ラベルがある分 */
+  if (contributors.some((o) => salesLabelPrintedQty(o.x) > 0)) {
+    return { needed: false, reason: 'issued', mirror, linkKey };
+  }
+  /* まだ1枚も出ていないときは、現在の在庫分の中で一番古い買取分にだけ発行を出す
+     （同じ種類で何枚も出さない・新しい買取の完了画面には出さない） */
+  const designated = contributors[0];
+  if (designated && designated.app.id === app.id && designated.idx === idx) {
+    return { needed: true, reason: 'issue', mirror, linkKey };
+  }
+  return { needed: false, reason: 'existing-stock', mirror, linkKey };
 }
 function salesLabelLineView(app, x, idx) {
   const item = (app.items || [])[x.itemIndex] || {};
-  ensureLink();
-  const mirror = db.linkStockMirror.find((r) => r.linkKey === linkKeyForLine(app, x)) || null;
+  const need = salesLabelNeedOf(app, x, idx);
+  const mirror = need.mirror;
   const qty = assessBuyQty(x);
-  const printedQty = salesLabelPrintedQty(x);
   const grade = x.grade || '';
   const kindLabel = item.kind ? kindDef(item.kind).label : '';
   const baseName = x.name || item.name || '';
   return {
     itemIndex: idx, name: baseName, kind: item.kind || '', kindLabel, grade,
     labelName: (mirror && mirror.name) || (baseName + (kindLabel && kindLabel !== '素体' ? ' ' + kindLabel : '') + (grade ? ' 状態' + grade : '')),
-    qty, printedQty, remainingQty: Math.max(0, qty - printedQty),
+    qty, printedQty: salesLabelPrintedQty(x) > 0 ? 1 : 0,
+    remainingQty: need.needed ? 1 : 0, /* §271 1種類で1枚だけ */
+    labelNeeded: need.needed, labelReason: need.reason,
     printedAt: x.salesLabelPrintedAt || null,
     barcode: mirror ? String(mirror.barcode || '') : '',
     ready: !!(mirror && mirror.barcode),
@@ -5712,8 +5767,9 @@ function salesLabelApplicationView(app) {
     memberNumber: (member && member.memberNumber) || app.memberNumber || '',
     method: app.method || '', channel: app.channel || '', quickBuyback: !!app.quickBuyback,
     paidAt: app.paidAt || null, createdAt: app.createdAt || null,
-    totalQty, printedQty, remainingQty: Math.max(0, totalQty - printedQty),
-    readyQty: lines.filter((l) => l.ready).reduce((n, l) => n + l.qty, 0),
+    totalQty, printedQty,
+    remainingQty: lines.reduce((n, l) => n + l.remainingQty, 0), /* §271 発行が必要な種類数 */
+    readyQty: lines.filter((l) => l.ready && l.labelNeeded).length,
     lines,
   };
 }
@@ -5723,15 +5779,17 @@ function needSalesLabelPerm(req, res) {
   if (!shelfPermOk(a)) { send(res, 403, { ok: false, error: '販売バーコードは受付・査定か確定・支払いの権限が必要です' }); return null; }
   req.adminActor = a; return a;
 }
-/* 選択（items:[{itemIndex,qty}]）の検証。全部／一部（6個だけ等）どちらも同じ形。
-   エラー時は {error}、成功時は [{x,idx,qty,line}] */
+/* 選択（items:[{itemIndex,qty}]）の検証。§271 1種類で1枚だけなので qty は1だけ。
+   同じ種類（同じバーコード）を2明細分選ぶこともできない。
+   発行不要の種類も、ラベルを無くしたときの再発行として明示的に選べば出せる
+   （初期選択には入らない）。エラー時は {error}、成功時は [{x,idx,qty,line}] */
 function parseSalesLabelSelection(app, items) {
   if (!app) return { error: '申込が見つかりません' };
   if (app.status !== '支払い完了') return { error: '販売バーコードを出せるのは支払い完了した買取だけです' };
   if (!Array.isArray(items) || !items.length) return { error: '出す物を選んでください' };
   const seen = new Set();
+  const seenBarcode = new Set();
   const out = [];
-  let total = 0;
   for (const it of items) {
     const idx = parseInt(it && it.itemIndex, 10);
     const qty = Number(it && it.qty);
@@ -5739,21 +5797,22 @@ function parseSalesLabelSelection(app, items) {
     if (!x || assessBuyQty(x) <= 0) return { error: '買取していない明細が含まれています' };
     if (seen.has(idx)) return { error: '同じ明細が重複しています' };
     seen.add(idx);
-    if (!Number.isInteger(qty) || qty < 1 || qty > assessBuyQty(x)) {
-      return { error: '枚数は1〜' + assessBuyQty(x) + '枚で指定してください（' + (x.name || '') + '）' };
+    if (qty !== 1) {
+      return { error: '販売バーコードは1つの種類で1枚だけです（' + (x.name || '') + '）' };
     }
     const line = salesLabelLineView(app, x, idx);
     if (!line.ready) return { error: '「' + line.labelName + '」の販売バーコードがまだ届いていません（在庫連携の反映待ちです）' };
-    total += qty;
-    out.push({ x, idx, qty, line });
+    if (seenBarcode.has(line.barcode)) return { error: '同じ種類の販売バーコードが重複しています（1つの種類で1枚だけです）' };
+    seenBarcode.add(line.barcode);
+    out.push({ x, idx, qty: 1, line });
   }
-  if (total > 200) return { error: '一度に出せるラベルは200枚までです（分けて出してください）' };
-  return { selection: out, total };
+  if (out.length > 200) return { error: '一度に出せるラベルは200枚までです（分けて出してください）' };
+  return { selection: out, total: out.length };
 }
 function markSalesLabelsPrinted(app, selection) {
   const now = new Date().toISOString();
   for (const o of selection) {
-    o.x.salesLabelPrintedQty = Math.min(assessBuyQty(o.x), salesLabelPrintedQty(o.x) + o.qty);
+    o.x.salesLabelPrintedQty = Math.max(1, salesLabelPrintedQty(o.x));
     o.x.salesLabelPrintedAt = now;
   }
 }
@@ -5768,11 +5827,13 @@ route('GET', '/api/admin/sales-labels', async (req, res) => {
     if (!app) return send(res, 404, { ok: false, error: '申込が見つかりません' });
     return send(res, 200, { ok: true, linkReady, application: salesLabelApplicationView(app) });
   }
-  const apps = db.applications
+  const views = db.applications
     .filter((a) => a.status === '支払い完了' && (a.assessmentItems || []).some((x) => assessBuyQty(x) > 0))
     .sort((a, b) => String(b.paidAt || b.createdAt || '').localeCompare(String(a.paidAt || a.createdAt || '')))
-    .slice(0, 100)
     .map(salesLabelApplicationView);
+  /* 直近100件に加え、発行が必要なまま残っている古い分も落とさない（§271） */
+  const apps = views.slice(0, 100);
+  for (const v of views.slice(100)) if (v.remainingQty > 0) apps.push(v);
   send(res, 200, { ok: true, linkReady, applications: apps });
 });
 route('POST', '/api/admin/sales-labels/mark-printed', async (req, res) => {
@@ -8438,11 +8499,12 @@ function marketMercariDpop(url){
 /* §253 候補はカードだけ／§254 候補の写真もカード画像だけ、だったが
    §256 海斗「出てこないカードかなりある」「そこまで厳しくしないで」により緩めた。
    カード以外が少し混ざっても、出てくるカードが多い方を優先する。
-   スニダンはシングルカードのカテゴリ（6/33）で検索し、明らかなグッズ・サプライだけ除く。
-   BOX・パック・デッキ・セット・PSA等は候補に出してよい。
+   §271 海斗「パックやBOXが表示されない」：スニダンはシングルカード（6/33）だけでなく
+   トレカ（ボックス・パック）（6/26）も別に検索し、パック・BOXが候補に必ず混ざる形にした
+   （シングルだけの検索ではパック・BOXは出てこなかった）。
    メルカリはトレーディングカードのカテゴリで検索し（実測：ポケモン1289／遊戯王1152／
    デュエマ1290／ヴァイス1293／ワンピース1409／ドラゴンボール系7243・7251・7252・10861／
-   コナン10864 等）、明らかなグッズ・まとめ売りだけ除く */
+   コナン10864 等）、明らかなグッズ・まとめ売りだけ除く。パック・BOXの出品も候補に混ぜる */
 const MARKET_GOODS_WORDS = /(ぬいぐるみ|フィギュア|マスコット|キーホルダー|アクスタ|アクリルスタンド|缶バッジ|ステッカー|ポストカード|チェキ|カレンダー|タオル|Tシャツ|パーカー|リュック|スニーカー|シューズ|キャップ|スマホケース|クリアファイル|下敷き|文房具|DVD|Blu-ray|ゲームソフト|空箱|まとめ売り|大量|引退品|オリパ|福袋|一番くじ|プライズ|デッキシールド|スリーブ|プレイマット|デッキケース|ストレージボックス|バインダー|カードファイル)/i;
 function marketMainTitle(name){
   return String(name||'').split(/[\[【(（]/)[0];
@@ -8460,6 +8522,18 @@ function marketMercariPhotoIsCard(it){
   return /(ポケモンカード|ポケカ|ワンピースカード|遊戯王|デュエル・マスターズ|ヴァイスシュヴァルツ|カードゲーム|PSA\s*10)/i.test(n);
 }
 function marketMercariIsCard(it){ return marketMercariPhotoIsCard(it); }
+/* §271 パック・BOXそのものの候補かどうか。シングルカード名の括弧の中にある
+   収録パック名（例：ピカチュウex SAR（拡張パック「…」））はパック扱いにしない */
+function marketPackBoxKindOf(name){
+  const n=String(name||'').replace(/\[[^\]]*\]/g,' ').replace(/[（(][^）)]*[）)]/g,' ');
+  if(/(BOX|ボックス)/i.test(n))return 'box';
+  if(/(パック|ブースター|デッキ|未開封|シュリンク)/i.test(n))return 'pack';
+  return '';
+}
+function marketKeywordWantsPackBox(keyword,kind){
+  if(['box','pack','unopened'].includes(String(kind||'')))return true;
+  return /(BOX|ボックス|パック|ブースター|デッキ|未開封|シュリンク)/i.test(String(keyword||''));
+}
 
 /* §253 入力と関係ない候補を出さない（「あ」でルギアが出た報告）。
    1文字は名前の先頭がその文字（濁点・半濁点違い可）のものだけ、
@@ -8667,14 +8741,12 @@ route('POST', '/api/admin/market-price', async (req, res) => {
 /* §247 候補検索：カード名を打つとスニダン商品（名前・写真・最安値）と
    メルカリ出品（名前・写真・出品価格）を候補として返す。管理画面だけ。
    入力のたびに叩かないよう画面側で間隔を空け、同じキーワードは1時間キャッシュ。 */
-async function marketSnkrdunkSearch(keyword){
-  /* §256 シングルカードのカテゴリ（6/33）で検索する。グッズ・サプライに埋もれず、
-     「ミモザ」のような名前でもカードが出る。足りなければ2ページ目も見る */
+async function marketSnkrdunkSearchCategory(keyword,categoryId,productKind,want){
   const clean=s=>String(s||'').replace(/&quot;/g,'"').replace(/&#x27;|&#39;/g,"'").replace(/&amp;/g,'&').trim();
   const out=[]; const seen=new Set();
   for(const page of [1,2]){
     const url='https://snkrdunk.com/search?keywords='+encodeURIComponent(keyword)
-      +'&searchCategoryIds='+encodeURIComponent('6/33')+'&page='+page;
+      +'&searchCategoryIds='+encodeURIComponent(categoryId)+'&page='+page;
     let html;
     try{ html=await marketFetchText(url); }catch(e){ if(page>1)break; throw e; }
     const re=/<a href="(?:https:\/\/snkrdunk\.com)?\/apparels\/(\d+)"[^>]*aria-label="([^"]+?) - [¥￥]([\d,]+)"[^>]*>([\s\S]*?)<\/a>/g;
@@ -8688,11 +8760,29 @@ async function marketSnkrdunkSearch(keyword){
       const image=imgTag?clean((imgTag.match(/\bsrc="([^"]+)"/)||[])[1]):'';
       seen.add(id);
       out.push({source:'snkrdunk',name,price:Number(String(m[3]||'').replace(/,/g,''))||0,
-        image,url:'https://snkrdunk.com/apparels/'+id});
+        image,url:'https://snkrdunk.com/apparels/'+id,
+        productKind,kindHint:productKind==='boxpack'?(marketPackBoxKindOf(name)||'pack'):''});
     }
-    if(out.filter(c=>marketNameMatchesKeyword(c.name,keyword)).length>=12)break;
+    if(out.filter(c=>marketNameMatchesKeyword(c.name,keyword)).length>=want)break;
   }
   return out;
+}
+async function marketSnkrdunkSearch(keyword){
+  /* §256 シングルカードのカテゴリ（6/33）で検索する。グッズ・サプライに埋もれず、
+     「ミモザ」のような名前でもカードが出る。足りなければ2ページ目も見る。
+     §271 トレカ（ボックス・パック）（6/26）も別に検索する。シングルだけでは
+     パック・BOXが候補に出てこなかった。片方が取れなくてももう片方は出す */
+  const [single,boxpack]=await Promise.allSettled([
+    marketSnkrdunkSearchCategory(keyword,'6/33','single',12),
+    marketSnkrdunkSearchCategory(keyword,'6/26','boxpack',6),
+  ]);
+  if(single.status==='rejected'&&boxpack.status==='rejected')throw single.reason;
+  const singles=single.status==='fulfilled'?single.value:[];
+  const packs=boxpack.status==='fulfilled'?boxpack.value:[];
+  const seen=new Set(singles.map(c=>c.url));
+  const extra=packs.filter(c=>!seen.has(c.url));
+  /* 相場の商品特定では、BOX・パックと書いていない限りシングルを先にする */
+  return marketKeywordWantsPackBox(keyword)?[...extra,...singles]:[...singles,...extra];
 }
 /* §256 候補を選んだ時に、素体・PSA10の一番最新の売れた価格を出す */
 route('POST', '/api/admin/market-latest', async (req, res) => {
@@ -8723,7 +8813,9 @@ route('POST', '/api/admin/market-search', async (req, res) => {
   const b = await readBody(req);
   const keyword = marketKeywordOf(b.keyword); /* §252 ひらがな→カタカナ等 */
   if (!keyword) return send(res, 400, { ok: false, error: 'カード名を入れてください' });
-  const key = 'search270|' + keyword; /* §270 候補価格も10分で取り直す */
+  const kind = String(b.kind || '');
+  const wantsPackBox = marketKeywordWantsPackBox(keyword, kind); /* §271 */
+  const key = 'search271|' + keyword + '|' + kind; /* §270 候補価格も10分で取り直す */
   const cached = marketCache.get(key);
   if (cached && Date.now() - cached.at < 10 * 60 * 1000) {
     return send(res, 200, { ok: true, cached: true, ...cached.data });
@@ -8732,18 +8824,39 @@ route('POST', '/api/admin/market-search', async (req, res) => {
   try {
     const snk = await marketSnkrdunkSearch(keyword);
     /* §253 入力に関係する候補だけ（関係ない候補は出さない）。
-       §254 名前が入力で始まるカードを先に出し、カード画像付きを最大8件 */
+       §254 名前が入力で始まるカードを先に出し、カード画像付きを優先する。
+       §271 パック・BOXがシングルに埋もれないよう枠を確保する
+       （通常は最大12件のうちパック・BOXを最大4件、BOX・パック指定時はそちらを先に） */
     const kwKey = marketNameKey(keyword);
-    data.snkrdunk = snk.filter(c => marketNameMatchesKeyword(c.name, keyword))
+    const ranked = snk.filter(c => marketNameMatchesKeyword(c.name, keyword))
       .map((c, i) => ({ c, i, head: marketNameKey(c.name).startsWith(kwKey) ? 0 : 1, img: c.image ? 0 : 1 }))
-      .sort((a, b) => a.head - b.head || a.img - b.img || a.i - b.i).slice(0, 12).map(x => x.c); /* §256 最大12件 */
+      .sort((a, b2) => a.head - b2.head || a.img - b2.img || a.i - b2.i).map(x => x.c);
+    const packs = ranked.filter(c => c.productKind === 'boxpack');
+    const singles = ranked.filter(c => c.productKind !== 'boxpack');
+    data.snkrdunk = wantsPackBox
+      ? [...packs, ...singles].slice(0, 12)
+      : [...singles.slice(0, 12 - Math.min(4, packs.length)), ...packs.slice(0, 4)].slice(0, 12);
   } catch (e) { data.snkrdunkError = e.message; }
   try {
-    const items = (await marketMercariSearch(keyword, 'STATUS_ON_SALE')).filter(marketMercariPhotoIsCard);
-    const use = items.filter(it => marketNameMatchesKeyword(it.name, keyword));
+    /* §271 メルカリもパック・BOXを混ぜる。通常検索に加え、BOX・パック寄りの検索も並行して読む */
+    const searches = [marketMercariSearch(keyword, 'STATUS_ON_SALE')];
+    if (!wantsPackBox) searches.push(marketMercariSearch(keyword + ' BOX パック', 'STATUS_ON_SALE').catch(() => []));
+    const found = (await Promise.all(searches)).flat().filter(marketMercariPhotoIsCard);
+    const use = found.filter(it => marketNameMatchesKeyword(it.name, keyword));
     const seenM = new Set(); const dedup = [];
-    for (const it of use) { const k = marketNameKey(it.name) + '|' + it.price; if (seenM.has(k)) continue; seenM.add(k); dedup.push(it); }
-    data.mercari = dedup.slice(0, 8).map(it => ({ source: 'mercari', name: it.name, price: it.price, image: it.image || '', url: it.url })); /* §256 最大8件 */
+    for (const it of use) {
+      const k = marketNameKey(it.name) + '|' + it.price;
+      if (seenM.has(k)) continue;
+      seenM.add(k);
+      const kindHint = marketPackBoxKindOf(it.name);
+      dedup.push({ source: 'mercari', name: it.name, price: it.price, image: it.image || '', url: it.url,
+        productKind: kindHint ? 'boxpack' : 'single', kindHint });
+    }
+    const packs = dedup.filter(c => c.productKind === 'boxpack');
+    const singles = dedup.filter(c => c.productKind !== 'boxpack');
+    data.mercari = wantsPackBox
+      ? [...packs, ...singles].slice(0, 8)
+      : [...singles.slice(0, 8 - Math.min(3, packs.length)), ...packs.slice(0, 3)].slice(0, 8);
   } catch (e) { data.mercariError = e.message; }
   /* §252 取れなかった結果はキャッシュしない（1時間ずっと出ない状態にしない） */
   if (data.snkrdunk.length || data.mercari.length) marketCache.set(key, { at: Date.now(), data });
