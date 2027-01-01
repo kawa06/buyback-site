@@ -2084,6 +2084,22 @@ function deleteUploadFile(url) {
   if (!url || typeof url !== 'string' || !url.startsWith('/uploads/')) return;
   try { fs.unlinkSync(path.join(UPLOAD_DIR, path.basename(url))); } catch {}
 }
+/* §272 過去の買取候補の画像（自サイトの /uploads/ 画像）を新しい記録用に複製する。
+   同じファイルを共有すると片方を消したときに消えてしまうため、複製して別URLにする。
+   ファイルが無い・形式が違う場合は null（買取自体は止めない） */
+function copyUploadImage(url, prefix) {
+  if (!url || typeof url !== 'string' || !url.startsWith('/uploads/')) return null;
+  const base = path.basename(url.split(/[?#]/)[0]);
+  const ext = (base.match(/\.(jpe?g|png|webp)$/i) || [])[1];
+  if (!ext || base !== url.slice('/uploads/'.length).split(/[?#]/)[0]) return null;
+  const src = path.join(UPLOAD_DIR, base);
+  try {
+    if (!fs.statSync(src).isFile()) return null;
+    const fname = `${prefix}-${Date.now()}-${crypto.randomBytes(8).toString('hex')}.${ext.toLowerCase().replace('jpeg', 'jpg')}`;
+    fs.copyFileSync(src, path.join(UPLOAD_DIR, fname));
+    return '/uploads/' + fname;
+  } catch { return null; }
+}
 /* 画像URLから画像を取得して uploads に保存し、そのURL（/uploads/...）を返す。
    安全策：http/httpsのみ、タイムアウト10秒、リダイレクトは3回まで、
    Content-Type が JPEG/PNG/WebP のものだけ、サイズは10MBまで。失敗時は理由つきで throw する */
@@ -8024,6 +8040,12 @@ route('POST', '/api/admin/quick-buyback', async (req, res) => {
         try { photos.push({ url: await fetchImageToUploads(ph, 'quick-market') }); continue; }
         catch (e) { return send(res, 400, { ok: false, error: '「' + name + '」の候補写真が読み込めませんでした' }); }
       }
+      /* §272 過去の買取候補の画像（自サイトの画像）は複製して通常の写真として保存する */
+      if (typeof ph === 'string' && ph.startsWith('/uploads/')) {
+        const copied = copyUploadImage(ph, 'quick-past');
+        if (copied) photos.push({ url: copied });
+        continue;
+      }
       const parsed = parseImageData(ph, 10 * 1024 * 1024);
       if (!parsed) return send(res, 400, { ok: false, error: '「' + name + '」の写真はJPEG/PNG画像で入れてください（1枚10MBまで）' });
       photos.push(parsed);
@@ -8774,7 +8796,7 @@ async function marketSnkrdunkSearch(keyword){
      パック・BOXが候補に出てこなかった。片方が取れなくてももう片方は出す */
   const [single,boxpack]=await Promise.allSettled([
     marketSnkrdunkSearchCategory(keyword,'6/33','single',12),
-    marketSnkrdunkSearchCategory(keyword,'6/26','boxpack',6),
+    marketSnkrdunkSearchCategory(keyword,'6/26','boxpack',10), /* §272 パック・BOXをできるだけ先に多く出す */
   ]);
   if(single.status==='rejected'&&boxpack.status==='rejected')throw single.reason;
   const singles=single.status==='fulfilled'?single.value:[];
@@ -8815,7 +8837,7 @@ route('POST', '/api/admin/market-search', async (req, res) => {
   if (!keyword) return send(res, 400, { ok: false, error: 'カード名を入れてください' });
   const kind = String(b.kind || '');
   const wantsPackBox = marketKeywordWantsPackBox(keyword, kind); /* §271 */
-  const key = 'search271|' + keyword + '|' + kind; /* §270 候補価格も10分で取り直す */
+  const key = 'search272|' + keyword + '|' + kind; /* §270 候補価格も10分で取り直す */
   const cached = marketCache.get(key);
   if (cached && Date.now() - cached.at < 10 * 60 * 1000) {
     return send(res, 200, { ok: true, cached: true, ...cached.data });
@@ -8825,8 +8847,9 @@ route('POST', '/api/admin/market-search', async (req, res) => {
     const snk = await marketSnkrdunkSearch(keyword);
     /* §253 入力に関係する候補だけ（関係ない候補は出さない）。
        §254 名前が入力で始まるカードを先に出し、カード画像付きを優先する。
-       §271 パック・BOXがシングルに埋もれないよう枠を確保する
-       （通常は最大12件のうちパック・BOXを最大4件、BOX・パック指定時はそちらを先に） */
+       §272 海斗「できるだけパックとBOXを最初に持ってきて」：
+       パック・BOXを常に先に並べ、枠も広げる（通常は最大12件のうちパック・BOXを最大8件、
+       シングルも最低4件は残す。BOX・パック指定時はパック・BOXで埋めてよい） */
     const kwKey = marketNameKey(keyword);
     const ranked = snk.filter(c => marketNameMatchesKeyword(c.name, keyword))
       .map((c, i) => ({ c, i, head: marketNameKey(c.name).startsWith(kwKey) ? 0 : 1, img: c.image ? 0 : 1 }))
@@ -8835,12 +8858,14 @@ route('POST', '/api/admin/market-search', async (req, res) => {
     const singles = ranked.filter(c => c.productKind !== 'boxpack');
     data.snkrdunk = wantsPackBox
       ? [...packs, ...singles].slice(0, 12)
-      : [...singles.slice(0, 12 - Math.min(4, packs.length)), ...packs.slice(0, 4)].slice(0, 12);
+      : [...packs.slice(0, Math.max(0, 12 - Math.min(4, singles.length))), ...singles].slice(0, 12);
   } catch (e) { data.snkrdunkError = e.message; }
   try {
-    /* §271 メルカリもパック・BOXを混ぜる。通常検索に加え、BOX・パック寄りの検索も並行して読む */
+    /* §271 メルカリもパック・BOXを混ぜる。通常検索に加え、BOX・パック寄りの検索も並行して読む。
+       §272 種類でBOX・パックを選んでいるときも、名前にBOX・パックが無ければ寄せた検索を読む */
     const searches = [marketMercariSearch(keyword, 'STATUS_ON_SALE')];
-    if (!wantsPackBox) searches.push(marketMercariSearch(keyword + ' BOX パック', 'STATUS_ON_SALE').catch(() => []));
+    if (!/(BOX|ボックス|パック|ブースター|デッキ|未開封|シュリンク)/i.test(keyword))
+      searches.push(marketMercariSearch(keyword + ' BOX パック', 'STATUS_ON_SALE').catch(() => []));
     const found = (await Promise.all(searches)).flat().filter(marketMercariPhotoIsCard);
     const use = found.filter(it => marketNameMatchesKeyword(it.name, keyword));
     const seenM = new Set(); const dedup = [];
@@ -8854,9 +8879,10 @@ route('POST', '/api/admin/market-search', async (req, res) => {
     }
     const packs = dedup.filter(c => c.productKind === 'boxpack');
     const singles = dedup.filter(c => c.productKind !== 'boxpack');
+    /* §272 パック・BOXを最初に（通常は最大8件のうち最大5件、シングルも最低3件残す） */
     data.mercari = wantsPackBox
       ? [...packs, ...singles].slice(0, 8)
-      : [...singles.slice(0, 8 - Math.min(3, packs.length)), ...packs.slice(0, 3)].slice(0, 8);
+      : [...packs.slice(0, Math.max(0, 8 - Math.min(3, singles.length))), ...singles].slice(0, 8);
   } catch (e) { data.mercariError = e.message; }
   /* §252 取れなかった結果はキャッシュしない（1時間ずっと出ない状態にしない） */
   if (data.snkrdunk.length || data.mercari.length) marketCache.set(key, { at: Date.now(), data });
