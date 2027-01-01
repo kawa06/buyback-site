@@ -1710,7 +1710,7 @@ tr.memberHit td{background:var(--acc-soft)}
       </div>
       <div id="aSecSalesLabels">
       <h3>販売バーコード（買い取った人ごと）</h3>
-      <p class="mut">販売バーコードは1つの種類の商品で1つだけです。ラベルもその種類で1枚だけ出します。前に買い取った同じ種類がまだ売れ残っている間は、新しく買い取っても発行しません。前の分が販売済みになってから買い取ったときだけ発行します。販売価格が未設定の間は「価格未設定」と印字され、販売サイトで価格を設定して公開した後にレジで読めます。</p>
+      <p class="mut">販売バーコードは1つの種類の商品で1つだけです。ラベルもその種類で1枚だけ出します。前に買い取った同じ種類がまだ売れ残っている間は、新しく買い取っても発行しません。前の分が販売済みになってから買い取ったときだけ発行します。まだ印刷してない種類は「発行が必要」に出ます（同じ種類では1明細だけ）。販売価格が未設定の間は「価格未設定」と印字され、販売サイトで価格を設定して公開した後にレジで読めます。</p>
       <div class="row" style="align-items:center;flex-wrap:wrap">
         <label style="margin:0">ラベルサイズ <select id="salesLabelSize" style="width:auto;margin:0">
           <option value="medium" selected>A4・中（3列）</option>
@@ -13835,6 +13835,7 @@ function salesLabelReasonText(line){
   if(line.labelNeeded)return '発行が必要（この種類で1枚だけ）';
   if(line.labelReason==='issued')return '発行済み（この種類は1枚だけ）';
   if(line.labelReason==='sold-out')return '販売済みのため今は発行不要';
+  if(line.labelDesignatedNumber)return '同じ種類の発行が必要な分は買取番号 '+line.labelDesignatedNumber+' にあります（1種類で1枚だけ）';
   return '同じ種類の在庫が残っているため発行不要';
 }
 function salesLabelLineHtml(app,line,prefix){
