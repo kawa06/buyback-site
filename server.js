@@ -78,10 +78,19 @@ const KINDS = [
   { key: 'raw', label: '素体', storeField: 'storePrice', mailField: 'mailPrice', bulkStoreField: 'storePrice', bulkMailField: 'mailPrice' },
   { key: 'psa10', label: 'PSA10', storeField: 'psaStorePrice', mailField: 'psaMailPrice', bulkStoreField: 'psaStorePrice', bulkMailField: 'psaMailPrice' },
   { key: 'psa9', label: 'PSA9', storeField: 'psa9StorePrice', mailField: 'psa9MailPrice', bulkStoreField: 'psa9StorePrice', bulkMailField: 'psa9MailPrice' },
-  { key: 'psa8', label: 'PSA8以下', storeField: 'psa8StorePrice', mailField: 'psa8MailPrice', bulkStoreField: 'psa8StorePrice', bulkMailField: 'psa8MailPrice' },
+  { key: 'psa8', label: 'PSA8', storeField: 'psa8StorePrice', mailField: 'psa8MailPrice', bulkStoreField: 'psa8StorePrice', bulkMailField: 'psa8MailPrice' },
+  { key: 'psa7', label: 'PSA7', storeField: 'psa7StorePrice', mailField: 'psa7MailPrice', bulkStoreField: 'psa7StorePrice', bulkMailField: 'psa7MailPrice' },
+  { key: 'psa6', label: 'PSA6', storeField: 'psa6StorePrice', mailField: 'psa6MailPrice', bulkStoreField: 'psa6StorePrice', bulkMailField: 'psa6MailPrice' },
+  { key: 'psa5', label: 'PSA5', storeField: 'psa5StorePrice', mailField: 'psa5MailPrice', bulkStoreField: 'psa5StorePrice', bulkMailField: 'psa5MailPrice' },
+  { key: 'psa4', label: 'PSA4', storeField: 'psa4StorePrice', mailField: 'psa4MailPrice', bulkStoreField: 'psa4StorePrice', bulkMailField: 'psa4MailPrice' },
+  { key: 'psa3', label: 'PSA3', storeField: 'psa3StorePrice', mailField: 'psa3MailPrice', bulkStoreField: 'psa3StorePrice', bulkMailField: 'psa3MailPrice' },
+  { key: 'psa2', label: 'PSA2', storeField: 'psa2StorePrice', mailField: 'psa2MailPrice', bulkStoreField: 'psa2StorePrice', bulkMailField: 'psa2MailPrice' },
+  { key: 'psa1', label: 'PSA1', storeField: 'psa1StorePrice', mailField: 'psa1MailPrice', bulkStoreField: 'psa1StorePrice', bulkMailField: 'psa1MailPrice' },
   { key: 'box', label: 'BOX', storeField: 'boxStorePrice', mailField: 'boxMailPrice', bulkStoreField: 'boxStorePrice', bulkMailField: 'boxMailPrice' },
   { key: 'pack', label: 'パック', storeField: 'packStorePrice', mailField: 'packMailPrice', bulkStoreField: 'packStorePrice', bulkMailField: 'packMailPrice' },
   { key: 'sealed', label: '未開封', storeField: 'sealedStorePrice', mailField: 'sealedMailPrice', bulkStoreField: 'sealedStorePrice', bulkMailField: 'sealedMailPrice' },
+  { key: 'supply', label: 'サプライ', storeField: 'supplyStorePrice', mailField: 'supplyMailPrice', bulkStoreField: 'supplyStorePrice', bulkMailField: 'supplyMailPrice' },
+  { key: 'other', label: 'その他', storeField: 'otherStorePrice', mailField: 'otherMailPrice', bulkStoreField: 'otherStorePrice', bulkMailField: 'otherMailPrice' },
 ];
 const KIND_KEYS = KINDS.map((k) => k.key);
 /* 素体以外の種類別価格フィールド一覧（マイグレーション・登録・編集で共通に使う） */
@@ -93,6 +102,69 @@ function kindPrice(card, kind, method) {
   const v = method === 'store' ? card[d.storeField] : card[d.mailField];
   return d.key === 'raw' ? yen(v) : (v == null ? null : yen(v));
 }
+
+/* §276 保証価格と、メルカリで売れた価格から自動で入れる買取価格。
+   保証は候補を開く前に「保証」欄から選べ、保証だけの買取表にも使える。
+   PSAは10・9・8・7・6・5・4・3・2・1を分ける。PSA8以下保証として
+   指定された800円は、分け直したPSA8〜1の初期値にも同じく入れておき、
+   店内価格画面で1つずつ変更できる形にする */
+const GUARANTEE_PRICE_DEFS = [
+  { key: 'ar', label: 'AR保証', kind: 'raw', price: 150 },
+  { key: 'chr', label: 'CHR保証', kind: 'raw', price: 120 },
+  { key: 'sr', label: 'SR保証', kind: 'raw', price: 150 },
+  { key: 'csr', label: 'CSR保証', kind: 'raw', price: 120 },
+  { key: 'sar', label: 'SAR保証', kind: 'raw', price: 300 },
+  { key: 'pack', label: 'パック保証', kind: 'pack', price: 50 },
+  { key: 'box', label: 'BOX保証', kind: 'box', price: 5000 },
+  { key: 'psa10', label: 'PSA10保証', kind: 'psa10', price: 3500 },
+  { key: 'psa9', label: 'PSA9保証', kind: 'psa9', price: 1500 },
+  { key: 'psa8', label: 'PSA8保証', kind: 'psa8', price: 800 },
+  { key: 'psa7', label: 'PSA7保証', kind: 'psa7', price: 800 },
+  { key: 'psa6', label: 'PSA6保証', kind: 'psa6', price: 800 },
+  { key: 'psa5', label: 'PSA5保証', kind: 'psa5', price: 800 },
+  { key: 'psa4', label: 'PSA4保証', kind: 'psa4', price: 800 },
+  { key: 'psa3', label: 'PSA3保証', kind: 'psa3', price: 800 },
+  { key: 'psa2', label: 'PSA2保証', kind: 'psa2', price: 800 },
+  { key: 'psa1', label: 'PSA1保証', kind: 'psa1', price: 800 },
+  { key: 'supply', label: 'サプライ保証', kind: 'supply', price: 50 },
+  { key: 'other', label: 'その他保証', kind: 'other', price: 50 },
+];
+const DEFAULT_AUTO_PRICE_SETTINGS = {
+  enabled: true,
+  goodSales7Min: 1, goodSales30Min: 3,
+  goodLowThreshold: 1000, goodLowDiscountPercent: 20, goodLowMinusYen: 200,
+  goodMidDiscountPercent: 30, goodHighThreshold: 10000, goodHighDiscountPercent: 25,
+  poorLowThreshold: 1000, poorLowFixedYen: 50,
+  poorMidDiscountPercent: 70, poorHighThreshold: 10000, poorHighDiscountPercent: 40,
+  roundingYen: 10, minimumYen: 50,
+};
+function guaranteePricesOf(value) {
+  const src = Array.isArray(value) ? value : [];
+  return GUARANTEE_PRICE_DEFS.map((d) => {
+    const hit = src.find((x) => x && x.key === d.key);
+    const n = hit ? Number(hit.price) : NaN;
+    return { ...d, price: Number.isFinite(n) && n >= 0 && n <= 100000000 ? Math.floor(n) : d.price };
+  });
+}
+function autoPriceSettingsOf(value) {
+  const src = (value && typeof value === 'object' && !Array.isArray(value)) ? value : {};
+  const out = { ...DEFAULT_AUTO_PRICE_SETTINGS, enabled: src.enabled !== false };
+  const limits = {
+    goodSales7Min: [0, 10000], goodSales30Min: [0, 10000],
+    goodLowThreshold: [0, 100000000], goodLowDiscountPercent: [0, 100], goodLowMinusYen: [0, 100000000],
+    goodMidDiscountPercent: [0, 100], goodHighThreshold: [0, 100000000], goodHighDiscountPercent: [0, 100],
+    poorLowThreshold: [0, 100000000], poorLowFixedYen: [0, 100000000],
+    poorMidDiscountPercent: [0, 100], poorHighThreshold: [0, 100000000], poorHighDiscountPercent: [0, 100],
+    roundingYen: [1, 100000], minimumYen: [0, 100000000],
+  };
+  for (const [k, [lo, hi]] of Object.entries(limits)) {
+    const n = Number(src[k]);
+    if (Number.isFinite(n)) out[k] = Math.min(hi, Math.max(lo, Math.floor(n)));
+  }
+  return out;
+}
+function guaranteePricesView() { return guaranteePricesOf(db.settings && db.settings.guaranteePrices); }
+function autoPriceSettingsView() { return autoPriceSettingsOf(db.settings && db.settings.autoPriceSettings); }
 const STATUSES = ['受付済み', '査定中', '査定額提示済み', '承諾済み', '成立・振込待ち', '振込手続き中', '支払い完了', '辞退（返送）', 'キャンセル', '返送済み'];
 const INQUIRY_STATUSES = ['未対応', '対応中', '完了'];
 /* お問い合わせ／店舗発信メッセージの文字数上限（件名・本文）。
@@ -350,6 +422,10 @@ function defaultDB() {
  email: null, // メール通知（Resend）設定。normalizeEmailSettings で補完する（APIキーはサーバー側のみ）
  emailVerifyOnRegister: true, // 会員登録時のメール認証（初期値ON。Resend未設定・無効の間は自動バイパス）
  rankingEnabled: true, // お客様向けランキング表示（初期値ON。OFFでメニュー・ページ・APIを隠す）
+      salesLabelSameKindEnabled: false, // §274 販売バーコードを同じ種類でも発行できるか（初期OFF＝1種類1枚だけ。ONで明細ごとに買取点数分まで）
+      priceAnswerStaffIds: [], // §275 価格を聞かれたときに答えられるスタッフ（オーナー以外。オーナーが設定）
+      guaranteePrices: guaranteePricesOf(null), // §276 保証価格（候補の保証欄・保証だけの買取表。変更可）
+      autoPriceSettings: autoPriceSettingsOf(null), // §276 メルカリで売れた価格から自動で入れる価格の決め方（変更可）
     },
     rankTiers: JSON.parse(JSON.stringify(DEFAULT_RANK_TIERS)),
     cards: [], applications: [], members: [], sessions: [], mailCodes: [], inquiries: [], notices: [], printJobs: [],
@@ -363,6 +439,8 @@ function defaultDB() {
     shelves: [], // 棚（買取在庫の保管場所。店舗管理のみ・公開APIには出さない）
     payroll: { rates: {}, shifts: [], paidMonths: {}, staffRoles: {}, holidays: { added: [], removed: [] }, nightPremium: { enabled: false, percent: 25 } }, // スタッフ給料・勤務記録（オーナーのみ。roles は初回に初期候補を投入）
     shiftSchedule: [], // シフト予定表（ログイン済み全員閲覧可・給料額は含めない）
+    internalPrices: [], // §275 店内価格（表に出さない裏の価格表。管理APIだけ）
+    priceAsks: [], // §275 スタッフが価格を聞く依頼（管理APIだけ）
   };
 }
 
@@ -543,6 +621,33 @@ function loadDB() {
     if (typeof db.settings.emailVerifyOnRegister !== 'boolean') db.settings.emailVerifyOnRegister = true;
     // ランキング表示は後から追加した項目。旧データ・不正値は初期値（表示する）にする
     if (typeof db.settings.rankingEnabled !== 'boolean') db.settings.rankingEnabled = true;
+    // §274 販売バーコード「同じ種類も発行できる」は後から追加。旧データ・不正値は初期値（OFF＝1種類1枚だけ）
+    if (typeof db.settings.salesLabelSameKindEnabled !== 'boolean') db.settings.salesLabelSameKindEnabled = false;
+    // §275 店内価格・価格を聞く依頼は後から追加。旧データには無いので空で補完する
+    if (!Array.isArray(db.settings.priceAnswerStaffIds)) { db.settings.priceAnswerStaffIds = []; migrated = true; }
+    db.settings.priceAnswerStaffIds = [...new Set(db.settings.priceAnswerStaffIds.filter((x) => typeof x === 'string' && x))];
+    db.settings.guaranteePrices = guaranteePricesOf(db.settings.guaranteePrices); // §276 旧データは初期値で補完
+    db.settings.autoPriceSettings = autoPriceSettingsOf(db.settings.autoPriceSettings);
+    if (!Array.isArray(db.internalPrices)) { db.internalPrices = []; migrated = true; }
+    if (!Array.isArray(db.priceAsks)) { db.priceAsks = []; migrated = true; }
+    for (const x of db.internalPrices) {
+      if (!x || typeof x !== 'object') continue;
+      if (typeof x.name !== 'string') x.name = '';
+      if (!KIND_KEYS.includes(x.kind)) x.kind = 'raw';
+      if (!['', '極美品', 'A', 'B', 'C', 'D'].includes(x.grade)) x.grade = '';
+      x.price = Math.max(0, Math.floor(Number(x.price) || 0));
+      if (typeof x.image !== 'string') x.image = '';
+      if (typeof x.note !== 'string') x.note = '';
+    }
+    db.internalPrices = db.internalPrices.filter((x) => x && typeof x.id === 'string' && x.id && x.name.trim());
+    for (const x of db.priceAsks) {
+      if (!x || typeof x !== 'object') continue;
+      if (typeof x.name !== 'string') x.name = '';
+      if (!KIND_KEYS.includes(x.kind)) x.kind = 'raw';
+      if (!['', '極美品', 'A', 'B', 'C', 'D'].includes(x.grade)) x.grade = '';
+      if (!['pending', 'answered', 'closed'].includes(x.status)) x.status = 'pending';
+    }
+    db.priceAsks = db.priceAsks.filter((x) => x && typeof x.id === 'string' && x.id && x.name.trim());
     // ヘッダー表示は後から追加した項目。旧データ・不正値は初期値（ロゴのみ）にする
     if (!['logo', 'logoName', 'name'].includes(db.settings.headerDisplay)) db.settings.headerDisplay = 'logo';
     ensurePendingRegistrations(); // 仮登録（認証コード待ち）の正規化・期限切れ破棄
@@ -690,7 +795,7 @@ function loadDB() {
     db.labelHistory = db.labelHistory.filter((h) => h && ['print', 'reset'].includes(h.type) && Array.isArray(h.items)).slice(-20);
     if (!Array.isArray(db.cards)) db.cards = [];
     for (const c of db.cards) {
-      // 種類別価格（PSA10／PSA9／PSA8以下／BOX／パック／未開封）は後から追加した項目。旧データには無いので
+      // 種類別価格（PSA10〜1／BOX／パック／未開封）は後から追加した項目。旧データには無いので
       // 「未設定＝その種類は受付なし(null)」で補完する。既存の storePrice/mailPrice は素体価格、
       // 既存の psaStorePrice/psaMailPrice はPSA10価格としてそのまま引き継ぐ
       for (const f of KIND_PRICE_FIELDS) if (c[f] === undefined) { c[f] = null; migrated = true; }
@@ -1183,6 +1288,10 @@ function staffForbidden(method,path,actor){
     return true;
   }
   /* 棚：削除はオーナーのみ。閲覧・作成・編集・割当は受付・査定か確定・支払いのどちらか */
+  if(path==='/api/admin/sales-labels/settings') return true; /* §274 同じ種類も発行できる設定の変更はオーナーのみ */
+  /* §275 店内価格・価格を聞く依頼：権限は各APIで判定する（答えられるスタッフは編集・回答可、
+     設定変更だけオーナー。削除もPOSTの形にして答えられるスタッフが使えるようにする） */
+  if(/^\/api\/admin\/(internal-prices|price-asks)(\/|$)/.test(path)) return false;
   if(/^\/api\/admin\/sales-labels(\/|$)/.test(path)) return !(actorHasPerm(actor,'assess')||actorHasPerm(actor,'finalize'));
   if(path==='/api/admin/shelves/delete') return true;
   if(/^\/api\/admin\/shelves(\/|$)/.test(path)) return !(actorHasPerm(actor,'assess')||actorHasPerm(actor,'finalize'));
@@ -1231,15 +1340,22 @@ function needOwner(req,res){
    止めている間：お客様画面はメンテナンス中表示、申込・注文・登録等の
    書き込みは503で止める。管理画面はオーナーだけ入れて解除できる
    （スタッフはログインも管理APIも不可）。データは消えない */
+/* §274 海斗「メンテナンス以外に緊急のなんかがあったときは？」「自分で文かけないじゃん」：
+   見出しも本文もオーナーが自分で書ける形にする（メンテナンス中とは限らない）。
+   停止したまま文言だけ更新もできる（since は最初の停止時刻のまま） */
 function maintenanceState(){
   const m=(db.settings&&db.settings.maintenance)||{};
-  return {enabled:m.enabled===true,message:String(m.message||'ただいまメンテナンス中です。しばらくお待ちください。').slice(0,300),
+  return {enabled:m.enabled===true,
+    title:String(m.title||'メンテナンス中').trim().slice(0,60)||'メンテナンス中',
+    message:String(m.message||'ただいまメンテナンス中です。しばらくお待ちください。').slice(0,1000),
     since:m.since||null};
 }
-function setMaintenance(enabled,message){
+function setMaintenance(enabled,message,title){
+  const cur=maintenanceState();
   db.settings.maintenance={enabled:!!enabled,
-    message:String(message||'ただいまメンテナンス中です。しばらくお待ちください。').slice(0,300),
-    since:enabled?new Date().toISOString():null};
+    title:String(title||cur.title||'メンテナンス中').trim().slice(0,60)||'メンテナンス中',
+    message:String(message||'ただいまメンテナンス中です。しばらくお待ちください。').slice(0,1000),
+    since:enabled?(cur.enabled&&cur.since?cur.since:new Date().toISOString()):null};
   saveDB();
   return maintenanceState();
 }
@@ -2415,7 +2531,7 @@ function buildApplication(body, memberId, channel) {
   });
   for (const f of body.freeItems || []) {
     // リスト外（自由記入）はカード設定が無いため、従来どおり全体設定の税区分で扱う
-    if (f && f.name) items.push({ cardId: null, name: String(f.name), category: 'リスト外', qty: Math.min(999, Math.max(1, parseInt(f.qty, 10) || 1)), unitListPrice: 0, badge: '', bonusPercent: 0, taxMode: taxModeOf(db.settings.taxMode) });
+    if (f && f.name) items.push({ cardId: null, name: String(f.name), category: 'リスト外', qty: Math.min(999, Math.max(1, parseInt(f.qty, 10) || 1)), kind: KIND_KEYS.includes(f.kind) ? f.kind : 'raw', unitListPrice: 0, badge: '', bonusPercent: 0, taxMode: taxModeOf(db.settings.taxMode) }); /* §275 リスト外も種類を持つ */
   }
   if (!items.length && channel !== 'admin-store') return { error: '申込カードがありません' };
   db.settings.appSeq += 1;
@@ -5090,8 +5206,11 @@ route('GET', '/api/admin/maintenance', async (req, res) => {
 route('POST', '/api/admin/maintenance', async (req, res) => {
   if (!needOwner(req, res)) return;
   const b = await readBody(req);
-  const st = setMaintenance(b.enabled === true, b.message);
-  req.adminLogNote = st.enabled ? 'サイトをメンテナンス停止（' + st.message.slice(0, 40) + '）' : 'メンテナンス停止を解除';
+  const wasEnabled = maintenanceState().enabled;
+  const st = setMaintenance(b.enabled === true, b.message, b.title);
+  req.adminLogNote = st.enabled
+    ? (wasEnabled ? '緊急停止の文言を更新（' : 'サイトを緊急停止（') + st.title + '：' + st.message.slice(0, 40) + '）'
+    : '緊急停止を解除';
   send(res, 200, { ok: true, maintenance: st });
 });
 route('POST', '/api/admin/security/force-logout', async (req, res) => {
@@ -5117,6 +5236,7 @@ route('DELETE', '/api/admin/staff/:id', async (req, res, p) => {
   const st = ensureStaffAccounts().find((x) => x.id === p.id);
   if (!st) return send(res, 404, { ok: false, error: 'スタッフが見つかりません' });
   db.staffAccounts = db.staffAccounts.filter((x) => x.id !== st.id);
+  if (db.settings && Array.isArray(db.settings.priceAnswerStaffIds)) db.settings.priceAnswerStaffIds = db.settings.priceAnswerStaffIds.filter((id) => id !== st.id); /* §275 */
   ensureAdminDevices(); db.adminKnownDevices = db.adminKnownDevices.filter((d) => d.actorKey !== st.id);
   db.sessions = db.sessions.filter((x) => !(x.kind === 'admin' && x.ownerId === st.id));
   req.adminLogNote = 'スタッフ削除「' + st.name + '」（操作ログは保持）';
@@ -5169,6 +5289,9 @@ route('POST', '/api/admin/transfer-reset', async (req, res) => {
   deleteUploadFile(db.settings.shopIcon); db.settings.shopIcon = ''; deleteUploadFile(db.settings.shopIconSquare); db.settings.shopIconSquare = ''; deleteUploadFile(db.settings.shopIconSquareAdmin); db.settings.shopIconSquareAdmin = '';
   db.settings.shopName = 'カードショップ'; db.settings.quickSheetShopName = true;
   db.settings.address = ''; db.settings.hours = ''; db.settings.permitNumber = ''; db.settings.shippingAddress = ''; db.settings.invoiceNumber = '';
+  db.settings.salesLabelSameKindEnabled = false; // §274 販売バーコードも初期値（1種類1枚だけ）に戻す
+  db.internalPrices = []; db.priceAsks = []; db.settings.priceAnswerStaffIds = []; // §275 店内価格・価格の依頼も次の所有者に残さない
+  db.settings.guaranteePrices = guaranteePricesOf(null); db.settings.autoPriceSettings = autoPriceSettingsOf(null); // §276 保証・自動価格も初期値に戻す
   db.settings.taxMode = 'incl'; // 価格表示もデフォルト（消費税込み）に戻す
   db.settings.headerDisplay = 'logo'; // ヘッダー表示も初期値（ロゴのみ）に戻す（複製用リセットでは設定として残す）
   db.settings.rankingEnabled = true; // ランキング表示も初期値（表示する）に戻す。会員のニックネーム・非表示設定は会員データと一緒に扱う（全消去で消え、データ保持では残る）
@@ -5263,6 +5386,7 @@ route('POST', '/api/admin/duplicate-reset', async (req, res) => {
   db.rankTiers = normalizeRankTiers(db.rankTiers); // 段階・名前・条件・アップ率・特典・アイコンを保持
   db.settings.taxMode = taxModeOf(db.settings.taxMode);
   db.settings.rankingEnabled = db.settings.rankingEnabled !== false;
+  db.settings.salesLabelSameKindEnabled = db.settings.salesLabelSameKindEnabled === true; // §274 型になる設定として残す
   db.settings.label72295 = normalizeLabel72295(db.settings.label72295);
   db.settings.emailVerifyOnRegister = db.settings.emailVerifyOnRegister !== false;
   const emailBefore = normalizeEmailSettings();
@@ -5293,6 +5417,7 @@ route('POST', '/api/admin/duplicate-reset', async (req, res) => {
   db.cards = []; db.applications = []; db.inquiries = []; db.notices = [];
   db.cashEntries = []; // レジ現金の記録は店舗固有のため消去（金種入力のON/OFF設定は型として残す）
   db.shelves = []; db.payroll = { rates: {}, shifts: [], paidMonths: {}, staffRoles: {}, holidays: { added: [], removed: [] }, nightPremium: { enabled: false, percent: 25 } }; db.shiftSchedule = []; // 棚・給料・シフト記録も店舗固有のため消去（申込も消えるので割当も一緒に消える）
+  db.internalPrices = []; db.priceAsks = []; db.settings.priceAnswerStaffIds = []; // §275 店内価格は店舗固有のため複製先へ残さない
   db.labelHistory = []; // ラベル印刷履歴（カード側の印刷記録もカード消去で消える）
   db.pendingRegistrations = [];
   db.sessions = []; // 管理・会員とも全セッション無効化
@@ -5386,6 +5511,7 @@ function selectiveDeleteCounts() {
     { key: 'notices', label: 'お知らせ', note: '公開中・下書きを含む全てのお知らせ', count: db.notices.length },
     { key: 'emailLog', label: 'メール送信ログ', note: '送信ログだけを消します（メール設定は残ります）', count: (db.emailLog || []).length },
     { key: 'cashEntries', label: 'レジ現金の記録', note: '買取支払い・補充・引き出しの金種記録を消します（残高は0に戻ります。設定は残ります）', count: (db.cashEntries || []).length },
+    { key: 'internalPrices', label: '店内価格・価格の依頼', note: '表に出ない店内価格と、価格を聞く依頼を消します（答えられるスタッフの設定は残ります）', count: (db.internalPrices || []).length + (db.priceAsks || []).length },
     { key: 'members', label: '会員（お客様）', note: '退会済み記録・仮登録・ポイント台帳・いいねも含みます。残る申込・メッセージの連絡先は匿名化されます', count: db.members.length },
   ];
 }
@@ -5421,7 +5547,7 @@ route('POST', '/api/admin/selective-delete', async (req, res) => {
   /* 実行順：ラベル履歴→カード→申込→本人確認画像→メッセージ→お知らせ→メールログ→会員。
      カードの受付終了判定は申込の上限集計に依存するため申込より先に、
      会員は申込・メッセージの匿名化対象を確定させるため最後に処理する */
-  const order = ['labelHistory', 'recordPrintHistory', 'cardsInactive', 'cardsAll', 'applicationsFinished', 'applicationsAll', 'idImages', 'messages', 'notices', 'emailLog', 'cashEntries', 'members'];
+  const order = ['labelHistory', 'recordPrintHistory', 'cardsInactive', 'cardsAll', 'applicationsFinished', 'applicationsAll', 'idImages', 'messages', 'notices', 'emailLog', 'cashEntries', 'internalPrices', 'members'];
   for (const key of order) {
     if (!selected.includes(key)) continue;
     if (key === 'labelHistory') {
@@ -5477,6 +5603,9 @@ route('POST', '/api/admin/selective-delete', async (req, res) => {
     } else if (key === 'cashEntries') {
       deleted[key] = (db.cashEntries || []).length;
       db.cashEntries = [];
+    } else if (key === 'internalPrices') {
+      deleted[key] = (db.internalPrices || []).length + (db.priceAsks || []).length;
+      db.internalPrices = []; db.priceAsks = [];
     } else if (key === 'members') {
       /* 退会処理と同じ匿名化を、残る申込・メッセージへ適用してから会員を消す。
          セッション・仮登録・本人確認画像・口座情報・ポイント台帳も一緒に消す */
@@ -5517,7 +5646,7 @@ route('POST', '/api/admin/selective-delete', async (req, res) => {
    閲覧・作成・編集・割当は受付・査定か確定・支払いのどちらかの権限がある
    スタッフとオーナー。削除はオーナーのみ（staffForbidden 側でも止める）。
    公開API・お客様画面・overview には出さない */
-const SHELF_CATEGORIES = ['PSA', '素体', 'パック', 'BOX', '未開封', 'その他'];
+const SHELF_CATEGORIES = ['PSA', '素体', 'パック', 'BOX', '未開封', 'サプライ', 'その他']; /* §276 */
 function ensureShelves() { if (!Array.isArray(db.shelves)) db.shelves = []; return db.shelves; }
 function shelfPermOk(actor) { return !!actor && (actor.role === 'owner' || actorHasPerm(actor, 'assess') || actorHasPerm(actor, 'finalize')); }
 function needShelfPerm(req, res) {
@@ -5691,6 +5820,13 @@ route('GET', '/api/admin/shelves/items', async (req, res) => {
 function salesLabelPrintedQty(x) {
   return Math.max(0, Math.floor(Number(x && x.salesLabelPrintedQty) || 0));
 }
+/* §274 海斗「同じ種類のバーコードも発行できる設定も追加しておいて」。
+   初期OFF＝§271のまま1種類1枚だけ。ONにすると同じ種類でも明細ごとに、
+   買取点数分まで発行できる（前に買い取った同じ種類が売れ残っていても出す）。
+   バーコード番号自体は販売側の同じ商品の番号のまま（番号は増えない） */
+function salesLabelSameKindEnabled() {
+  return !!(db.settings && db.settings.salesLabelSameKindEnabled === true);
+}
 function salesLabelPaidLines(linkKey) {
   const out = [];
   for (const app of db.applications) {
@@ -5719,6 +5855,14 @@ function salesLabelNeedOf(app, x, idx) {
   const linkKey = linkKeyForLine(app, x);
   const mirror = db.linkStockMirror.find((r) => r.linkKey === linkKey) || null;
   if (!mirror || !mirror.barcode) return { needed: true, reason: 'waiting', mirror, linkKey };
+  if (salesLabelSameKindEnabled()) {
+    /* §274 ON：この明細の未印刷分（買取点数−印刷済み）がそのまま発行が必要。
+       同じ種類の在庫が残っているか・販売済みかでは止めない */
+    const restQty = Math.max(0, assessBuyQty(x) - salesLabelPrintedQty(x));
+    return restQty > 0
+      ? { needed: true, reason: 'issue', mirror, linkKey }
+      : { needed: false, reason: 'issued', mirror, linkKey };
+  }
   const lines = salesLabelPaidLines(linkKey);
   const stock = Math.max(0, Math.floor(Number(mirror.stock) || 0));
   const designatedOf = (o) => (o ? { applicationId: o.app.id, number: o.number || '' } : null);
@@ -5768,8 +5912,11 @@ function salesLabelLineView(app, x, idx) {
   return {
     itemIndex: idx, name: baseName, kind: item.kind || '', kindLabel, grade,
     labelName: (mirror && mirror.name) || (baseName + (kindLabel && kindLabel !== '素体' ? ' ' + kindLabel : '') + (grade ? ' 状態' + grade : '')),
-    qty, printedQty: salesLabelPrintedQty(x) > 0 ? 1 : 0,
-    remainingQty: need.needed ? 1 : 0, /* §271 1種類で1枚だけ */
+    qty, printedQty: salesLabelPrintedQty(x),
+    /* §271 OFFは1種類で1枚だけ。§274 ONはこの明細の未印刷分（買取点数−印刷済み） */
+    remainingQty: salesLabelSameKindEnabled()
+      ? Math.max(0, qty - salesLabelPrintedQty(x))
+      : (need.needed ? 1 : 0),
     labelNeeded: need.needed, labelReason: need.reason,
     labelDesignatedNumber: need.designated ? need.designated.number : '', /* §273 発行が必要な分が別の買取にあるとき、その買取番号 */
     printedAt: x.salesLabelPrintedAt || null,
@@ -5795,7 +5942,7 @@ function salesLabelApplicationView(app) {
     method: app.method || '', channel: app.channel || '', quickBuyback: !!app.quickBuyback,
     paidAt: app.paidAt || null, createdAt: app.createdAt || null,
     totalQty, printedQty,
-    remainingQty: lines.reduce((n, l) => n + l.remainingQty, 0), /* §271 発行が必要な種類数 */
+    remainingQty: lines.reduce((n, l) => n + l.remainingQty, 0), /* §271 発行が必要な種類数（§274 ONでは枚数） */
     readyQty: lines.filter((l) => l.ready && l.labelNeeded).length,
     lines,
   };
@@ -5806,8 +5953,9 @@ function needSalesLabelPerm(req, res) {
   if (!shelfPermOk(a)) { send(res, 403, { ok: false, error: '販売バーコードは受付・査定か確定・支払いの権限が必要です' }); return null; }
   req.adminActor = a; return a;
 }
-/* 選択（items:[{itemIndex,qty}]）の検証。§271 1種類で1枚だけなので qty は1だけ。
+/* 選択（items:[{itemIndex,qty}]）の検証。§271 初期OFFは1種類で1枚だけなので qty は1だけ、
    同じ種類（同じバーコード）を2明細分選ぶこともできない。
+   §274 ONでは同じ種類でも明細ごとに買取点数分まで選べる。
    発行不要の種類も、ラベルを無くしたときの再発行として明示的に選べば出せる
    （初期選択には入らない）。エラー時は {error}、成功時は [{x,idx,qty,line}] */
 function parseSalesLabelSelection(app, items) {
@@ -5824,27 +5972,36 @@ function parseSalesLabelSelection(app, items) {
     if (!x || assessBuyQty(x) <= 0) return { error: '買取していない明細が含まれています' };
     if (seen.has(idx)) return { error: '同じ明細が重複しています' };
     seen.add(idx);
-    if (qty !== 1) {
+    const sameKind = salesLabelSameKindEnabled();
+    if (!Number.isInteger(qty) || qty < 1) {
+      return { error: '販売バーコードの枚数が不正です（' + (x.name || '') + '）' };
+    }
+    if (!sameKind && qty !== 1) {
       return { error: '販売バーコードは1つの種類で1枚だけです（' + (x.name || '') + '）' };
+    }
+    if (sameKind && qty > assessBuyQty(x)) {
+      return { error: '販売バーコードは買取点数（' + assessBuyQty(x) + '点）までです（' + (x.name || '') + '）' };
     }
     const line = salesLabelLineView(app, x, idx);
     if (!line.ready) return { error: '「' + line.labelName + '」の販売バーコードがまだ届いていません（在庫連携の反映待ちです）' };
-    if (seenBarcode.has(line.barcode)) return { error: '同じ種類の販売バーコードが重複しています（1つの種類で1枚だけです）' };
+    if (!sameKind && seenBarcode.has(line.barcode)) return { error: '同じ種類の販売バーコードが重複しています（1つの種類で1枚だけです）' };
     seenBarcode.add(line.barcode);
-    out.push({ x, idx, qty: 1, line });
+    out.push({ x, idx, qty, line });
   }
-  if (out.length > 200) return { error: '一度に出せるラベルは200枚までです（分けて出してください）' };
-  return { selection: out, total: out.length };
+  const total = out.reduce((n, o) => n + o.qty, 0);
+  if (total > 200) return { error: '一度に出せるラベルは200枚までです（分けて出してください）' };
+  return { selection: out, total };
 }
 function markSalesLabelsPrinted(app, selection) {
   const now = new Date().toISOString();
   for (const o of selection) {
-    o.x.salesLabelPrintedQty = Math.max(1, salesLabelPrintedQty(o.x));
+    o.x.salesLabelPrintedQty = salesLabelPrintedQty(o.x) + Math.max(1, Math.floor(Number(o.qty) || 1)); /* §274 出した枚数分を積む */
     o.x.salesLabelPrintedAt = now;
   }
 }
 route('GET', '/api/admin/sales-labels', async (req, res) => {
-  if (!needSalesLabelPerm(req, res)) return;
+  const actor = needSalesLabelPerm(req, res);
+  if (!actor) return;
   const q = new URL(req.url, 'http://localhost').searchParams;
   const applicationId = q.get('applicationId') || '';
   const L = linkSettings();
@@ -5852,7 +6009,7 @@ route('GET', '/api/admin/sales-labels', async (req, res) => {
   if (applicationId) {
     const app = db.applications.find((a) => a.id === applicationId);
     if (!app) return send(res, 404, { ok: false, error: '申込が見つかりません' });
-    return send(res, 200, { ok: true, linkReady, application: salesLabelApplicationView(app) });
+    return send(res, 200, { ok: true, linkReady, sameKindEnabled: salesLabelSameKindEnabled(), canChangeSetting: actor.role === 'owner', application: salesLabelApplicationView(app) });
   }
   const views = db.applications
     .filter((a) => a.status === '支払い完了' && (a.assessmentItems || []).some((x) => assessBuyQty(x) > 0))
@@ -5861,7 +6018,17 @@ route('GET', '/api/admin/sales-labels', async (req, res) => {
   /* 直近100件に加え、発行が必要なまま残っている古い分も落とさない（§271） */
   const apps = views.slice(0, 100);
   for (const v of views.slice(100)) if (v.remainingQty > 0) apps.push(v);
-  send(res, 200, { ok: true, linkReady, applications: apps });
+  send(res, 200, { ok: true, linkReady, sameKindEnabled: salesLabelSameKindEnabled(), canChangeSetting: actor.role === 'owner', applications: apps });
+});
+/* §274 同じ種類も発行できる設定（オーナーのみ。販売バーコード画面の上部と店舗情報の両方から変えられる） */
+route('POST', '/api/admin/sales-labels/settings', async (req, res) => {
+  if (!needOwner(req, res)) return;
+  const b = await readBody(req);
+  if (typeof b.sameKindEnabled !== 'boolean') return send(res, 400, { ok: false, error: '設定の指定が不正です' });
+  db.settings.salesLabelSameKindEnabled = b.sameKindEnabled;
+  req.adminLogNote = '販売バーコード「同じ種類も発行できる」を' + (b.sameKindEnabled ? 'ON' : 'OFF（1種類1枚だけ）') + 'にした';
+  saveDB();
+  send(res, 200, { ok: true, sameKindEnabled: salesLabelSameKindEnabled() });
 });
 route('POST', '/api/admin/sales-labels/mark-printed', async (req, res) => {
   if (!needSalesLabelPerm(req, res)) return;
@@ -7587,6 +7754,371 @@ route('POST', '/api/admin/applications/:id/messages', async (req, res, p) => {
   });
   send(res, 200, { ok: true, number: t.number, inquiry: inquiryView(t) });
 });
+
+/* ---- 店内価格（裏の価格表）と価格を聞く依頼（§275） ----
+   海斗「表には出ないで、店の裏だけでこれは何円って決めれるようにしたい。
+   その同じ商品を押したら値段がそれになる。かぶってるやつはその商品の
+   値段をつける時になんか出る。スタッフがこのカードの価格分からないと
+   なった場合オーナーに何円にしたらいいかボタンひとつで聞けて、オーナーは
+   何円か書けるように。オーナー以外も設定で増やせるように」
+   店内価格は管理APIだけに置き、公開API・お客様画面・買取表・登録カードの
+   公開価格には一切出さない。使うのは買取の入力（ちょっとだけ買取・査定・
+   連続撮影）の候補で、押したらその金額が査定額に入る。
+   かぶり判定：名前（かな・濁点・記号の違いを無視）＋種類が同じで、状態が
+   同じか、どちらかが状態指定なしのとき「かぶっている」とする。
+   価格を決められるのはオーナーと、設定で増やしたスタッフだけ。
+   使う（見る・候補で入れる・聞く）のは受付・査定／確定・支払い／
+   カード管理／買取表作成のどれかがあるスタッフと、答えられるスタッフ */
+const PRICE_GRADES = ['', '極美品', 'A', 'B', 'C', 'D'];
+function priceNameNorm(v) {
+  return String(v == null ? '' : v).normalize('NFKC').toLowerCase()
+    .replace(/[ぁ-ん]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) + 0x60))
+    .normalize('NFD').replace(/[\u3099\u309a]/g, '').normalize('NFC')
+    .replace(/ー/g, 'ウ')
+    .replace(/[ァィゥェォッャュョヮヵヶ]/g, (ch) => 'アイウエオツヤユヨワカケ'['ァィゥェォッャュョヮヵヶ'.indexOf(ch)])
+    .replace(/[^\p{L}\p{N}]/gu, '');
+}
+function ensureInternalPrices() {
+  if (!Array.isArray(db.internalPrices)) db.internalPrices = [];
+  if (!Array.isArray(db.priceAsks)) db.priceAsks = [];
+  if (!db.settings || typeof db.settings !== 'object') db.settings = {};
+  if (!Array.isArray(db.settings.priceAnswerStaffIds)) db.settings.priceAnswerStaffIds = [];
+  return db.internalPrices;
+}
+function priceAnswerStaffIds() {
+  ensureInternalPrices();
+  const live = new Set(ensureStaffAccounts()
+    .filter((x) => x.enabled !== false && !staffRetired(x)).map((x) => x.id));
+  return [...new Set(db.settings.priceAnswerStaffIds.filter((id) => live.has(id)))];
+}
+function canDecidePrice(actor) {
+  if (!actor) return false;
+  if (actor.role === 'owner') return true;
+  return priceAnswerStaffIds().includes(actor.id);
+}
+function canUseInternalPrice(actor) {
+  if (!actor) return false;
+  if (canDecidePrice(actor)) return true;
+  return ['assess', 'finalize', 'cards', 'pricesheet'].some((k) => actorHasPerm(actor, k));
+}
+function priceRespondersView() {
+  const ids = new Set(priceAnswerStaffIds());
+  return [{ id: 'owner', name: 'オーナー' },
+    ...ensureStaffAccounts().filter((x) => ids.has(x.id)).map((x) => ({ id: x.id, name: x.name }))];
+}
+function internalPriceImage(v) {
+  const s = String(v == null ? '' : v).trim();
+  if (/^\/uploads\/[A-Za-z0-9._-]+$/.test(s)) return s;
+  if (/^https:\/\/(cdn\.snkrdunk\.com|static\.mercdn\.net)\//.test(s)) return s; /* §247 候補の画像 */
+  return '';
+}
+function parseInternalPriceInput(b) {
+  const o = (b && typeof b === 'object') ? b : {};
+  const name = String(o.name || '').replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, 200);
+  if (!name) return { error: '商品名を入力してください' };
+  const kind = KIND_KEYS.includes(o.kind) ? o.kind : 'raw';
+  const grade = PRICE_GRADES.includes(o.grade) ? o.grade : '';
+  const priceRaw = String(o.price == null ? '' : o.price).replace(/[０-９]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0)).replace(/[,，円\s]/g, '');
+  if (!/^\d+$/.test(priceRaw)) return { error: '価格は0円以上の整数で入力してください' };
+  const price = Math.floor(Number(priceRaw));
+  if (!Number.isFinite(price) || price < 0 || price > 100000000) return { error: '価格が大きすぎます' };
+  return { value: { name, kind, grade, price, image: internalPriceImage(o.image),
+    note: String(o.note || '').trim().slice(0, 300) } };
+}
+function internalPriceOverlap(a, b) {
+  if (!a || !b) return false;
+  if (priceNameNorm(a.name) !== priceNameNorm(b.name)) return false;
+  if ((a.kind || 'raw') !== (b.kind || 'raw')) return false;
+  const ga = a.grade || '', gb = b.grade || '';
+  return ga === gb || !ga || !gb;
+}
+function internalPriceExact(a, b) {
+  return !!a && !!b && priceNameNorm(a.name) === priceNameNorm(b.name)
+    && (a.kind || 'raw') === (b.kind || 'raw') && (a.grade || '') === (b.grade || '');
+}
+function internalPriceDuplicates(value, excludeId) {
+  return ensureInternalPrices()
+    .filter((x) => x.id !== excludeId && internalPriceOverlap(x, value))
+    .map(internalPriceView);
+}
+function internalPriceView(x) {
+  const dupCount = ensureInternalPrices()
+    .filter((y) => y.id !== x.id && internalPriceOverlap(x, y)).length;
+  return { id: x.id, name: x.name, kind: x.kind || 'raw', grade: x.grade || '',
+    price: Math.max(0, Math.floor(Number(x.price) || 0)), image: x.image || '', note: x.note || '',
+    duplicateCount: dupCount,
+    createdByName: x.createdByName || '', updatedByName: x.updatedByName || '',
+    createdAt: x.createdAt || '', updatedAt: x.updatedAt || '' };
+}
+function priceAskView(x) {
+  return { id: x.id, name: x.name, kind: x.kind || 'raw', grade: x.grade || '',
+    image: x.image || '', note: x.note || '', context: x.context || '',
+    status: x.status, askedById: x.askedById || '', askedByName: x.askedByName || '',
+    askedAt: x.askedAt || '', answerPrice: x.answerPrice == null ? null : x.answerPrice,
+    answerNote: x.answerNote || '', answeredByName: x.answeredByName || '',
+    answeredAt: x.answeredAt || '', internalPriceId: x.internalPriceId || '',
+    seenByAskerAt: x.seenByAskerAt || null, closedAt: x.closedAt || null };
+}
+function internalPriceStateView(actor) {
+  const canUse = canUseInternalPrice(actor);
+  const decider = canDecidePrice(actor);
+  const asks = ensureInternalPrices() && db.priceAsks
+    .slice().sort((a, b) => String(b.askedAt || '').localeCompare(String(a.askedAt || '')));
+  const pending = asks.filter((x) => x.status === 'pending');
+  const visibleAsks = !canUse ? [] : asks.filter((x) => x.status === 'pending'
+    || x.askedById === actor.id || decider).slice(0, 100);
+  /* 未回答は古い順に出す（待たせている順） */
+  visibleAsks.sort((a, b) => (a.status === 'pending' ? 0 : 1) - (b.status === 'pending' ? 0 : 1)
+    || (a.status === 'pending'
+      ? String(a.askedAt || '').localeCompare(String(b.askedAt || ''))
+      : String(b.askedAt || '').localeCompare(String(a.askedAt || ''))));
+  const myAnsweredUnseen = asks.filter((x) => x.status === 'answered'
+    && x.askedById === actor.id && !x.seenByAskerAt).length;
+  return {
+    canUse, canDecide: decider, isOwner: actor.role === 'owner',
+    internalPrices: canUse ? ensureInternalPrices().map(internalPriceView)
+      .sort((a, b) => priceNameNorm(a.name).localeCompare(priceNameNorm(b.name), 'ja')
+        || String(a.kind).localeCompare(String(b.kind))) : [],
+    priceAsks: visibleAsks.map(priceAskView),
+    pendingAskCount: decider ? pending.length : 0,
+    myPendingAskCount: pending.filter((x) => x.askedById === actor.id).length,
+    myAnsweredUnseenCount: myAnsweredUnseen,
+    responders: canUse ? priceRespondersView() : [],
+    guaranteePrices: canUse ? guaranteePricesView() : [], /* §276 */
+    autoPriceSettings: canUse ? autoPriceSettingsView() : null,
+    priceAnswerStaffIds: actor.role === 'owner' ? priceAnswerStaffIds() : [],
+    staffOptions: actor.role === 'owner'
+      ? ensureStaffAccounts().map((x) => ({ id: x.id, name: x.name,
+          enabled: x.enabled !== false, retired: staffRetired(x) })) : [],
+  };
+}
+function needInternalPriceUse(req, res) {
+  const a = adminActorOf(req);
+  if (!a) { send(res, 401, { ok: false, error: '管理ログインが必要です' }); return null; }
+  if (!canUseInternalPrice(a)) {
+    send(res, 403, { ok: false, error: '店内価格は受付・査定／確定・支払い／カード管理／買取表作成の権限か、価格を答えられる設定が必要です' });
+    return null;
+  }
+  req.adminActor = a; return a;
+}
+function needPriceDecider(req, res) {
+  const a = adminActorOf(req);
+  if (!a) { send(res, 401, { ok: false, error: '管理ログインが必要です' }); return null; }
+  if (!canDecidePrice(a)) {
+    send(res, 403, { ok: false, error: '価格を決められるのはオーナーと、設定で増やしたスタッフだけです' });
+    return null;
+  }
+  req.adminActor = a; return a;
+}
+route('GET', '/api/admin/internal-prices', async (req, res) => {
+  const actor = needInternalPriceUse(req, res);
+  if (!actor) return;
+  send(res, 200, { ok: true, ...internalPriceStateView(actor) });
+});
+/* 答えられるスタッフの設定（オーナーのみ。オーナーは常に入る） */
+route('POST', '/api/admin/internal-prices/settings', async (req, res) => {
+  const actor = needOwner(req, res);
+  if (!actor) return;
+  const b = await readBody(req);
+  if (!Array.isArray(b.priceAnswerStaffIds)) return send(res, 400, { ok: false, error: '設定の指定が不正です' });
+  const live = new Map(ensureStaffAccounts()
+    .filter((x) => x.enabled !== false && !staffRetired(x)).map((x) => [x.id, x]));
+  const ids = [...new Set(b.priceAnswerStaffIds.map((x) => String(x || '')))];
+  const unknown = ids.filter((id) => !live.has(id));
+  if (unknown.length) return send(res, 400, { ok: false, error: '答えられるスタッフにできない人が含まれています（無効・退職・削除済み）' });
+  ensureInternalPrices();
+  db.settings.priceAnswerStaffIds = ids;
+  req.adminLogNote = '価格を答えられるスタッフを設定（オーナー' + (ids.length
+    ? '＋' + ids.map((id) => live.get(id).name).join('・') : 'だけ') + '）';
+  saveDB();
+  send(res, 200, { ok: true, ...internalPriceStateView(actor) });
+});
+/* §276 保証価格・自動価格の決め方（価格を決められる人だけ変更可） */
+route('POST', '/api/admin/internal-prices/price-settings', async (req, res) => {
+  const actor = needPriceDecider(req, res);
+  if (!actor) return;
+  const b = await readBody(req);
+  if (!Array.isArray(b.guaranteePrices) || !b.autoPriceSettings || typeof b.autoPriceSettings !== 'object') {
+    return send(res, 400, { ok: false, error: '保証価格・自動価格の設定が不正です' });
+  }
+  for (const x of b.guaranteePrices) {
+    if (!x || !GUARANTEE_PRICE_DEFS.some((d) => d.key === x.key)
+      || !Number.isInteger(Number(x.price)) || Number(x.price) < 0 || Number(x.price) > 100000000) {
+      return send(res, 400, { ok: false, error: '保証価格は0円以上の整数で入力してください' });
+    }
+  }
+  ensureInternalPrices();
+  db.settings.guaranteePrices = guaranteePricesOf(b.guaranteePrices);
+  db.settings.autoPriceSettings = autoPriceSettingsOf(b.autoPriceSettings);
+  req.adminLogNote = '保証価格・自動価格の設定を変更';
+  saveDB();
+  send(res, 200, { ok: true, ...internalPriceStateView(actor) });
+});
+route('POST', '/api/admin/internal-prices', async (req, res) => {
+  const actor = needPriceDecider(req, res);
+  if (!actor) return;
+  const b = await readBody(req);
+  const parsed = parseInternalPriceInput(b);
+  if (parsed.error) return send(res, 400, { ok: false, error: parsed.error });
+  const v = parsed.value;
+  const dups = internalPriceDuplicates(v, '');
+  const exact = dups.find((x) => internalPriceExact(x, v));
+  if (exact && b.updateExisting !== true) {
+    return send(res, 409, { ok: false, code: 'internal-price-duplicate',
+      error: '同じ商品の店内価格が既にあります（' + exact.name + '／' + exact.price + '円）。その価格を書き換えますか？',
+      duplicates: dups, exact });
+  }
+  if (dups.length && !exact && b.force !== true) {
+    return send(res, 409, { ok: false, code: 'internal-price-overlap',
+      error: 'かぶっている店内価格があります。状態の指定が重なるため、候補で両方出ます。このまま追加しますか？',
+      duplicates: dups });
+  }
+  const now = new Date().toISOString();
+  let rec;
+  if (exact) {
+    rec = ensureInternalPrices().find((x) => x.id === exact.id);
+    Object.assign(rec, v, { updatedById: actor.id, updatedByName: actor.name, updatedAt: now });
+    req.adminLogNote = '店内価格を変更「' + v.name + '」' + v.price + '円';
+  } else {
+    rec = { id: uid(), ...v, createdById: actor.id, createdByName: actor.name,
+      updatedById: actor.id, updatedByName: actor.name, createdAt: now, updatedAt: now };
+    ensureInternalPrices().push(rec);
+    req.adminLogNote = '店内価格を追加「' + v.name + '」' + v.price + '円';
+  }
+  saveDB();
+  send(res, 200, { ok: true, internalPrice: internalPriceView(rec), duplicates: dups,
+    ...internalPriceStateView(actor) });
+});
+route('POST', '/api/admin/internal-prices/:id/delete', async (req, res, p) => {
+  const actor = needPriceDecider(req, res);
+  if (!actor) return;
+  const rec = ensureInternalPrices().find((x) => x.id === p.id);
+  if (!rec) return send(res, 404, { ok: false, error: '店内価格が見つかりません' });
+  db.internalPrices = db.internalPrices.filter((x) => x.id !== rec.id);
+  req.adminLogNote = '店内価格を削除「' + rec.name + '」' + rec.price + '円';
+  saveDB();
+  send(res, 200, { ok: true, ...internalPriceStateView(actor) });
+});
+route('POST', '/api/admin/internal-prices/:id', async (req, res, p) => {
+  const actor = needPriceDecider(req, res);
+  if (!actor) return;
+  const rec = ensureInternalPrices().find((x) => x.id === p.id);
+  if (!rec) return send(res, 404, { ok: false, error: '店内価格が見つかりません' });
+  const b = await readBody(req);
+  const parsed = parseInternalPriceInput(b);
+  if (parsed.error) return send(res, 400, { ok: false, error: parsed.error });
+  const v = parsed.value;
+  const dups = internalPriceDuplicates(v, rec.id);
+  if (dups.length && b.force !== true) {
+    const exact = dups.find((x) => internalPriceExact(x, v));
+    return send(res, 409, { ok: false, code: exact ? 'internal-price-duplicate' : 'internal-price-overlap',
+      error: exact
+        ? '同じ商品の店内価格が既にあります（' + exact.name + '／' + exact.price + '円）。かぶったまま保存しますか？'
+        : 'かぶっている店内価格があります。状態の指定が重なるため、候補で両方出ます。このまま保存しますか？',
+      duplicates: dups, exact: exact || null });
+  }
+  Object.assign(rec, v, { updatedById: actor.id, updatedByName: actor.name,
+    updatedAt: new Date().toISOString() });
+  req.adminLogNote = '店内価格を変更「' + v.name + '」' + v.price + '円';
+  saveDB();
+  send(res, 200, { ok: true, internalPrice: internalPriceView(rec), duplicates: dups,
+    ...internalPriceStateView(actor) });
+});
+/* スタッフがボタンひとつで聞く。同じ人が同じ商品を聞き直したら新しい依頼を作らない。
+   既に店内価格がある商品は、その価格を返して聞かずに済む形にする */
+route('POST', '/api/admin/price-asks', async (req, res) => {
+  const actor = needInternalPriceUse(req, res);
+  if (!actor) return;
+  const b = await readBody(req);
+  const name = String(b.name || '').replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, 200);
+  if (!name) return send(res, 400, { ok: false, error: '商品名を入力してから聞いてください' });
+  const kind = KIND_KEYS.includes(b.kind) ? b.kind : 'raw';
+  const grade = PRICE_GRADES.includes(b.grade) ? b.grade : '';
+  const probe = { name, kind, grade };
+  const existing = ensureInternalPrices().find((x) => internalPriceExact(x, probe))
+    || ensureInternalPrices().find((x) => internalPriceOverlap(x, probe) && !(x.grade || ''));
+  if (existing && b.force !== true) {
+    return send(res, 200, { ok: true, alreadyPriced: true,
+      internalPrice: internalPriceView(existing), ...internalPriceStateView(actor) });
+  }
+  const dupAsk = db.priceAsks.find((x) => x.status === 'pending'
+    && x.askedById === actor.id && internalPriceExact(x, probe));
+  if (dupAsk) {
+    return send(res, 200, { ok: true, duplicate: true, priceAsk: priceAskView(dupAsk),
+      ...internalPriceStateView(actor) });
+  }
+  const now = new Date().toISOString();
+  const ask = { id: uid(), name, kind, grade, image: internalPriceImage(b.image),
+    note: String(b.note || '').trim().slice(0, 300),
+    context: String(b.context || '').trim().slice(0, 60),
+    status: 'pending', askedById: actor.id, askedByName: actor.name, askedAt: now,
+    answerPrice: null, answerNote: '', answeredById: '', answeredByName: '',
+    answeredAt: '', internalPriceId: '', seenByAskerAt: null, closedAt: null };
+  db.priceAsks.push(ask);
+  if (db.priceAsks.length > 500) {
+    /* 未回答は落とさず、終わった古い分だけ落とす */
+    const keep = db.priceAsks.filter((x) => x.status === 'pending');
+    const done = db.priceAsks.filter((x) => x.status !== 'pending')
+      .sort((a, b2) => String(b2.askedAt || '').localeCompare(String(a.askedAt || '')))
+      .slice(0, Math.max(0, 500 - keep.length));
+    db.priceAsks = [...keep, ...done];
+  }
+  req.adminLogNote = '価格を聞いた「' + name + '」';
+  saveDB();
+  send(res, 200, { ok: true, priceAsk: priceAskView(ask), ...internalPriceStateView(actor) });
+});
+route('POST', '/api/admin/price-asks/:id/answer', async (req, res, p) => {
+  const actor = needPriceDecider(req, res);
+  if (!actor) return;
+  ensureInternalPrices();
+  const ask = db.priceAsks.find((x) => x.id === p.id);
+  if (!ask) return send(res, 404, { ok: false, error: '価格の依頼が見つかりません' });
+  if (ask.status !== 'pending') return send(res, 400, { ok: false, error: 'この依頼は既に終わっています' });
+  const b = await readBody(req);
+  const parsed = parseInternalPriceInput({ name: ask.name, kind: ask.kind, grade: ask.grade,
+    price: b.price, image: ask.image, note: b.note });
+  if (parsed.error) return send(res, 400, { ok: false, error: parsed.error });
+  const v = parsed.value;
+  const now = new Date().toISOString();
+  let rec = null;
+  if (b.saveToInternal !== false) {
+    rec = ensureInternalPrices().find((x) => internalPriceExact(x, v)) || null;
+    if (rec) {
+      Object.assign(rec, v, { image: v.image || rec.image || '',
+        updatedById: actor.id, updatedByName: actor.name, updatedAt: now });
+    } else {
+      rec = { id: uid(), ...v, createdById: actor.id, createdByName: actor.name,
+        updatedById: actor.id, updatedByName: actor.name, createdAt: now, updatedAt: now };
+      db.internalPrices.push(rec);
+    }
+  }
+  ask.status = 'answered'; ask.answerPrice = v.price;
+  ask.answerNote = String(b.note || '').trim().slice(0, 300);
+  ask.answeredById = actor.id; ask.answeredByName = actor.name; ask.answeredAt = now;
+  ask.internalPriceId = rec ? rec.id : '';
+  if (ask.askedById === actor.id) ask.seenByAskerAt = now;
+  req.adminLogNote = '価格に答えた「' + ask.name + '」' + v.price + '円（聞いた人：' + ask.askedByName + '）';
+  saveDB();
+  send(res, 200, { ok: true, priceAsk: priceAskView(ask),
+    internalPrice: rec ? internalPriceView(rec) : null, ...internalPriceStateView(actor) });
+});
+route('POST', '/api/admin/price-asks/:id/close', async (req, res, p) => {
+  const actor = needInternalPriceUse(req, res);
+  if (!actor) return;
+  ensureInternalPrices();
+  const ask = db.priceAsks.find((x) => x.id === p.id);
+  if (!ask) return send(res, 404, { ok: false, error: '価格の依頼が見つかりません' });
+  if (ask.askedById !== actor.id && !canDecidePrice(actor)) {
+    return send(res, 403, { ok: false, error: 'この依頼を閉じられるのは聞いた本人と、価格を答えられる人だけです' });
+  }
+  const now = new Date().toISOString();
+  if (ask.status === 'answered' && ask.askedById === actor.id) ask.seenByAskerAt = now;
+  if (ask.status === 'pending') { ask.status = 'closed'; ask.closedAt = now; }
+  req.adminLogNote = '価格の依頼を閉じた「' + ask.name + '」';
+  saveDB();
+  send(res, 200, { ok: true, priceAsk: priceAskView(ask), ...internalPriceStateView(actor) });
+});
+
 route('GET', '/api/admin/overview', async (req, res) => {
   if (!needAdmin(req, res)) return;
   const adminActor = req.adminActor;
@@ -7644,8 +8176,9 @@ route('GET', '/api/admin/overview', async (req, res) => {
         rankCarryCount: st.carryCount, rankCarryAmount: st.carryAmount,
       };
     }),
-    settings: { shopName: db.settings.shopName, shopIcon: imageUrlOrEmpty(db.settings.shopIcon), shopIconSquare: imageUrlOrEmpty(db.settings.shopIconSquare), shopIconSquareAdmin: imageUrlOrEmpty(db.settings.shopIconSquareAdmin), headerDisplay: headerDisplay(), taxMode: taxModeOf(db.settings.taxMode), address: db.settings.address, hours: db.settings.hours, permitNumber: db.settings.permitNumber, shippingAddress: db.settings.shippingAddress, invoiceNumber: db.settings.invoiceNumber || '', quickSheetShopName: db.settings.quickSheetShopName !== false, label72295: normalizeLabel72295(db.settings.label72295), rankingEnabled: rankingEnabled() },
+    settings: { shopName: db.settings.shopName, shopIcon: imageUrlOrEmpty(db.settings.shopIcon), shopIconSquare: imageUrlOrEmpty(db.settings.shopIconSquare), shopIconSquareAdmin: imageUrlOrEmpty(db.settings.shopIconSquareAdmin), headerDisplay: headerDisplay(), taxMode: taxModeOf(db.settings.taxMode), address: db.settings.address, hours: db.settings.hours, permitNumber: db.settings.permitNumber, shippingAddress: db.settings.shippingAddress, invoiceNumber: db.settings.invoiceNumber || '', quickSheetShopName: db.settings.quickSheetShopName !== false, salesLabelSameKindEnabled: salesLabelSameKindEnabled(), label72295: normalizeLabel72295(db.settings.label72295), rankingEnabled: rankingEnabled() },
     rankTiers: rankTiersView(), badges: BADGES, statuses: STATUSES,
+    internalPriceState: internalPriceStateView(adminActor), /* §275 店内価格は管理画面だけ */
   });
 });
 /* 会員詳細（店舗管理のみ）：会員証バーコード／会員番号を読み取ったときに開く画面のデータ。
@@ -8061,7 +8594,7 @@ route('POST', '/api/admin/quick-buyback', async (req, res) => {
       if (!parsed) return send(res, 400, { ok: false, error: '「' + name + '」の写真はJPEG/PNG画像で入れてください（1枚10MBまで）' });
       photos.push(parsed);
     }
-    items.push({ name, qty, kind: KINDS.some((k) => k.key === o.kind) ? o.kind : 'raw', grade: ['極美品', 'A', 'B', 'C', 'D'].includes(o.grade) ? o.grade : '', price, note: assessNoteOf(o.note), photos }); /* §248 状態（任意）／§270 種類（素体・PSA10・PSA9・PSA8以下・BOX・パック・未開封） */
+    items.push({ name, qty, kind: KINDS.some((k) => k.key === o.kind) ? o.kind : 'raw', grade: ['極美品', 'A', 'B', 'C', 'D'].includes(o.grade) ? o.grade : '', price, note: assessNoteOf(o.note), photos }); /* §248 状態（任意）／§270 種類（素体・PSA10〜1・BOX・パック・未開封） */
   }
   const total = items.reduce((n, x) => n + x.price * x.qty, 0);
   if (!(total > 0)) return send(res, 400, { ok: false, error: '合計が0円のため買取できません。金額を入力してください' });
@@ -8643,9 +9176,55 @@ function marketSoldKeywordOf(name){
 }
 function marketMercariSoldKind(name){
   const n=String(name||'');
-  if(/PSA\s*10/i.test(n)&&!/(PSA\s*10\s*(狙い|相当|級)|未鑑定|素体)/i.test(n))return 'psa10';
+  /* §276 PSAは10・9・8・7・6・5・4・3・2・1を分ける */
+  const psa=n.match(/PSA\s*(10|[1-9])(?!\d)/i);
+  if(psa&&!/(PSA\s*(?:10|[1-9])\s*(狙い|相当|級)|未鑑定|素体)/i.test(n))return 'psa'+psa[1];
   if(/(PSA|BGS|CGC|ARS|鑑定|スラブ)/i.test(n))return '';
+  const packBox=marketPackBoxKindOf(n);
+  if(packBox==='box')return 'box';
+  if(/(未開封|シュリンク)/i.test(n)&&!/(パック|ブースター|デッキ)/i.test(n))return 'sealed';
+  if(packBox==='pack')return 'pack';
+  if(/(スリーブ|デッキケース|プレイマット|ストレージボックス|バインダー|カードファイル|デッキシールド|ローダー|トップローダー|マグネットローダー)/i.test(n))return 'supply';
   return 'raw';
+}
+/* §276 通常の自動で入れる価格：メルカリで一番最近売れた価格を元に、
+   売れ行きがいい／良くないで決め方を変える。境界は「1000円以下」
+   「1000円より上」「10000円以上」。金額は設定の単位で切り捨て、
+   最低金額を下回らない。決め方は店内価格画面で変更できる */
+function autoPriceFromMercariLatest(latest, kind) {
+  const st = autoPriceSettingsView();
+  const k = KIND_KEYS.includes(kind) ? kind : 'raw';
+  const x = latest && (latest[k] || (['supply','other'].includes(k) ? latest.raw : null)); /* §276 サプライ・その他は素体の売れた価格でも計算 */
+  if (!st.enabled || !x || !(Number(x.price) > 0)) return null;
+  const base = Math.floor(Number(x.price));
+  const sales7 = Number(x.sales7) || 0, sales30 = Number(x.sales30) || 0;
+  const good = sales7 >= st.goodSales7Min || sales30 >= st.goodSales30Min;
+  let raw, rule;
+  if (good) {
+    if (base <= st.goodLowThreshold) {
+      raw = base * (100 - st.goodLowDiscountPercent) / 100 - st.goodLowMinusYen;
+      rule = '売れ行きがいい・' + st.goodLowThreshold + '円以下：' + st.goodLowDiscountPercent + '%引きから' + st.goodLowMinusYen + '円引き';
+    } else if (base >= st.goodHighThreshold) {
+      raw = base * (100 - st.goodHighDiscountPercent) / 100;
+      rule = '売れ行きがいい・' + st.goodHighThreshold + '円以上：' + st.goodHighDiscountPercent + '%引き';
+    } else {
+      raw = base * (100 - st.goodMidDiscountPercent) / 100;
+      rule = '売れ行きがいい：' + st.goodMidDiscountPercent + '%引き';
+    }
+  } else if (base <= st.poorLowThreshold) {
+    raw = st.poorLowFixedYen;
+    rule = '売れ行きが良くない・' + st.poorLowThreshold + '円以下：全て' + st.poorLowFixedYen + '円';
+  } else if (base >= st.poorHighThreshold) {
+    raw = base * (100 - st.poorHighDiscountPercent) / 100;
+    rule = '売れ行きが良くない・' + st.poorHighThreshold + '円以上：' + st.poorHighDiscountPercent + '%引き';
+  } else {
+    raw = base * (100 - st.poorMidDiscountPercent) / 100;
+    rule = '売れ行きが良くない：' + st.poorMidDiscountPercent + '%引き';
+  }
+  const unit = Math.max(1, st.roundingYen || 1);
+  const price = Math.max(st.minimumYen, Math.floor(raw / unit) * unit);
+  return { price, basePrice: base, baseDate: x.date || '', kind: k,
+    kindLabel: kindDef(k).label, good, sales7, sales30, rule };
 }
 async function marketMercariLatest(keyword){
   const kw=marketSoldKeywordOf(keyword);
@@ -8661,9 +9240,9 @@ async function marketMercariLatest(keyword){
   }
   const items=found
     .filter(it=>marketMercariPhotoIsCard(it)&&marketNameMatchesKeyword(it.name,kw))
-    .filter(it=>!/(まとめ|複数|大量|一式|引退|オリパ|福袋|未開封|シュリンク|ボックス|BOX|パック\s*$|デッキ\s*$)/i.test(it.name))
+    .filter(it=>!/(まとめ|複数|大量|一式|引退|オリパ|福袋)/i.test(it.name)) /* §276 BOX・パック・未開封も種類別に数える */
     .sort((a,b)=>((b.updated||b.created)-(a.updated||a.created))||(b.created-a.created));
-  const byKind={raw:[],psa10:[]};
+  const byKind=Object.fromEntries(KIND_KEYS.map(k=>[k,[]])); /* §276 素体・PSA10〜1・BOX・パック・未開封 */
   for(const it of items){
     const kind=marketMercariSoldKind(it.name);
     if(!kind)continue;
@@ -8675,12 +9254,13 @@ async function marketMercariLatest(keyword){
   try{
     const onSale=(await marketMercariSearch(kw,'STATUS_ON_SALE','SORT_CREATED_TIME'))
       .filter(it=>marketMercariPhotoIsCard(it)&&marketNameMatchesKeyword(it.name,kw))
-      .filter(it=>!/(まとめ|複数|大量|一式|引退|オリパ|福袋|未開封|シュリンク|ボックス|BOX|パック\s*$|デッキ\s*$)/i.test(it.name));
-    listing={raw:0,psa10:0,rawCapped:false,psa10Capped:false};
-    for(const it of onSale){const kind=marketMercariSoldKind(it.name);if(kind)listing[kind]++;}
-    if(onSale.length>=100){listing.rawCapped=listing.raw>=100;listing.psa10Capped=listing.psa10>=100;}
+      .filter(it=>!/(まとめ|複数|大量|一式|引退|オリパ|福袋)/i.test(it.name)) /* §276 BOX・パック・未開封も種類別に数える */;
+    listing={};
+    for(const k of KIND_KEYS){listing[k]=0;listing[k+'Capped']=false;}
+    for(const it of onSale){const kind=marketMercariSoldKind(it.name);if(kind&&listing[kind]!=null)listing[kind]++;}
+    if(onSale.length>=100)for(const k of KIND_KEYS)listing[k+'Capped']=listing[k]>=100;
   }catch(e){listing=null;}
-  return {raw:marketLatestOf(byKind.raw),psa10:marketLatestOf(byKind.psa10),listing};
+  return {...Object.fromEntries(KIND_KEYS.map(k=>[k,marketLatestOf(byKind[k])])),listing};
 }
 function marketSnkrdunkHistoryOf(html,url){
   /* §270 日次チャートの点ではなく、売買履歴の個別取引から一番最近とひとつ前を取る。
@@ -8765,6 +9345,7 @@ route('POST', '/api/admin/market-price', async (req, res) => {
   if (keyword) { try { data.mercari = await marketMercari(keyword); } catch (e) { data.mercariError = e.message; } }
   /* §256 素体・PSA10の一番最新の売れた価格（スニダン／メルカリ） */
   data.latest = { snkrdunk: null, mercari: data.mercari ? data.mercari.latest : null };
+  data.autoPrice = autoPriceFromMercariLatest(data.latest.mercari, b.kind || 'raw'); /* §276 */
   if (useSnkUrl) { try { data.latest.snkrdunk = await marketSnkrdunkLatest(useSnkUrl); } catch (e) { data.latest.snkrdunk = null; } }
   if ((snkUrl && !data.snkrdunk) && (keyword && !data.mercari)) {
     return send(res, 502, { ok: false, error: '相場が取れませんでした（スニダン：' + (data.snkrdunkError || '-') + '／メルカリ：' + (data.mercariError || '-') + '）' });
@@ -8794,7 +9375,7 @@ async function marketSnkrdunkSearchCategory(keyword,categoryId,productKind,want)
       seen.add(id);
       out.push({source:'snkrdunk',name,price:Number(String(m[3]||'').replace(/,/g,''))||0,
         image,url:'https://snkrdunk.com/apparels/'+id,
-        productKind,kindHint:productKind==='boxpack'?(marketPackBoxKindOf(name)||'pack'):''});
+        productKind,kindHint:productKind==='boxpack'?(marketPackBoxKindOf(name)||'pack'):(marketMercariSoldKind(name)||'')}); /* §276 PSAの等級も候補に持たせる */
     }
     if(out.filter(c=>marketNameMatchesKeyword(c.name,keyword)).length>=want)break;
   }
@@ -8829,12 +9410,13 @@ route('POST', '/api/admin/market-latest', async (req, res) => {
   let snkUrl = marketSnkrdunkUrlOf(b.snkrdunkUrl || b.url || '');
   if (!snkUrl && !keyword) return send(res, 400, { ok: false, error: 'カード名が必要です' });
   /* §270 一番最近とひとつ前は毎回取り直す（最大1時間古い価格を出していた） */
-  const data = { snkrdunk: null, snkrdunkError: '', mercari: null, mercariError: '' };
+  const data = { snkrdunk: null, snkrdunkError: '', mercari: null, mercariError: '', autoPrice: null };
   if (!snkUrl && keyword) {
     try { const found = (await marketSnkrdunkSearch(keyword)).filter(c => marketNameMatchesKeyword(c.name, keyword)); if (found.length) snkUrl = found[0].url; } catch (e) { data.snkrdunkError = e.message; }
   }
   if (snkUrl) { try { data.snkrdunk = await marketSnkrdunkLatest(snkUrl); } catch (e) { data.snkrdunkError = e.message; } }
   if (keyword) { try { data.mercari = await marketMercariLatest(keyword); } catch (e) { data.mercariError = e.message; } }
+  data.autoPrice = autoPriceFromMercariLatest(data.mercari, b.kind || 'raw'); /* §276 */
   send(res, 200, { ok: true, cached: false, fetchedAt: new Date().toISOString(), ...data });
 });
 route('POST', '/api/admin/market-search', async (req, res) => {
@@ -8884,9 +9466,10 @@ route('POST', '/api/admin/market-search', async (req, res) => {
       const k = marketNameKey(it.name) + '|' + it.price;
       if (seenM.has(k)) continue;
       seenM.add(k);
-      const kindHint = marketPackBoxKindOf(it.name);
+      const packBoxHint = marketPackBoxKindOf(it.name);
+      const kindHint = packBoxHint || marketMercariSoldKind(it.name); /* §276 PSA10〜1も */
       dedup.push({ source: 'mercari', name: it.name, price: it.price, image: it.image || '', url: it.url,
-        productKind: kindHint ? 'boxpack' : 'single', kindHint });
+        productKind: packBoxHint ? 'boxpack' : 'single', kindHint });
     }
     const packs = dedup.filter(c => c.productKind === 'boxpack');
     const singles = dedup.filter(c => c.productKind !== 'boxpack');
@@ -8912,7 +9495,7 @@ route('POST', '/api/admin/cards', async (req, res) => {
     active: b.active !== false, image: imageUrlOrEmpty(b.image), taxMode: cardTaxModeOf(b.taxMode), createdAt: new Date().toISOString(), // 関連カードの新着順判定用
     snkrdunkUrl: marketSnkrdunkUrlOf(b.snkrdunkUrl), marketKeyword: String(b.marketKeyword||'').trim().slice(0,100), /* §247 相場参考の紐づけ（管理のみ） */
   };
-  // 種類別価格（PSA10／PSA9／PSA8以下／BOX／パック／未開封）：未指定・空欄は受付なし(null)
+  // 種類別価格（PSA10〜1／BOX／パック／未開封）：未指定・空欄は受付なし(null)
   for (const f of KIND_PRICE_FIELDS) card[f] = optPriceOrNull(b[f]);
   // 画像URLが指定された場合は、その画像を取得してカード画像として設定する（ファイルアップロードより優先）
   if (b.imageUrl) {
@@ -8959,7 +9542,7 @@ route('POST', '/api/admin/cards/bulk', async (req, res) => {
     if (bonus.error) { skipped.push({ row, reason: 'アップ率が数値ではありません' }); return; }
     const limit = parseBulkNumber(item.limitQuantity);
     if (limit.error) { skipped.push({ row, reason: '買取上限枚数が数値ではありません' }); return; }
-    // 8列目以降（任意）：種類別価格（PSA10／PSA9／PSA8以下／BOX／パック／未開封）。空欄は「その種類は受付なし(null)」
+    // 8列目以降（任意）：種類別価格（PSA10〜1／BOX／パック／未開封）。空欄は「その種類は受付なし(null)」
     const kindPrices = {};
     for (const k of KINDS) {
       if (k.key === 'raw') continue;
@@ -9012,7 +9595,7 @@ route('PUT', '/api/admin/cards/:id', async (req, res, p) => {
   if (b.category !== undefined) card.category = b.category;
   if (b.storePrice !== undefined) card.storePrice = yen(b.storePrice);
   if (b.mailPrice !== undefined) card.mailPrice = yen(b.mailPrice);
-  // 種類別価格（PSA10／PSA9／PSA8以下／BOX／パック／未開封）：送られた項目だけ更新する。空欄は受付なし(null)
+  // 種類別価格（PSA10〜1／BOX／パック／未開封）：送られた項目だけ更新する。空欄は受付なし(null)
   for (const f of KIND_PRICE_FIELDS) if (b[f] !== undefined) card[f] = optPriceOrNull(b[f]);
   if (b.bonusPercent !== undefined) card.bonusPercent = yen(b.bonusPercent);
   if (b.badge !== undefined) {
@@ -9262,7 +9845,7 @@ route('POST', '/api/admin/applications/:id/items', async (req, res, p) => {
     if (typeof f.marketImage === 'string' && /^https:\/\/(cdn\.snkrdunk\.com|static\.mercdn\.net)\//.test(f.marketImage)) {
       try { assess.photos = [...assess.photos, await fetchImageToUploads(f.marketImage, 'assess-market')].slice(0, 6); } catch (e) { /* 写真だけ失敗しても明細追加は止めない */ }
     }
-    newItems.push({ cardId: null, name: String(f.name).trim(), category: 'リスト外', qty: Math.min(999, Math.max(1, parseInt(f.qty, 10) || 1)), unitListPrice: 0, badge: '', bonusPercent: 0, taxMode: taxModeOf(db.settings.taxMode), _assess: assess });
+    newItems.push({ cardId: null, name: String(f.name).trim(), category: 'リスト外', qty: Math.min(999, Math.max(1, parseInt(f.qty, 10) || 1)), kind: KIND_KEYS.includes(f.kind) ? f.kind : 'raw', unitListPrice: 0, badge: '', bonusPercent: 0, taxMode: taxModeOf(db.settings.taxMode), _assess: assess }); /* §275 リスト外も種類を持つ */
   }
   const baseIndex = app.items.length;
   newItems.forEach((it, n) => {
@@ -9270,7 +9853,7 @@ route('POST', '/api/admin/applications/:id/items', async (req, res, p) => {
     delete it._assess;
     app.items.push(it);
     /* 査定行は枚数分に増やさず1行（§107）。qty が枚数、price は1枚分の査定額。写真もその行に付く */
-    app.assessmentItems.push({ itemIndex: baseIndex + n, unitIndex: 0, qty: it.qty, name: it.name, grade: assess.grade, price: assess.price, note: assess.note || '', photos: assess.photos || [], returnStatus: null, declineQty: 0 });
+    app.assessmentItems.push({ itemIndex: baseIndex + n, unitIndex: 0, qty: it.qty, name: it.name, kind: it.kind || 'raw', grade: assess.grade, price: assess.price, note: assess.note || '', photos: assess.photos || [], returnStatus: null, declineQty: 0 });
   });
   app.taxMode = app.items.length && app.items.every((i) => i.taxMode === 'excl') ? 'excl'
     : (app.items.some((i) => i.taxMode === 'excl') ? 'mixed' : 'incl');
@@ -9476,6 +10059,10 @@ route('PUT', '/api/admin/settings', async (req, res) => {
   if (b.rankingEnabled !== undefined) {
     if (typeof b.rankingEnabled !== 'boolean') return send(res, 400, { ok: false, error: 'ランキング表示設定が不正です' });
     db.settings.rankingEnabled = b.rankingEnabled;
+  }
+  if (b.salesLabelSameKindEnabled !== undefined) {
+    if (typeof b.salesLabelSameKindEnabled !== 'boolean') return send(res, 400, { ok: false, error: '販売バーコードの設定が不正です' });
+    db.settings.salesLabelSameKindEnabled = b.salesLabelSameKindEnabled; /* §274 */
   }
   saveDB();
   send(res, 200, { ok: true });
