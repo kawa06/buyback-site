@@ -1597,7 +1597,7 @@ tr.memberHit td{background:var(--acc-soft)}
       </div>
       <div class="card">
         <label>表示する価格</label>
-        <div class="viewSeg" id="psMethodSeg"><button type="button" data-psmethod="store" class="on">店頭買取価格</button><button type="button" data-psmethod="mail">郵送買取価格</button></div>
+        <div class="viewSeg" id="psMethodSeg"><button type="button" data-psmethod="store" class="on">店頭買取価格</button><button type="button" data-psmethod="mail">郵送買取価格</button></div><p class="mut" id="psMethodNote" style="margin:4px 0">郵送買取価格は店頭買取価格の15%引きで表示します（店内価格画面で変更できます）。価格の入力欄は店頭買取価格です。</p>
         <label>レイアウト</label>
         <select id="psLayoutSel">
           <option value="x169" selected>X投稿用（横長 16:9・1ページ16件）</option>
@@ -1632,7 +1632,7 @@ tr.memberHit td{background:var(--acc-soft)}
         <div class="row" style="align-items:flex-end;flex-wrap:wrap">
           <div style="flex:2;min-width:160px"><label>カード名</label><div class="nameClearWrap" style="margin:0"><input id="psManualName" placeholder="例：ピカチュウex（候補が出ます）" autocomplete="off" style="margin:0"><button type="button" class="nameClearBtn" onclick="clearItemName(this)" aria-label="名前を消す" title="名前を消す">✕</button></div><div id="psMarketCand"></div></div>
           <div style="flex:1;min-width:180px"><label>種類</label><span id="psManualKindWrap"></span></div>
-          <div style="flex:1;min-width:110px"><label>買取価格（円）</label><input id="psManualPrice" type="number" min="0" placeholder="空欄=要相談" style="margin:0"></div>
+          <div style="flex:1;min-width:110px"><label>店頭買取価格（円）</label><input id="psManualPrice" type="number" min="0" placeholder="空欄=要相談" style="margin:0"></div>
           <button type="button" class="btn" id="psManualAdd">追加</button>
         </div>
         <div class="psManualImgRow">
@@ -2540,7 +2540,7 @@ function kindSelectHtml(opts){
       const dis=v==='psa'?PSA_KIND_KEYS.every(k=>disabled.has(k)):disabled.has(v);
       return '<option value="'+v+'"'+(main===v?' selected':'')+(dis?' disabled':'')+'>'+label+(dis&&o.disabledNote?'（受付なし）':'')+'</option>';
     }).join('');
-  const gradeOpts=[...PSA_KIND_KEYS].reverse().map(k=>'<option value="'+k+'"'+(kind===k?' selected':'')+(disabled.has(k)?' disabled':'')+'>'+k.replace('psa','')+(disabled.has(k)&&o.disabledNote?'（受付なし）':'')+'</option>').join(''); /* §276 PSAを選んだら1〜10 */
+  const gradeOpts=[...PSA_KIND_KEYS].reverse().map(k=>'<option value="'+k+'"'+((isPsaKind(kind)?kind:'psa10')===k?' selected':'') /* §284 PSAを選んだら最初は10（1になっていた） */+(disabled.has(k)?' disabled':'')+'>'+k.replace('psa','')+(disabled.has(k)&&o.disabledNote?'（受付なし）':'')+'</option>').join(''); /* §276 PSAを選んだら1〜10 */
   const mainAttrs=(o.id?' id="'+escAttr(o.id)+'"':'')+(o.className?' class="'+escAttr(o.className)+' kindMain"':' class="kindMain"')
     +(o.dataAttr?' '+o.dataAttr:'')+' aria-label="'+escAttr(o.ariaLabel||'種類')+'"'
     +' style="'+escAttr(o.style||'width:140px;margin:0')+'" onchange="kindMainChanged(this);'+escAttr(o.onchange||'')+'"';
@@ -4372,7 +4372,8 @@ const DEFAULT_AUTO_PRICE_SETTINGS={enabled:true,goodSales7Min:1,goodSales30Min:3
   goodLowThreshold:1000,goodLowDiscountPercent:20,goodLowMinusYen:200,goodMidDiscountPercent:30,
   goodHighThreshold:10000,goodHighDiscountPercent:25,poorLowThreshold:1000,poorLowFixedYen:50,
   poorMidDiscountPercent:70,poorHighThreshold:10000,poorHighDiscountPercent:40,roundingYen:10,minimumYen:50,
-  gradePercentPristine:105,gradePercentA:100,gradePercentB:70,gradePercentC:30,gradePercentD:10}; /* §281 状態ごとの％ */
+  gradePercentPristine:105,gradePercentA:100,gradePercentB:70,gradePercentC:30,gradePercentD:10,
+  mailDiscountPercent:15}; /* §281 状態％／§284 郵送は店頭の15%引き（変更可） */
 function guaranteePrices(){
   const s=ipState(), src=s&&Array.isArray(s.guaranteePrices)?s.guaranteePrices:[];
   return DEFAULT_GUARANTEE_PRICES.map(d=>{
@@ -4399,6 +4400,16 @@ function gradeAdjustedPrice(price,grade){
   const base=Math.max(0,Math.floor(Number(price)||0));
   const st=autoPriceSettings(), unit=Math.max(1,Number(st.roundingYen)||1);
   return Math.floor(base*gradePercentOf(grade)/100/unit)*unit;
+}
+/* §284 郵送買取は店頭買取の何%引きか（初期15%・店内価格画面で変更可） */
+function mailDiscountPercent(){
+  const n=Number(autoPriceSettings().mailDiscountPercent);
+  return Number.isFinite(n)?Math.min(100,Math.max(0,Math.floor(n))):15;
+}
+function mailPriceFromStore(price){
+  if(price==null||price===''||!Number.isFinite(Number(price)))return null;
+  const st=autoPriceSettings(), unit=Math.max(1,Number(st.roundingYen)||1);
+  return Math.floor(Number(price)*(100-mailDiscountPercent())/100/unit)*unit;
 }
 function guaranteePanelHtml(onclickPrefix){
   if(!ipCanUse())return '';
@@ -4568,13 +4579,17 @@ window.quickPickPast=(i,n)=>{
 };
 window.assessPickPast=(aid,p,n)=>{
   const c=(window.pastCandCache["assessPickPast('"+aid+"','"+p+"',"]||[])[n]; if(!c)return;
+  const cleared=takeClearedPickAny([document.getElementById('addCardSearch-'+p+aid),
+    ...document.querySelectorAll('[id^="addFreeName-'+p+aid+'-"]')]); /* §283 */
   const d=syncFreeDraft(aid,p);
   const row=d.free.find(f=>!f.name.trim())||d.free[0];
   if(!row)return;
   row.name=c.name; row.kind=c.kind||'raw'; row.marketRef=null; /* §281 */
   if(c.price!=null&&Number(c.price)>0)row.price=String(Math.floor(Number(c.price)));
-  if(c.image&&marketImageOverwriteOk(row.marketImage||((row.photos||[]).length?'入力済みの写真':''),c.image))
+  else if(cleared)row.price='';
+  if(c.image&&marketImageOverwriteOk(row.marketImage||((row.photos||[]).length?'入力済みの写真':''),c.image,cleared))
     row.marketImage=c.image;
+  else if(!c.image&&cleared)row.marketImage='';
   renderFreeRows(aid,p,d.free.indexOf(row),'price');
   const mbox=document.getElementById('addMarketCand-'+p+aid);
   if(mbox)mbox.innerHTML='<p class="mut">過去の買取「'+esc(c.name)+'」をリスト外の行に入れました。「リスト外をまとめて追加」を押してください。</p>';
@@ -4582,9 +4597,11 @@ window.assessPickPast=(aid,p,n)=>{
 window.contCapPickPast=n=>{
   const c=(window.pastCandCache['contCapPickPast(']||[])[n];
   if(!c||typeof contCap==='undefined'||!contCap)return;
+  const cleared=takeClearedPick(document.getElementById('contCapName')); /* §283 */
   contCap.priceSource=null; contCap.name=c.name; contCap.kind=c.kind||'raw'; /* §281 */
   if(c.price!=null&&Number(c.price)>0)contCap.price=String(Math.floor(Number(c.price)));
-  if(c.image&&marketImageOverwriteOk((contCap.photos||[])[0]||'',c.image))
+  else if(cleared)contCap.price='';
+  if(c.image&&marketImageOverwriteOk((contCap.photos||[])[0]||'',c.image,cleared))
     contCap.photos=[c.image,...(contCap.photos||[]).filter(ph=>ph!==c.image)].slice(0,6);
   renderContCapture('edit');
   const priceEl=document.getElementById('contCapPrice');
@@ -4621,6 +4638,7 @@ window.ipSavePriceSettings=async()=>{
   for(const [k,v] of Object.entries(d.autoPriceSettings))auto[k]=k==='enabled'?!!v:Number(v);
   if(Object.entries(auto).some(([k,v])=>k!=='enabled'&&(!Number.isInteger(v)||v<0))){msg('自動価格の設定は0以上の整数で入力してください');return;}
   if(Object.values(GRADE_PERCENT_KEYS).some(k=>auto[k]>1000)){msg('状態ごとの％は0〜1000の整数で入力してください');return;} /* §281 */
+  if(auto.mailDiscountPercent>100){msg('郵送買取の割引は0〜100の整数で入力してください');return;} /* §284 */
   try{
     const r=await api('/api/admin/internal-prices/price-settings',{method:'POST',headers:aHead(),
       body:JSON.stringify({guaranteePrices:guaranteeToSave,autoPriceSettings:auto})});
@@ -4640,7 +4658,7 @@ function ipPriceSettingsHtml(){
   const dis=s.canDecide?'':' disabled';
   const num=(key,label,width)=>'<span><label>'+label+'</label><input type="number" min="0" step="1" inputmode="numeric" data-auto-key="'+key+'" value="'+escAttr(a[key])+'" style="width:'+(width||110)+'px" oninput="ipPriceSettingsInput()"'+dis+'></span>';
   return '<div class="card"><b style="font-size:18px">保証価格・自動価格</b>'
-    +'<p class="mut" style="margin:4px 0">保証は候補を開く前の「保証」欄から選べます。保証だけの買取表にもこの価格が入ります。自動価格は、候補を選んだときにメルカリで一番最近売れた価格から計算して金額欄へ入れます（後から直せます）。種類（PSAの等級など）・状態を後から変えても、候補を選び直さずにその場で計算し直します。</p>'
+    +'<p class="mut" style="margin:4px 0">保証は候補を開く前の「保証」欄から選べます。保証だけの買取表にもこの価格が入ります。自動価格は、候補を選んだときにメルカリで一番最近売れた価格から計算して金額欄へ入れます（後から直せます）。種類（PSAの等級など）・状態を後から変えても、候補を選び直さずにその場で計算し直します。郵送買取は店頭買取の15%引きが初期値です（下で変更できます）。</p>'
     +'<h4 style="margin:12px 0 4px">保証価格（変更しやすいよう、ここでまとめて直せます）</h4>'
     +'<div class="row" style="flex-wrap:wrap;gap:10px;align-items:end">'
     +gp.filter(x=>!isPsaKind(x.kind)).map(x=>'<span><label>'+esc(x.label)+'（円）</label><input type="number" min="0" step="1" inputmode="numeric" data-guarantee-key="'+x.key+'" value="'+escAttr(x.price)+'" style="width:130px" oninput="ipPriceSettingsInput()"'+dis+'></span>').join('')
@@ -4666,6 +4684,9 @@ function ipPriceSettingsHtml(){
     +'<div class="row" style="flex-wrap:wrap;gap:10px;align-items:end">'
     +num('gradePercentPristine','極美品（%）',90)+num('gradePercentA','A（%）',90)+num('gradePercentB','B（%）',90)
     +num('gradePercentC','C（%）',90)+num('gradePercentD','D（%）',90)+'</div>'
+    +'<p style="margin:12px 0 4px"><b>郵送買取</b> <span class="mut">店頭買取価格から引く割合です（買取表・自動価格・カード登録の郵送価格に使います）</span></p>'
+    +'<div class="row" style="flex-wrap:wrap;gap:10px;align-items:end">'
+    +num('mailDiscountPercent','郵送買取は店頭買取の何%引き',90)+'</div>'
     +'<div class="row" style="flex-wrap:wrap;gap:10px;align-items:end;margin-top:10px">'
     +num('roundingYen','何円単位で切り捨て')+num('minimumYen','最低金額（円）')+'</div>'
     +(s.canDecide?'<div class="row" style="margin-top:12px"><button type="button" class="btn primary" style="font-size:18px;padding:14px 22px" onclick="ipSavePriceSettings()">保証価格・自動価格を保存</button></div>'
@@ -4778,10 +4799,13 @@ window.ipFormInput=()=>{
   if(box)marketCandSchedule('internalprice',ipForm.name,box,(c)=>{
     const kind=marketCandidateKind(c,ipForm.kind); /* §276・§281 先に選んだPSA等級などを戻さない */
     const grade=ipForm.grade||''; /* §281 状態％ */
-    const beforePrice=String(ipForm.price||'').trim();
+    const cleared=takeClearedPick(document.getElementById('ipName')); /* §283 */
     ipForm.name=c.name; ipForm.kind=kind;
-    if(c.price>0&&beforePrice==='')ipForm.price=String(gradeAdjustedPrice(c.price,grade));
+    /* §283 価格が残っていても、選んだ候補の価格で上書きする */
+    if(c.price>0)ipForm.price=String(gradeAdjustedPrice(c.price,grade));
+    else if(cleared)ipForm.price='';
     if(c.image)ipForm.image=c.image;
+    else if(cleared)ipForm.image='';
     renderInternalPrices();
     const priceEl=document.getElementById('ipPrice');
     if(priceEl){priceEl.focus();priceEl.select();}
@@ -4984,7 +5008,7 @@ function renderInternalPrices(){
   const asks=s.priceAsks||[];
   const pending=asks.filter(x=>x.status==='pending');
   const answered=asks.filter(x=>x.status!=='pending');
-  let h='';
+  let h='', decideHtml=''; /* §283 店内価格を決めるを一番上に */
   if(pending.length){
     h+='<h4 style="margin:10px 0 4px">価格を聞かれています（未回答 '+pending.length+'件）</h4>'
       +pending.map(ipAskCardHtml).join('');
@@ -5005,7 +5029,7 @@ function renderInternalPrices(){
   }
   h+=ipPriceSettingsHtml(); /* §276 */
   if(s.canDecide){
-    h+='<div class="card"><b style="font-size:18px">'+(ipEditId?'店内価格を書き換える':'店内価格を決める')+'</b>'
+    decideHtml+='<div class="card"><b style="font-size:18px">'+(ipEditId?'店内価格を書き換える':'店内価格を決める')+'</b>'
       +'<label>商品名</label><div class="nameClearWrap"><input id="ipName" maxlength="200" autocomplete="off" placeholder="例：ピカチュウSAR（入力すると候補が出ます）" value="'+escAttr(ipForm.name)+'" oninput="ipFormInput()" onfocus="ipFormInput()"><button type="button" class="nameClearBtn" onclick="clearItemName(this)" aria-label="名前を消す" title="名前を消す">✕</button></div>'
       +'<div id="ipMarketCand">'+(String(ipForm.name||'').trim()?'':guaranteePanelHtml('ipPickGuarantee('))+'</div><div id="ipDupWarn">'+ipDuplicateWarningHtml(ipForm,ipEditId)+'</div>'
       +'<div class="row" style="align-items:end;flex-wrap:wrap;gap:10px">'
@@ -5042,8 +5066,8 @@ function renderInternalPrices(){
       +(s.canDecide?'<div class="row" style="margin-top:8px"><button type="button" class="btn" onclick="ipEdit(\''+x.id+'\')">書き換える</button>'
         +'<button type="button" class="btn danger" onclick="ipDelete(\''+x.id+'\')">削除</button></div>':'')
       +'</div>').join('')
-      :'<p class="mut">'+(ipList().length?'検索に合う店内価格はありません。':'まだ店内価格がありません。'+(s.canDecide?'上の「店内価格を決める」から入れてください。':'価格が分からないときは上のボタンで聞いてください。'))+'</p>');
-  box.innerHTML=h;
+      :'<p class="mut">'+(ipList().length?'検索に合う店内価格はありません。':'まだ店内価格がありません。'+(s.canDecide?'一番上の「店内価格を決める」から入れてください。':'価格が分からないときは上のボタンで聞いてください。'))+'</p>');
+  box.innerHTML=decideHtml+h; /* §283 店内価格を決めるが一番上 */
 }
 function applyPriceAskWaiter(ask){
   const w=priceAskWaiters[ask.id]; if(!w)return false;
@@ -5189,13 +5213,15 @@ window.assessIpCache={};
 let contIpCache=[];
 window.quickPickInternal=(i,n)=>{
   const x=(window.quickIpCache[i]||[])[n]; if(!x)return;
+  const rowEl=document.querySelectorAll('#quickRows .quickRow')[i];
+  const cleared=takeClearedPick(rowEl?rowEl.querySelector('.qName'):null); /* §283 */
   quickSyncRows();
   if(quickRows[i]){
     delete quickRows[i].marketRef; delete quickRows[i].priceSource; /* §281 */
     quickRows[i].name=x.name; quickRows[i].kind=x.kind||'raw';
     if(x.grade)quickRows[i].grade=x.grade;
     quickRows[i].price=String(x.price);
-    if(x.image&&marketImageOverwriteOk(quickRows[i].photos[0]||'',x.image))
+    if(x.image&&marketImageOverwriteOk(quickRows[i].photos[0]||'',x.image,cleared))
       quickRows[i].photos=[x.image,...quickRows[i].photos.filter(ph=>ph!==x.image)].slice(0,6);
   }
   renderQuickBuyback(); updateQuickTotal();
@@ -5203,14 +5229,17 @@ window.quickPickInternal=(i,n)=>{
 };
 window.assessPickInternal=(aid,p,n)=>{
   const x=(window.assessIpCache[p+aid]||[])[n]; if(!x)return;
+  const cleared=takeClearedPickAny([document.getElementById('addCardSearch-'+p+aid),
+    ...document.querySelectorAll('[id^="addFreeName-'+p+aid+'-"]')]); /* §283 */
   const d=syncFreeDraft(aid,p);
   const row=d.free.find(f=>!String(f.name||'').trim())||d.free[0];
   if(row){
     row.name=x.name; row.kind=x.kind||'raw'; row.marketRef=null; /* §281 */
     if(x.grade)row.grade=x.grade;
     row.price=String(x.price);
-    if(x.image&&marketImageOverwriteOk(row.marketImage||((row.photos||[]).length?'入力済みの写真':''),x.image))
+    if(x.image&&marketImageOverwriteOk(row.marketImage||((row.photos||[]).length?'入力済みの写真':''),x.image,cleared))
       row.marketImage=x.image;
+    else if(!x.image&&cleared)row.marketImage='';
   }
   renderFreeRows(aid,p,d.free.indexOf(row),'price');
   msg('店内価格をリスト外の行に入れました：「'+x.name+'」'+yen(x.price)
@@ -5219,6 +5248,7 @@ window.assessPickInternal=(aid,p,n)=>{
 };
 window.contCapPickInternal=n=>{
   const x=contIpCache[n]; if(!x||typeof contCap==='undefined'||!contCap)return;
+  takeClearedPick(document.getElementById('contCapName')); /* §283 */
   contCap.priceSource=null; contCap.name=x.name; contCap.kind=x.kind||'raw'; /* §281 */
   if(x.grade)contCap.grade=x.grade;
   contCap.price=String(x.price);
@@ -10986,7 +11016,8 @@ function renderFreeRows(aid,p,focusIdx,focusField){
 function assessRecalcMarketRef(aid,p,row){
   if(!row||!row.marketRef||searchNorm(row.name)!==searchNorm(row.marketRef.name))return false;
   if(String(row.price||'')!==String(row.marketRef.appliedPrice||''))return true; /* 手で直した金額はそのまま */
-  const auto=autoPriceCalcClient(row.marketRef.latest,row.kind,row.grade||'');
+  const app=(adminData&&adminData.applications||[]).find(x=>x.id===aid);
+  const auto=autoPriceCalcClient(row.marketRef.latest,row.kind,row.grade||'',app?app.method:'store'); /* §284 */
   if(auto){
     row.marketRef.appliedPrice=String(auto.price); row.price=String(auto.price);
     const mbox=document.getElementById('addMarketCand-'+p+aid);
@@ -11140,6 +11171,8 @@ window.renderCardCandidates=(aid,p)=>{
   const mbox=document.getElementById('addMarketCand-'+p+aid);
   const d=addDraft(aid,p);
   if(mbox)marketCandSchedule('assess'+p+aid,d.search,mbox,(c)=>{
+    const cleared=takeClearedPickAny([document.getElementById('addCardSearch-'+p+aid),
+      ...document.querySelectorAll('[id^="addFreeName-'+p+aid+'-"]')]); /* §283 */
     const dd=syncFreeDraft(aid,p);
     const row=dd.free.find(f=>!f.name.trim())||dd.free[0];
     const kind=marketCandidateKind(c,d.kind); /* §276・§281 先に選んだPSA等級などを戻さない */
@@ -11147,12 +11180,14 @@ window.renderCardCandidates=(aid,p)=>{
     let imgNote='';
     if(row){row.name=c.name; row.kind=kind; row.grade=grade; row.qty=d.qty||row.qty||1;
       if(c.price>0)row.price=String(gradeAdjustedPrice(c.price,grade));
-      if(c.image&&marketImageOverwriteOk(row.marketImage||((row.photos||[]).length?'入力済みの写真':''),c.image)){row.marketImage=c.image; imgNote='候補の画像がカード画像のところに入りました。';}
-      else if(c.image)imgNote='画像は前のままにしました。';}
+      else if(cleared)row.price=''; /* §283 前のカードの価格を残さない */
+      if(c.image&&marketImageOverwriteOk(row.marketImage||((row.photos||[]).length?'入力済みの写真':''),c.image,cleared)){row.marketImage=c.image; imgNote='候補の画像がカード画像のところに入りました。';}
+      else if(c.image)imgNote='画像は前のままにしました。';
+      else if(cleared)row.marketImage='';}
     renderFreeRows(aid,p,dd.free.indexOf(row),'price');
     mbox.innerHTML='<p class="mut">候補をリスト外の行に入れました。'+imgNote+'自動価格を調べています。査定額を直して「リスト外をまとめて追加」を押してください。</p>';
     const provisional=row?String(row.price||''):'';
-    return {kind,grade,
+    return {kind,grade,method:(adminData.applications.find(x=>x.id===aid)||{}).method||'store', /* §284 郵送は店頭の15%引き */
       onReference:(r)=>{const d2=syncFreeDraft(aid,p);
         const r2=d2.free.find(f=>f.name===c.name);
         if(r2)r2.marketRef={name:c.name,latest:r,appliedPrice:provisional};}, /* §281 */
@@ -11167,8 +11202,11 @@ window.renderCardCandidates=(aid,p)=>{
   },d.kind,{guaranteeHtml:guaranteeWithPastHtml("assessPickGuarantee('"+aid+"','"+p+"',","assessPickPast('"+aid+"','"+p+"',","assessPickRegistered('"+aid+"','"+p+"',",{kind:d.kind,method:(adminData.applications.find(x=>x.id===aid)||{}).method||'store',qty:d.qty||1,activeOnly:true,assess:true})});
 };
 window.addAppSearchedCard=(aid,p,cardId)=>{
+  const cleared=takeClearedPickAny([document.getElementById('addCardSearch-'+p+aid),
+    ...document.querySelectorAll('[id^="addFreeName-'+p+aid+'-"]')]); /* §283 */
   syncFreeDraft(aid,p);
   const d=syncListedDraft(aid,p);
+  if(cleared)d.price=''; /* §283 前のカードの査定額を残さない */
   const a=adminData&&(adminData.applications||[]).find(x=>x.id===aid);
   const c=adminData&&(adminData.cards||[]).find(x=>x.id===cardId);
   if(!a||!c)return;
@@ -11195,7 +11233,7 @@ function addAppItemsHtml(a,p){
     `<button type="button" class="btn" style="padding:10px 14px;font-size:18px" onclick="stepListedQty('${a.id}','${p}',1)" aria-label="枚数を増やす">＋</button><span>枚</span>`+
     `<select id="addGradeSel-${p}${a.id}" style="width:auto;margin:0" aria-label="状態" onchange="assessListedKindGradeInput('${a.id}','${p}')">${['','極美品','A','B','C','D'].map(g=>`<option value="${g}"${d.grade===g?' selected':''}>${g||'状態'}</option>`).join('')}</select>`+
     `<input id="addPrice-${p}${a.id}" type="number" min="0" placeholder="査定額（空欄=買取表価格）" value="${escAttr(d.price??'')}" style="width:170px;margin:0" aria-label="査定額（1枚・空欄なら買取表価格）" oninput="syncListedDraft('${a.id}','${p}')"></div>`+
-    `<div id="addCardCandidates-${p}${a.id}">${cardCandidatesHtml(a,p)}</div><div id="addMarketCand-${p}${a.id}">${String(d.search||'').trim()?'':guaranteeWithPastHtml("assessPickGuarantee('"+a.id+"','"+p+"',","assessPickPast('"+a.id+"','"+p+"',","assessPickRegistered('"+a.id+"','"+p+"',",{kind:d.kind,method:a.method,qty:d.qty||1,activeOnly:true,assess:true})}</div>`:'')+
+    `<div id="addMarketCand-${p}${a.id}">${String(d.search||'').trim()?'':guaranteeWithPastHtml("assessPickGuarantee('"+a.id+"','"+p+"',","assessPickPast('"+a.id+"','"+p+"',","assessPickRegistered('"+a.id+"','"+p+"',",{kind:d.kind,method:a.method,qty:d.qty||1,activeOnly:true,assess:true})}</div><div id="addCardCandidates-${p}${a.id}">${cardCandidatesHtml(a,p)}</div>`:'')+ /* §283 スニダン候補を最初に */
     `<label style="font-size:16px;font-weight:700;display:block;margin-top:14px">リスト外（名前・枚数・状態・査定額・画像）</label>`+
     `<p class="mut" style="margin:2px 0 0">同じカードは枚数を入れてください（デフォルト1枚・1行に「×枚数」で入ります・査定額は1枚分の金額）。</p>`+
     `<div id="addFreeRows-${p}${a.id}">${freeRowsHtml(a.id,p)}</div>`+
@@ -11388,6 +11426,8 @@ window.renderContCandidates=()=>{
 /* §276 保証を選んだら名前・種類・保証価格が入る */
 window.quickPickGuarantee=(i,n)=>{
   const x=guaranteePrices()[n]; if(!x)return;
+  const rowEl=document.querySelectorAll('#quickRows .quickRow')[i];
+  takeClearedPick(rowEl?rowEl.querySelector('.qName'):null); /* §283 */
   quickSyncRows();
   if(!quickRows[i])return;
   delete quickRows[i].marketRef; delete quickRows[i].priceSource; /* §281 保証は最低保証のまま */
@@ -11399,16 +11439,20 @@ window.quickPickGuarantee=(i,n)=>{
 };
 window.assessPickGuarantee=(aid,p,n)=>{
   const x=guaranteePrices()[n]; if(!x)return;
+  const cleared=takeClearedPickAny([document.getElementById('addCardSearch-'+p+aid),
+    ...document.querySelectorAll('[id^="addFreeName-'+p+aid+'-"]')]); /* §283 */
   const d=syncFreeDraft(aid,p);
   const row=d.free.find(f=>!f.name.trim())||d.free[0];
   if(!row)return;
   row.name=x.label; row.kind=x.kind; row.price=String(x.price); row.marketRef=null; /* §281 */
+  if(cleared)row.marketImage=''; /* §283 前のカードの画像を残さない */
   renderFreeRows(aid,p,d.free.indexOf(row),'price');
   const mbox=document.getElementById('addMarketCand-'+p+aid);
   if(mbox)mbox.innerHTML='<p class="mut">'+esc(x.label)+' '+yen(x.price)+'をリスト外の行に入れました。「リスト外をまとめて追加」を押してください。</p>';
 };
 window.contCapPickGuarantee=(n)=>{
   const x=guaranteePrices()[n]; if(!x||!contCap)return;
+  takeClearedPick(document.getElementById('contCapName')); /* §283 */
   contCap.priceSource=null; contCap.name=x.label; contCap.kind=x.kind; contCap.price=String(x.price); /* §281 */
   renderContCapture('edit');
   const priceEl=document.getElementById('contCapPrice');
@@ -11416,6 +11460,7 @@ window.contCapPickGuarantee=(n)=>{
 };
 window.ipPickGuarantee=(n)=>{
   const x=guaranteePrices()[n]; if(!x)return;
+  takeClearedPick(document.getElementById('ipName')); /* §283 */
   ipMarketRef=null; ipForm.name=x.label; ipForm.kind=x.kind; ipForm.price=String(x.price); ipForm.image=''; /* §281 */
   renderInternalPrices();
   const priceEl=document.getElementById('ipPrice');
@@ -11423,6 +11468,7 @@ window.ipPickGuarantee=(n)=>{
 };
 window.psPickGuarantee=(n)=>{
   const x=guaranteePrices()[n]; if(!x)return;
+  takeClearedPick($('#psManualName')); /* §283 */
   window.psMarketRef=null; window.psMarketLink=null; /* §281・§282 */
   $('#psManualName').value=x.label;
   setKindSelect($('#psManualKind'),x.kind);
@@ -11430,22 +11476,37 @@ window.psPickGuarantee=(n)=>{
   psManualImage='';
   const pv=$('#psManualImagePreview'); if(pv)pv.innerHTML='<span class="mut">画像なし（なくても追加できます）</span>';
   const clr=$('#psManualImageClear'); if(clr)clr.classList.add('hidden');
-  const box=$('#psMarketCand'); if(box)box.innerHTML='<p class="mut">'+esc(x.label)+' '+yen(x.price)+'を入れました。「追加」を押してください。</p>';
+  const box=$('#psMarketCand'); if(box)box.innerHTML='<p class="mut">'+esc(x.label)+' 店頭買取価格 '+yen(x.price)+'を入れました'+(psMethod==='mail'?'（郵送表示は'+mailDiscountPercent()+'%引きの'+yen(psDisplayPrice(x.price,'mail'))+'）':'')+'。「追加」を押してください。</p>'; /* §284 */
 };
 const CARD_PRICE_FIELD_IDS={raw:'aStore',psa10:'aPsaStore',psa9:'aPsa9Store',psa8:'aPsa8Store',
   psa7:'aPsa7Store',psa6:'aPsa6Store',psa5:'aPsa5Store',psa4:'aPsa4Store',psa3:'aPsa3Store',
   psa2:'aPsa2Store',psa1:'aPsa1Store',box:'aBoxStore',pack:'aPackStore',sealed:'aSealedStore',
   supply:'aSupplyStore',other:'aOtherStore'}; /* §281・§282 種類ごとの価格欄 */
+const CARD_MAIL_PRICE_FIELD_IDS={raw:'aMail',psa10:'aPsaMail',psa9:'aPsa9Mail',psa8:'aPsa8Mail',
+  psa7:'aPsa7Mail',psa6:'aPsa6Mail',psa5:'aPsa5Mail',psa4:'aPsa4Mail',psa3:'aPsa3Mail',
+  psa2:'aPsa2Mail',psa1:'aPsa1Mail',box:'aBoxMail',pack:'aPackMail',sealed:'aSealedMail',
+  supply:'aSupplyMail',other:'aOtherMail'}; /* §284 郵送は店頭の15%引き */
+/* §283 カード登録の種類別価格欄を全部空にする（名前を消して選び直したとき用） */
+function clearCardPriceFields(){
+  for(const id of ['aStore','aMail','aPsaStore','aPsaMail','aPsa9Store','aPsa9Mail','aPsa8Store','aPsa8Mail','aPsa7Store','aPsa7Mail','aPsa6Store','aPsa6Mail','aPsa5Store','aPsa5Mail','aPsa4Store','aPsa4Mail','aPsa3Store','aPsa3Mail','aPsa2Store','aPsa2Mail','aPsa1Store','aPsa1Mail','aBoxStore','aBoxMail','aPackStore','aPackMail','aSealedStore','aSealedMail','aSupplyStore','aSupplyMail','aOtherStore','aOtherMail']){
+    const el=document.getElementById(id); if(el)el.value='';
+  }
+}
 window.aPickGuarantee=(n)=>{
   const x=guaranteePrices()[n]; if(!x)return;
+  const cleared=takeClearedPick($('#aName')); /* §283 */
+  if(cleared){clearCardPriceFields();$('#aImageUrl').value='';$('#aImage').value='';renderCardImagePreview('aImagePreview','','');}
   $('#aName').value=x.label;
   const fieldId=CARD_PRICE_FIELD_IDS[x.kind]||'aStore'; /* §282 PSA保証はPSAの欄へ */
-  if(!$('#'+fieldId).value)$('#'+fieldId).value=x.price;
+  $('#'+fieldId).value=x.price; /* §283 価格が残っていても保証価格で上書きする */
+  const mailFieldId=CARD_MAIL_PRICE_FIELD_IDS[x.kind]||'aMail';
+  $('#'+mailFieldId).value=mailPriceFromStore(x.price); /* §284 郵送は店頭の15%引き */
   $('#aName').dataset.snkUrl='';
-  const box=$('#aMarketCand'); if(box)box.innerHTML='<p class="mut">'+esc(x.label)+' '+yen(x.price)+'を'+esc(kindDefOf(x.kind).label)+'の店頭価格欄に入れました。登録価格に直して登録してください。</p>';
+  const box=$('#aMarketCand'); if(box)box.innerHTML='<p class="mut">'+esc(x.label)+' 店頭 '+yen(x.price)+'・郵送 '+yen(mailPriceFromStore(x.price))+'（店頭の'+mailDiscountPercent()+'%引き）を'+esc(kindDefOf(x.kind).label)+'の価格欄に入れました。登録価格に直して登録してください。</p>'; /* §284 */
 };
 window.contCapPickCard=(cardId)=>{
   const cd=adminData&&(adminData.cards||[]).find(x=>x.id===cardId); if(!cd||!contCap)return;
+  const cleared=takeClearedPick(document.getElementById('contCapName')); /* §283 */
   const a=adminData.applications.find(x=>x.id===contCap.aid);
   contCap.name=cd.name;
   const pr=cardKindPrice(cd,contCap.kind||'raw',a?a.method:'store');
@@ -11453,6 +11514,7 @@ window.contCapPickCard=(cardId)=>{
   contCap.priceSource={type:'registered',cardId:cd.id,name:cd.name,appliedPrice:String(contCap.price||'')};
   if(pr!=null){const adjusted=gradeAdjustedPrice(pr,contCap.grade||'');
     contCap.price=String(adjusted); contCap.priceSource.appliedPrice=String(adjusted);}
+  else if(cleared){contCap.price='';contCap.priceSource.appliedPrice='';} /* §283 */
   renderContCapture('edit');
   const priceEl=document.getElementById('contCapPrice');
   if(priceEl){priceEl.focus();priceEl.select();}
@@ -11947,9 +12009,9 @@ $('#eSave').onclick=async()=>{
 };
 /* §254 候補で選んだ画像がカード画像のところに入る形。
    既に画像が入っている場合は、上書きしてよいか確認してから入れる */
-function marketImageOverwriteOk(existing,next){
+function marketImageOverwriteOk(existing,next,force){
   if(!next)return false;
-  if(!existing||existing===next)return true;
+  if(force||!existing||existing===next)return true; /* §283 名前を消した後の選び直しは確認なしで上書き */
   return confirm('既にカード画像が入っています。\n候補で選んだ画像で上書きしますか？');
 }
 function renderCardImagePreview(id,url,note){
@@ -11966,25 +12028,32 @@ function renderCardImagePreview(id,url,note){
     const kind=marketCandidateKind(c,'raw'); /* §276・§281 */
     /* §281 PSAなどの参考価格は、その種類の価格欄へ入れる（素体の欄に入れて選び直しにしない） */
     const priceFieldId=CARD_PRICE_FIELD_IDS[kind]||'aStore';
+    const mailPriceFieldId=CARD_MAIL_PRICE_FIELD_IDS[kind]||'aMail'; /* §284 */
+    const cleared=takeClearedPick($('#aName')); /* §283 */
+    if(cleared)clearCardPriceFields(); /* 前のカードの種類別価格を残さない */
     $('#aName').value=c.name;
     let imgNote='';
     if(c.image){
       const existing=$('#aImageUrl').value.trim()||($('#aImage').files&&$('#aImage').files.length?'選択中の画像ファイル':'');
-      if(marketImageOverwriteOk(existing,c.image)){
+      if(marketImageOverwriteOk(existing,c.image,cleared)){
         $('#aImageUrl').value=c.image; $('#aImage').value='';
         renderCardImagePreview('aImagePreview',c.image,'候補の画像がカード画像に入りました。登録するとこの画像になります'+(existing?'（前の画像は上書きしました）':''));
         imgNote='カード画像にも入れました。';
       }else imgNote='カード画像は前のままにしました。';
-    }
-    if(c.price>0&&!$('#'+priceFieldId).value)$('#'+priceFieldId).value=c.price;
+    }else if(cleared){$('#aImageUrl').value='';$('#aImage').value='';renderCardImagePreview('aImagePreview','','');}
+    /* §283 価格が残っていても、選んだ候補の価格で上書きする */
+    if(c.price>0){$('#'+priceFieldId).value=c.price;$('#'+mailPriceFieldId).value=mailPriceFromStore(c.price);} /* §284 */
     $('#aName').dataset.snkUrl=c.source==='snkrdunk'?c.url:'';
-    box.innerHTML='<p class="mut">候補を入れました。'+imgNote+'自動価格を調べています。'+esc(kindDefOf(kind).label)+'の店頭価格欄に入れます。買取価格に直してから登録してください。</p>';
+    box.innerHTML='<p class="mut">候補を入れました。'+imgNote+'自動価格を調べています。'+esc(kindDefOf(kind).label)+'の店頭価格欄に入れ、郵送価格は店頭の'+mailDiscountPercent()+'%引きで入れます。買取価格に直してから登録してください。</p>'; /* §284 */
     const provisional=String($('#'+priceFieldId).value||'');
+    const provisionalMail=String($('#'+mailPriceFieldId).value||'');
     return {kind,onAutoPrice:auto=>{
-      const el=$('#'+priceFieldId);
+      const el=$('#'+priceFieldId), mailEl=$('#'+mailPriceFieldId);
       if(!el||$('#aName').value!==c.name)return;
       if(String(el.value||'').trim()!==''&&String(el.value)!==provisional)return;
       el.value=auto.price;
+      if(mailEl&&(String(mailEl.value||'').trim()===''||String(mailEl.value)===provisionalMail))
+        mailEl.value=mailPriceFromStore(auto.price); /* §284 */
     }};
   },'raw',{guaranteeHtml:guaranteePanelHtml('aPickGuarantee(')});
 }));
@@ -11996,12 +12065,13 @@ $('#aImage').addEventListener('change',e=>{
 ['input','focus'].forEach(ev=>$('#eName').addEventListener(ev,e=>{
   const box=$('#eMarketCand'); if(!box)return;
   marketCandSchedule('ecard',e.target.value,box,(c)=>{
+    const cleared=takeClearedPick($('#eName')); /* §283 */
     $('#eName').value=c.name;
     let imgNote='';
     if(c.image){
       const cur=(adminData&&adminData.cards||[]).find(x=>x.id===editingCardId);
       const existing=$('#eImageUrl').value.trim()||(cur&&cur.image)||'';
-      if(marketImageOverwriteOk(existing,c.image)){
+      if(marketImageOverwriteOk(existing,c.image,cleared)){
         $('#eImageUrl').value=c.image;
         renderCardImagePreview('eImagePreview',c.image,'候補の画像がカード画像に入りました。「変更を保存」を押すと現在の画像と差し替えます'+(existing?'（前の画像を上書きします）':''));
         imgNote='カード画像にも入れました。';
@@ -12484,10 +12554,24 @@ function psRegisteredPrice(card,kind,method){
   const v=card?card[method==='mail'?f[1]:f[0]]:null;
   return v==null?null:Number(v);
 }
-/* 表示価格：その場の上書きがあればそれ、無ければ登録価格 */
-function psPriceOf(card,kind,method,override){
+/* §284 買取表の価格は店頭買取価格を基準に持ち、郵送買取価格は
+   店頭買取の15%引き（設定で変更可）で表示する。上書き・手入力・候補・
+   自動価格・保証はすべて店頭価格として入れる */
+function psDisplayPrice(storePrice,method){
+  if(storePrice==null||storePrice===''||!Number.isFinite(Number(storePrice)))return null;
+  return method==='mail'?mailPriceFromStore(Number(storePrice)):Number(storePrice);
+}
+function psBasePriceOf(card,kind,override){
   if(override!=null&&override!==''&&Number.isFinite(Number(override)))return Number(override);
-  return psRegisteredPrice(card,kind,method);
+  return psRegisteredPrice(card,kind,'store');
+}
+/* 表示価格：上書き（店頭価格）があればそれ、無ければ登録の店頭価格。
+   郵送表示は店頭価格から割引する。店頭価格が無く郵送登録価格だけある
+   カードは、郵送表示のときだけその登録価格を出す */
+function psPriceOf(card,kind,method,override){
+  const base=psBasePriceOf(card,kind,override);
+  if(base!=null)return psDisplayPrice(base,method);
+  return method==='mail'?psRegisteredPrice(card,kind,'mail'):null;
 }
 /* 件数とレイアウトから列数を決める（読みやすさ優先で上限あり） */
 function psColsFor(count,layoutKey){
@@ -12535,10 +12619,10 @@ function psItems(){
     if(key.startsWith('c:')){
       const id=key.slice(2), sel=psSelected.get(id); if(!sel)continue;
       const c=cards.find(x=>x.id===id); if(!c)continue;
-      items.push({key,name:(sel.name!=null&&sel.name.trim())?sel.name:c.name,category:sel.snap?sel.snap.category||'':c.category||'',badge:sel.badgeOverride!==undefined?sel.badgeOverride:(sel.snap?sel.snap.badge||'':c.badge||''),image:sel.snap?sel.snap.image||'':c.image||'',kind:sel.kind,price:psPriceOf(c,sel.kind,psMethod,sel.override),taxExcl:sel.snap?!!sel.snap.taxExcl:cardTaxExcl(c),adj:sel.adj||null,marketLink:sel.marketLink||null}); /* §282 */
+      items.push({key,name:(sel.name!=null&&sel.name.trim())?sel.name:c.name,category:sel.snap?sel.snap.category||'':c.category||'',badge:sel.badgeOverride!==undefined?sel.badgeOverride:(sel.snap?sel.snap.badge||'':c.badge||''),image:sel.snap?sel.snap.image||'':c.image||'',kind:sel.kind,price:psPriceOf(c,sel.kind,psMethod,sel.override),basePrice:psBasePriceOf(c,sel.kind,sel.override),taxExcl: /* §284 */sel.snap?!!sel.snap.taxExcl:cardTaxExcl(c),adj:sel.adj||null,marketLink:sel.marketLink||null}); /* §282 */
     }else{
       const m=psManual.find(x=>'m:'+x.uid===key); if(!m)continue;
-      items.push({key,name:m.name,category:m.category||'',badge:m.badge||'',image:m.image||'',kind:m.kind,price:m.price==null?null:Number(m.price),taxExcl:!!m.taxExcl,adj:m.adj||null,marketLink:m.marketLink||null}); /* §282 */
+      items.push({key,name:m.name,category:m.category||'',badge:m.badge||'',image:m.image||'',kind:m.kind,price:psDisplayPrice(m.price,psMethod),basePrice:m.price==null?null:Number(m.price),taxExcl: /* §284 手入力は店頭価格 */!!m.taxExcl,adj:m.adj||null,marketLink:m.marketLink||null}); /* §282 */
     }
   }
   return items;
@@ -12575,6 +12659,7 @@ function psHistoryContent(method,layout,title,note,items,showShopName){
   return {method,layout,showShopName:!!showShopName,title:(String(title||'').trim()||'買取表'),note:String(note||'').trim(),
     items:(items||[]).map(it=>({name:it.name||'',category:it.category||'',badge:it.badge||'',
       image:psHistoryImageSig(it.image),kind:it.kind||'raw',price:it.price==null?null:Number(it.price),
+      basePrice:it.basePrice==null?null:Number(it.basePrice), /* §284 */
       taxExcl:!!it.taxExcl,adj:psHistoryAdjNorm(it.adj),
       marketLink:it.marketLink?{source:it.marketLink.source||'',name:it.marketLink.name||'',
         url:it.marketLink.url||'',price:it.marketLink.price==null?null:Number(it.marketLink.price),
@@ -12638,7 +12723,7 @@ function psHistorySnapshot(action,thumbCanvas){
     if(!it)return;
     /* 名前・価格は作った時点の表示値で固定する（登録価格が後で変わっても履歴は当時のまま。
        価格欄を空欄にすれば登録価格に戻せる）。画像・カテゴリ等も当時のものを保持 */
-    selected[id]={kind:it.kind,override:it.price,name:it.name,badge:it.badge||'',adj:psHistoryAdjNorm(it.adj),
+    selected[id]={kind:it.kind,override:it.basePrice,name:it.name,badge:it.badge||'',adj:psHistoryAdjNorm(it.adj), /* §284 overrideは店頭価格 */
       marketLink:psHistoryClone(it.marketLink||null), /* §282 */
       snap:{category:it.category||'',badge:it.badge||'',image:it.image||'',taxExcl:!!it.taxExcl}};
   });
@@ -12651,9 +12736,9 @@ function psHistorySnapshot(action,thumbCanvas){
     createdAt:now, action, title, note, method:psMethod, layout:psLayout, showShopName:psShowShopName, count:items.length,
     thumb:psHistoryThumbFrom(thumbCanvas||$('#psCanvas')),
     items:items.map(it=>({key:it.key,name:it.name,category:it.category||'',badge:it.badge||'',image:it.image||'',
-      kind:it.kind,price:it.price,taxExcl:!!it.taxExcl,adj:psHistoryAdjNorm(it.adj),
+      kind:it.kind,price:it.price,basePrice:it.basePrice,taxExcl:!!it.taxExcl,adj:psHistoryAdjNorm(it.adj), /* §284 */
       marketLink:psHistoryClone(it.marketLink||null)})), /* §282 */
-    state:{method:psMethod,layout:psLayout,showShopName:psShowShopName,title:titleEl?titleEl.value:'',note:noteEl?noteEl.value:'',
+    state:{method:psMethod,layout:psLayout,showShopName:psShowShopName,priceBaseVersion:284,title:titleEl?titleEl.value:'',note:noteEl?noteEl.value:'', /* §284 */
       order:psOrder.slice(),selected,manual},
     preSignature:psHistoryCurrentSignature(),
     epoch:psHistoryEpoch, sourceId:psHistorySourceId,
@@ -12819,6 +12904,17 @@ function psOpenHistory(id){
   if(id===psHistorySourceId&&!psHistoryIsDirty()){msg('この履歴の複製を編集中です',true);return;}
   if(psHistoryIsDirty()&&!confirm('編集中の内容はまだ履歴に残っていません。破棄してこの履歴を開きますか？'))return;
   const st=psHistoryClone(entry.state);
+  /* §284 旧履歴の郵送買取表は表示価格そのままが入っていたため、
+     店頭価格へ戻して開く（郵送表示が二重に割引されないように） */
+  if(st.method==='mail'&&st.priceBaseVersion!==284){
+    const toBase=v=>{
+      if(v==null||v===''||!Number.isFinite(Number(v)))return v;
+      const d=mailDiscountPercent();
+      return d>=100?Number(v):Math.round(Number(v)*100/(100-d));
+    };
+    Object.values(st.selected||{}).forEach(sel=>{sel.override=toBase(sel.override);});
+    (st.manual||[]).forEach(m=>{m.price=toBase(m.price);});
+  }
   const cards=adminData.cards||[];
   const orderMap={};
   const manual=[];
@@ -12955,6 +13051,7 @@ function bindPsAdj(box){
   });
 }
 function renderPriceSheetPicker(){
+  const psNote=$('#psMethodNote'); if(psNote)psNote.textContent='郵送買取価格は店頭買取価格の'+mailDiscountPercent()+'%引きで表示します（店内価格画面で変更できます）。価格の入力欄は店頭買取価格です。'; /* §284 */
   const psCand=$('#psMarketCand');
   if(psCand&&$('#psManualName')&&!$('#psManualName').value.trim()
     &&(!psCand.innerHTML.trim()||psCand.querySelector('.guaranteeBox')))psCand.innerHTML=guaranteePanelHtml('psPickGuarantee('); /* §276 */
@@ -12998,14 +13095,29 @@ function psCurrentPriceOf(key){
     return sel?psPriceOf(c,sel.kind,psMethod,sel.override):null;
   }
   const m=psManual.find(x=>'m:'+x.uid===key);
+  return m?psDisplayPrice(m.price,psMethod):null; /* §284 */
+}
+function psCurrentBasePriceOf(key){ /* §284 店頭価格（割引前） */
+  const cards=(adminData&&adminData.cards)||[];
+  if(String(key).startsWith('c:')){
+    const sel=psSelected.get(String(key).slice(2));
+    const c=cards.find(x=>x.id===String(key).slice(2));
+    return sel?psBasePriceOf(c,sel.kind,sel.override):null;
+  }
+  const m=psManual.find(x=>'m:'+x.uid===key);
   return m?(m.price==null?null:Number(m.price)):null;
 }
-function psSetItemPrice(key,price){
+function psSetItemPrice(key,price){ /* priceは店頭価格 */
   const r=psRowOf(key); if(!r)return;
   if(String(key).startsWith('c:'))r.override=price==null?null:Number(price);
   else r.price=price==null?null:Number(price);
   const el=document.querySelector('[data-ps-edit-price="'+CSS.escape(key)+'"]');
   if(el)el.value=price==null?'':price;
+}
+/* §284 PSAを選んだのに自動価格が無いときは、その等級で売れた価格を取り直す */
+async function psFetchLatestForKind(name,url,kind){
+  return api('/api/admin/market-latest',{method:'POST',headers:aHead(),
+    body:JSON.stringify({keyword:name,url:url||'',kind,grade:'',method:'store'})});
 }
 function psLinkHtml(key){
   const link=psLinkOf(key);
@@ -13014,12 +13126,12 @@ function psLinkHtml(key){
   const mode=link.priceMode==='auto'?'自動価格にしています'
     :link.priceMode==='manual'?'価格は手で直しています（紐付けはそのまま）'
     :'買取価格は候補に付いた値段です';
-  const cur=psCurrentPriceOf(key);
+  const cur=psCurrentBasePriceOf(key); /* §284 店頭価格で比べる */
   return '<b>🔗 '+src+'に紐付け中</b> '+esc(link.name||'')
-    +(link.price>0?' <span class="mut">候補の値段 '+yen(link.price)+'</span>':'')
+    +(link.price>0?' <span class="mut">候補の値段（店頭） '+yen(link.price)+'</span>':'') /* §284 */
     +'<br><span class="mut">'+mode+'。</span>'
     +(link.autoPrice>0&&Number(cur)!==Number(link.autoPrice)
-      ?' <button type="button" class="btn" style="padding:8px 12px" onclick="psApplyItemAutoPrice(decodeURIComponent(\''+encodeURIComponent(key)+'\'))">自動価格 '+yen(link.autoPrice)+'にする</button>':'')
+      ?' <button type="button" class="btn" style="padding:8px 12px" onclick="psApplyItemAutoPrice(decodeURIComponent(\''+encodeURIComponent(key)+'\'))">自動価格 '+yen(psDisplayPrice(link.autoPrice,psMethod))+(psMethod==='mail'?'（郵送・店頭'+yen(link.autoPrice)+'の'+mailDiscountPercent()+'%引き）':'')+'にする</button>':'') /* §284 */
     +' <button type="button" class="btn" style="padding:8px 12px" onclick="psUnlinkItem(decodeURIComponent(\''+encodeURIComponent(key)+'\'))">紐付けを外す</button>';
 }
 function psRefreshLinkStatus(key){
@@ -13047,26 +13159,28 @@ function psScheduleItemMarket(key){
   const name=(isCard?((r.name!=null&&String(r.name).trim())?r.name:(c?c.marketKeyword||c.name:'')):r.name)||'';
   const kind=r.kind||'raw';
   marketCandSchedule('psitem'+String(key).replace(/[^A-Za-z0-9]/g,'_'),name,box,(cand)=>{
+    const cleared=takeClearedPick(document.querySelector('[data-ps-edit-name="'+CSS.escape(key)+'"]')); /* §283 */
     const row=psRowOf(key); if(!row)return {};
     const newKind=marketCandidateKind(cand,row.kind||'raw'); /* §281 先に選んだPSA等級などを戻さない */
     if(isCard)row.name=cand.name; else row.name=cand.name;
     row.kind=newKind;
     /* §282 選んだらその付けた値段になる */
     if(cand.price>0)psSetItemPrice(key,cand.price);
+    else if(cleared)psSetItemPrice(key,null); /* §283 前のカードの価格を残さない */
     row.marketLink={source:cand.source||'',name:cand.name,url:cand.url||'',
       price:cand.price>0?Number(cand.price):null,kind:newKind,
       appliedPrice:cand.price>0?String(cand.price):'',priceMode:'candidate',
       latest:null,autoPrice:null,fetchedAt:''};
     let imgNote='';
     if(!isCard&&cand.image){
-      if(marketImageOverwriteOk(row.image||'',cand.image)){row.image=cand.image;imgNote='候補の画像も入れました。';}
+      if(marketImageOverwriteOk(row.image||'',cand.image,cleared)){row.image=cand.image;imgNote='候補の画像も入れました。';}
       else imgNote='画像は前のままにしました。';
-    }
+    }else if(!isCard&&cleared)row.image='';
     renderPsSelectedList(); drawPriceSheet();
     const newBox=document.getElementById(psMarketBoxId(key));
     if(newBox)newBox.innerHTML='<p class="mut">'+(cand.source==='snkrdunk'?'スニダン':'メルカリ')
-      +'の候補に紐付けました。買取価格は候補に付いた '+(cand.price>0?yen(cand.price):'値段')
-      +' になりました。'+imgNote+'売れた価格・自動価格は参考で下に出ます。</p>';
+      +'の候補に紐付けました。店頭買取価格は候補に付いた '+(cand.price>0?yen(cand.price):'値段')
+      +' になりました'+(psMethod==='mail'&&cand.price>0?'（郵送表示は'+mailDiscountPercent()+'%引きの'+yen(psDisplayPrice(cand.price,'mail'))+'）':'')+'。'+imgNote+'売れた価格・自動価格は参考で下に出ます。</p>'; /* §284 */
     return {kind:newKind,autoApplied:false,
       onReference:(latest)=>{const l=psLinkOf(key);
         if(l&&l.name===cand.name){l.latest=latest;l.fetchedAt=latest.fetchedAt||'';}},
@@ -13099,7 +13213,8 @@ function renderPsSelectedList(){
     const sel=isCard?psSelected.get(c.id):null;
     const name=isCard?((sel.name!=null)?sel.name:c.name):m.name;
     const kind=isCard?sel.kind:m.kind;
-    const price=isCard?psPriceOf(c,kind,psMethod,sel.override):m.price;
+    const price=isCard?psPriceOf(c,kind,psMethod,sel.override):psDisplayPrice(m.price,psMethod); /* §284 */
+    const basePrice=isCard?psBasePriceOf(c,kind,sel.override):(m.price==null?null:Number(m.price));
     const image=isCard?((sel.snap?sel.snap.image||'':c.image)||''):(m.image||'');
     const badge=isCard?(sel.badgeOverride!==undefined?sel.badgeOverride:(sel.snap?sel.snap.badge||'':c.badge||'')):(m.badge||'');
     const editOpen=psEditOpen.has(key);
@@ -13114,7 +13229,7 @@ function renderPsSelectedList(){
         <div class="nameClearWrap" style="margin:0"><input type="text" data-ps-edit-name="${escAttr(key)}" value="${escAttr(name)}" placeholder="カード名" aria-label="カード名"><button type="button" class="nameClearBtn" onclick="clearItemName(this)" aria-label="名前を消す" title="名前を消す">✕</button></div>
         <div class="psEditSub">
           ${kindSelectHtml({kind,dataAttr:'data-ps-edit-kind="'+escAttr(key)+'"',gradeDataAttr:'data-ps-edit-kind-grade="'+escAttr(key)+'"',style:'width:140px;margin:0'})}
-          <input type="number" min="0" data-ps-edit-price="${escAttr(key)}" value="${price==null?'':price}" placeholder="${isCard?'登録価格':'要相談'}" aria-label="買取価格（円）">
+          <input type="number" min="0" data-ps-edit-price="${escAttr(key)}" value="${basePrice==null?'':basePrice}" placeholder="${isCard?'登録の店頭価格':'要相談'}" aria-label="店頭買取価格（円）" title="店頭買取価格。郵送表示は${mailDiscountPercent()}%引きになります">
         </div>
         <div class="psEditSub">
           <input type="text" data-ps-edit-badge="${escAttr(key)}" value="${escAttr(badge)}" placeholder="バナー（例：強化買取中・空欄でなし）" maxlength="20" list="psBadgePresets" aria-label="バナー">
@@ -13162,37 +13277,41 @@ function renderPsSelectedList(){
     if(psMarketOpen.has(key))psScheduleItemMarket(key);
     drawPriceSheet();
   });
-  box.querySelectorAll('[data-ps-edit-kind],[data-ps-edit-kind-grade]').forEach(el=>el.onchange=()=>{
+  box.querySelectorAll('[data-ps-edit-kind],[data-ps-edit-kind-grade]').forEach(el=>el.onchange=async()=>{
     const key=el.dataset.psEditKind||el.dataset.psEditKindGrade;
     const mainEl=box.querySelector('[data-ps-edit-kind="'+CSS.escape(key)+'"]');
     const kindValue=kindValueOfMain(mainEl); /* §276 PSA→1〜10 */
-    const link=psLinkOf(key), curPrice=psCurrentPriceOf(key); /* §282 */
-    if(key.startsWith('c:')){
-      const sel=psSelected.get(key.slice(2)); if(!sel)return;
-      sel.kind=kindValue;
+    const link=psLinkOf(key), curBase=psCurrentBasePriceOf(key); /* §282・§284 店頭価格で比べる */
+    const row=psRowOf(key); if(!row)return;
+    row.kind=kindValue;
+    if(link)link.kind=kindValue;
+    if(link&&String(curBase==null?'':curBase)===String(link.appliedPrice||'')){
+      let auto=link.latest?autoPriceCalcClient(link.latest,kindValue,'','store'):null;
+      if(!auto){
+        /* §284 PSAの売れた価格が手元の参考に無いときは、その等級で取り直して自動で決める */
+        const status=document.getElementById(psLinkStatusId(key));
+        if(status)status.innerHTML='<span class="mut">'+esc(kindDefOf(kindValue).label)+'の自動価格を調べています…</span>';
+        try{
+          const latest=await psFetchLatestForKind(link.name,link.url,kindValue);
+          const l2=psLinkOf(key);
+          if(l2&&l2.name===link.name&&l2.kind===kindValue){
+            l2.latest=latest; l2.fetchedAt=latest.fetchedAt||'';
+            auto=latest.autoPrice||autoPriceCalcClient(latest,kindValue,'','store');
+          }
+        }catch(e){/* 取れなければ今の価格のまま */}
+      }
+      const l3=psLinkOf(key);
+      if(auto&&l3&&l3.kind===kindValue&&String(psCurrentBasePriceOf(key)==null?'':psCurrentBasePriceOf(key))===String(l3.appliedPrice||'')){
+        psSetItemPrice(key,auto.storePrice!=null?auto.storePrice:auto.price);
+        l3.appliedPrice=String(auto.storePrice!=null?auto.storePrice:auto.price);
+        l3.autoPrice=l3.appliedPrice; l3.priceMode='auto';
+      }
+    }else if(!link&&key.startsWith('c:')){
+      const sel=psSelected.get(key.slice(2));
       const c=cards.find(x=>x.id===key.slice(2));
       const priceEl=box.querySelector('[data-ps-edit-price="'+CSS.escape(key)+'"]');
-      if(link&&String(curPrice==null?'':curPrice)===String(link.appliedPrice||'')&&link.latest){
-        const auto=autoPriceCalcClient(link.latest,kindValue,''); /* §281・§282 選び直さず計算し直す */
-        if(auto){psSetItemPrice(key,auto.price);link.appliedPrice=String(auto.price);
-          link.autoPrice=auto.price;link.priceMode='auto';}
-      }else if(link){
-        /* §282 紐付け中は候補の値段・手で直した金額をそのまま（登録価格に戻さない） */
-      }else{
-        sel.override=null; /* 種類を変えたらその種類の登録価格に戻す */
-        if(priceEl){const v=psRegisteredPrice(c,sel.kind,psMethod);priceEl.value=v==null?'':v;}
-      }
-      if(link)link.kind=kindValue;
-    }else{
-      const m=psManual.find(x=>'m:'+x.uid===key);
-      if(m){m.kind=kindValue;
-        if(link&&String(curPrice==null?'':curPrice)===String(link.appliedPrice||'')&&link.latest){
-          const auto=autoPriceCalcClient(link.latest,kindValue,'');
-          if(auto){psSetItemPrice(key,auto.price);link.appliedPrice=String(auto.price);
-            link.autoPrice=auto.price;link.priceMode='auto';}
-        }
-        if(link)link.kind=kindValue;
-      }
+      if(sel){sel.override=null; /* 種類を変えたらその種類の登録店頭価格に戻す */
+        if(priceEl){const v=psRegisteredPrice(c,sel.kind,'store');priceEl.value=v==null?'':v;}}
     }
     psRefreshLinkStatus(key);
     drawPriceSheet();
@@ -13203,7 +13322,7 @@ function renderPsSelectedList(){
       const sel=psSelected.get(key.slice(2)); if(!sel)return;
       const c=cards.find(x=>x.id===key.slice(2));
       /* 空欄・登録価格と同じ値は上書きなし（店頭/郵送切替に追随する） */
-      sel.override=(v===''||Number(v)===psRegisteredPrice(c,sel.kind,psMethod))?null:Number(v);
+      sel.override=(v===''||Number(v)===psRegisteredPrice(c,sel.kind,'store'))?null:Number(v); /* §284 入力は店頭価格 */
     }else{
       const m=psManual.find(x=>'m:'+x.uid===key); if(m)m.price=v===''?null:Number(v);
     }
@@ -13560,17 +13679,20 @@ window.psMakeGuaranteeSheet=()=>{
     const box=$('#psMarketCand'); if(!box)return;
     if(window.psMarketRef&&searchNorm(e.target.value)!==searchNorm(window.psMarketRef.name)){window.psMarketRef=null;window.psMarketLink=null;} /* §281・§282 名前を変えたら紐付けを外す */
     marketCandSchedule('psmanual',e.target.value,box,(c)=>{
+      const cleared=takeClearedPick($('#psManualName')); /* §283 */
       const kind=marketCandidateKind(c,kindValueOfMain($('#psManualKind'))); /* §276・§281 先に選んだPSA等級などを戻さない */
       $('#psManualName').value=c.name;
       setKindSelect($('#psManualKind'),kind);
       if(c.price>0)$('#psManualPrice').value=c.price; /* §282 選んだらその付けた値段になる */
+      else if(cleared)$('#psManualPrice').value=''; /* §283 前のカードの価格を残さない */
       window.psMarketLink={source:c.source||'',name:c.name,url:c.url||'',
         price:c.price>0?Number(c.price):null,kind,appliedPrice:c.price>0?String(c.price):'',
         priceMode:'candidate',latest:null,autoPrice:null,fetchedAt:''}; /* §282 紐付け */
       let imgNote='';
-      if(c.image&&marketImageOverwriteOk(psManualImage,c.image)){psManualImage=c.image; renderPsManualImage(); imgNote='候補の画像がカード画像のところに入りました。';}
+      if(c.image&&marketImageOverwriteOk(psManualImage,c.image,cleared)){psManualImage=c.image; renderPsManualImage(); imgNote='候補の画像がカード画像のところに入りました。';}
       else if(c.image)imgNote='画像は前のままにしました。';
-      box.innerHTML='<p class="mut">🔗 '+(c.source==='snkrdunk'?'スニダン':'メルカリ')+'の候補に紐付けました。買取価格は候補に付いた '+(c.price>0?yen(c.price):'値段')+' になりました。'+imgNote+'売れた価格・自動価格は参考で下に出ます。価格を直してから「追加」してください。</p>';
+      else if(cleared){psManualImage=''; renderPsManualImage();}
+      box.innerHTML='<p class="mut">🔗 '+(c.source==='snkrdunk'?'スニダン':'メルカリ')+'の候補に紐付けました。店頭買取価格は候補に付いた '+(c.price>0?yen(c.price):'値段')+' になりました'+(psMethod==='mail'&&c.price>0?'（郵送表示は'+mailDiscountPercent()+'%引きの'+yen(psDisplayPrice(c.price,'mail'))+'）':'')+'。'+imgNote+'売れた価格・自動価格は参考で下に出ます。価格を直してから「追加」してください。</p>'; /* §284 */
       const provisional=String($('#psManualPrice').value||'');
       return {kind,autoApplied:false, /* §282 自動価格は参考だけ。価格は候補の値段のまま */
         onReference:(r)=>{if($('#psManualName').value===c.name){
@@ -13582,7 +13704,7 @@ window.psMakeGuaranteeSheet=()=>{
         if(window.psMarketLink&&window.psMarketLink.name===c.name)window.psMarketLink.autoPrice=auto.price;
         const b=document.getElementById('psMarketCand');
         if(b&&!document.getElementById('psApplyManualAutoBtn'))
-          b.insertAdjacentHTML('beforeend','<p style="margin:6px 0"><button type="button" class="btn" id="psApplyManualAutoBtn" style="padding:10px 14px" onclick="psApplyManualAutoPrice()">自動価格 '+yen(auto.price)+'にする</button> <span class="mut">押さなければ候補の値段のままです</span></p>');
+          b.insertAdjacentHTML('beforeend','<p style="margin:6px 0"><button type="button" class="btn" id="psApplyManualAutoBtn" style="padding:10px 14px" onclick="psApplyManualAutoPrice()">自動価格 '+yen(psDisplayPrice(auto.price,psMethod))+(psMethod==='mail'?'（郵送・店頭'+yen(auto.price)+'の'+mailDiscountPercent()+'%引き）':'')+'にする</button> <span class="mut">押さなければ候補の値段のままです</span></p>'); /* §284 */
       }};
     },kindValueOfMain($('#psManualKind')),{guaranteeHtml:guaranteePanelHtml('psPickGuarantee(')});
   }));
@@ -13597,17 +13719,32 @@ window.psMakeGuaranteeSheet=()=>{
     const link=window.psMarketLink;
     if(link&&String(e.target.value||'')!==String(link.appliedPrice||''))link.priceMode='manual';
   });
-  window.psManualKindInput=()=>{ /* §281 種類を変えたら候補を選び直さず計算し直す */
+  window.psManualKindInput=async()=>{ /* §281・§284 種類を変えたら自動価格を計算し直す */
     const ref=window.psMarketRef, el=$('#psManualPrice');
     if(!ref||!el||searchNorm($('#psManualName').value)!==searchNorm(ref.name))return;
     if(String(el.value||'')!==String(ref.appliedPrice||''))return; /* 手で直した金額はそのまま */
     const kind=kindValueOfMain($('#psManualKind'));
-    const auto=autoPriceCalcClient(ref.latest,kind,'');
-    if(auto){ref.appliedPrice=String(auto.price); el.value=auto.price;
-      if(window.psMarketLink){window.psMarketLink.kind=kind;window.psMarketLink.autoPrice=auto.price;
-        window.psMarketLink.appliedPrice=String(auto.price);window.psMarketLink.priceMode='auto';} /* §282 */
+    let auto=autoPriceCalcClient(ref.latest,kind,'','store');
+    if(!auto){
+      /* §284 PSAの売れた価格が手元の参考に無いときは、その等級で取り直す */
+      const box0=$('#psMarketCand');
+      if(box0)box0.innerHTML='<p class="mut">'+esc(kindDefOf(kind).label)+'の自動価格を調べています…</p>';
+      try{
+        const link=window.psMarketLink;
+        const latest=await psFetchLatestForKind(ref.name,link?link.url:'',kind);
+        if(searchNorm($('#psManualName').value)!==searchNorm(ref.name))return;
+        if(String(el.value||'')!==String(ref.appliedPrice||''))return;
+        ref.latest=latest;
+        if(link&&link.name===ref.name){link.latest=latest;link.fetchedAt=latest.fetchedAt||'';}
+        auto=latest.autoPrice||autoPriceCalcClient(latest,kind,'','store');
+      }catch(e){/* 取れなければ今の価格のまま */}
+    }
+    if(auto){const storeAuto=auto.storePrice!=null?auto.storePrice:auto.price;
+      ref.appliedPrice=String(storeAuto); el.value=storeAuto;
+      if(window.psMarketLink){window.psMarketLink.kind=kind;window.psMarketLink.autoPrice=storeAuto;
+        window.psMarketLink.appliedPrice=String(storeAuto);window.psMarketLink.priceMode='auto';} /* §282 */
       const box=$('#psMarketCand');
-      if(box)box.innerHTML=marketLatestHtml(ref.latest,ref.latest.fetchedAt,kind,auto,{autoApplied:false}); /* §282 */}
+      if(box)box.innerHTML=marketLatestHtml(ref.latest,ref.latest.fetchedAt,kind,{...auto,price:psDisplayPrice(storeAuto,psMethod),storePrice:storeAuto,method:psMethod,mailDiscountPercent:mailDiscountPercent()},{autoApplied:false}); /* §282・§284 */}
   };
   $('#psManualAdd').onclick=()=>{
     const name=$('#psManualName').value.trim();
@@ -14462,7 +14599,7 @@ function marketLatestLine(label,x){
 /* §281 候補を選んだ後に種類（PSAの等級など）・状態を変えても、
    候補を選び直さずに自動価格を計算し直せるよう、サーバーと同じ計算を画面側にも持つ。
    材料は候補を選んだときに取った売れた価格（latest）をそのまま使う */
-function autoPriceCalcClient(latest,kind,grade){
+function autoPriceCalcClient(latest,kind,grade,method){ /* §284 郵送は店頭の何%引き */
   const st=autoPriceSettings();
   if(!st.enabled||!latest)return null;
   const k=KIND_DEFS.some(x=>x.key===kind)?kind:'raw';
@@ -14471,7 +14608,7 @@ function autoPriceCalcClient(latest,kind,grade){
   if(!x||!(Number(x.price)>0))return null;
   const base=Math.floor(Number(x.price));
   const sales7=Number(x.sales7)||0, sales30=Number(x.sales30)||0;
-  const snkX=latest.snkrdunk&&(k==='psa10'?latest.snkrdunk.psa10:latest.snkrdunk.raw);
+  const snkX=latest.snkrdunk&&(k==='psa10'?latest.snkrdunk.psa10:(isPsaKind(k)?null:latest.snkrdunk.raw)); /* §284 PSA9〜1は素体で代用しない */
   const snkGood=!!(snkX&&(snkX.salesUnit==='days'
     ?(Number(snkX.sales7)>=4||Number(snkX.sales30)>=15)
     :(Number(snkX.sales7)>=st.goodSales7Min||Number(snkX.sales30)>=st.goodSales30Min)));
@@ -14496,9 +14633,13 @@ function autoPriceCalcClient(latest,kind,grade){
   raw=raw*gradePercent/100;
   if(g||gradePercent!==100)rule+='、状態'+(g||'未選択（A扱い）')+'は'+gradePercent+'%';
   const unit=Math.max(1,Number(st.roundingYen)||1);
-  const price=Math.max(Number(st.minimumYen)||0,Math.floor(raw/unit)*unit);
+  const storePrice=Math.max(Number(st.minimumYen)||0,Math.floor(raw/unit)*unit);
   const priceBeforeGrade=Math.max(Number(st.minimumYen)||0,Math.floor(rawBeforeGrade/unit)*unit);
-  return {price,priceBeforeGrade,grade:g,gradePercent,basePrice:base,baseDate:x.date||'',
+  const md=mailDiscountPercent(), isMail=method==='mail';
+  const price=isMail?mailPriceFromStore(storePrice):storePrice; /* §284 */
+  if(isMail)rule+='、郵送買取は店頭買取 '+storePrice+'円の'+md+'%引き';
+  return {price,storePrice,method:isMail?'mail':'store',mailDiscountPercent:md,
+    priceBeforeGrade,grade:g,gradePercent,basePrice:base,baseDate:x.date||'',
     kind:k,kindLabel:kindDefOf(k).label,good,sales7,sales30,rule};
 }
 function marketLatestHtml(latest,fetchedAt,kind,autoPrice,opts){
@@ -14506,7 +14647,7 @@ function marketLatestHtml(latest,fetchedAt,kind,autoPrice,opts){
   const ft=fetchedAt?new Date(fetchedAt):null;
   const fts=ft&&!isNaN(ft)?' <span class="mut">（'+ft.getHours()+':'+String(ft.getMinutes()).padStart(2,'0')+'取得）</span>':'';
   let h='<div style="border-top:1px solid var(--line);margin-top:6px;padding-top:6px"><b>売れた価格（一番最近とひとつ前）・売れ行き</b>'+fts;
-  if(autoPrice)h+='<p style="margin:6px 0;padding:10px;border:2px solid #137333;background:#e6f4ea;border-radius:8px"><b style="font-size:20px">自動価格 '+yen(autoPrice.price)+'</b><br><span class="mut">メルカリで一番最近売れた '+yen(autoPrice.basePrice)+'（'+esc(autoPrice.kindLabel||'')+'）から、'+esc(autoPrice.rule||'')+'。直近7日 '+(autoPrice.sales7||0)+'件・30日 '+(autoPrice.sales30||0)+'件。'+(opts&&opts.autoApplied===false?'参考です。買取価格は選んだ候補に付いた値段のままです（自動価格にするボタンで変えられます）。':'金額欄に入れました（直せます）。')+'</span></p>';
+  if(autoPrice)h+='<p style="margin:6px 0;padding:10px;border:2px solid #137333;background:#e6f4ea;border-radius:8px"><b style="font-size:20px">自動価格 '+yen(autoPrice.price)+'</b><br><span class="mut">計算元はメルカリの価格です。メルカリで一番最近売れた '+yen(autoPrice.basePrice)+'（'+esc(autoPrice.kindLabel||'')+'）から、'+esc(autoPrice.rule||'')+'。直近7日 '+(autoPrice.sales7||0)+'件・30日 '+(autoPrice.sales30||0)+'件。'+(opts&&opts.autoApplied===false?'参考です。買取価格は選んだ候補に付いた値段のままです（自動価格にするボタンで変えられます）。':'金額欄に入れました（直せます）。')+'</span></p>';
   else if(kind&&autoPriceSettings().enabled)h+='<p class="mut" style="margin:6px 0">自動価格は出せませんでした（メルカリで'+esc(kindDefOf(kind).label)+'の売れた価格が見つかりませんでした）。候補の価格のままです。</p>';
   if(latest.snkrdunk){h+='<p style="margin:4px 0 0" class="mut">スニダン'+(latest.snkrdunk.offerCount!=null?'（出品 '+latest.snkrdunk.offerCount+'件）':'')+'</p>'+marketLatestLine('素体（A）',latest.snkrdunk.raw)+marketLatestLine('PSA10',latest.snkrdunk.psa10);}
   if(latest.mercari){
@@ -14533,13 +14674,13 @@ function marketCandidateKind(c,currentKind){
 }
 async function marketLatestShow(box,c,opts){
   if(!box||!c)return;
-  const o=opts||{}, kind=o.kind||marketCandidateKind(c,'raw'), grade=o.grade||''; /* §281 状態％ */
+  const o=opts||{}, kind=o.kind||marketCandidateKind(c,'raw'), grade=o.grade||'', method=o.method||'store'; /* §281・§284 */
   const id=box.id||'';
   const target=()=>document.getElementById(id)||box;
   let el=target(); if(!el||!el.isConnected)return;
   el.insertAdjacentHTML('beforeend','<p class="mut marketLatestLoading" style="margin:6px 0">一番最近とひとつ前の売れた価格・売れ行き・自動価格を調べています…</p>');
   try{
-    const r=await api('/api/admin/market-latest',{method:'POST',headers:aHead(),body:JSON.stringify({keyword:c.name,url:c.source==='snkrdunk'?c.url:'',kind,grade})});
+    const r=await api('/api/admin/market-latest',{method:'POST',headers:aHead(),body:JSON.stringify({keyword:c.name,url:c.source==='snkrdunk'?c.url:'',kind,grade,method}) /* §284 PSA等級・郵送割引 */});
     /* §281 取った売れた価格を覚えておき、種類・状態を変えたら選び直さず計算し直す */
     if(typeof o.onReference==='function')o.onReference(r,kind,grade);
     /* §276 自動価格を先に入れる（入力行を描き直す画面でも、後で最新価格表示を付け直す） */
@@ -14575,10 +14716,23 @@ window.clearItemName=btn=>{
   const input=wrap?wrap.querySelector('input'):null;
   if(!input)return;
   input.value='';
+  /* §283 名前を消したら選び直し：次にカードを選んだとき、残っていた価格・画像は
+     前のカードのものなので、候補の価格・画像で上書きする（画像の確認も出さない） */
+  if(input.dataset)input.dataset.clearedPick='1';
   if(input.dataset)delete input.dataset.snkUrl; /* 候補で入ったスニダンURLも名前と一緒に外す */
   input.dispatchEvent(new Event('input',{bubbles:true}));
   input.focus();
 };
+/* §283 名前を消した後の選び直しかどうか（1回だけ効く） */
+function takeClearedPick(input){
+  if(input&&input.dataset&&input.dataset.clearedPick){delete input.dataset.clearedPick;return true;}
+  return false;
+}
+function takeClearedPickAny(inputs){
+  let hit=false;
+  (inputs||[]).forEach(el=>{if(takeClearedPick(el))hit=true;});
+  return hit;
+}
 const CANDIDATE_BOX_SELECTOR='[id$="MarketCand"],[id^="psItemMarketCand-"],[id^="quickCand-"],[id^="addCardCandidates-"],[id^="addMarketCand-"],#contCapCandidates,[id$="BankSuggest"]';
 const CANDIDATE_INPUT_SELECTOR='#aName,#eName,#psManualName,#ipName,.qName,[id^="addCardSearch-"],#contCapName,[id$="BankName"]'; /* §275 店内価格の名前欄も */
 function hideCandidateBoxes(keep){
@@ -14639,21 +14793,22 @@ function marketCandSchedule(key,keyword,box,onPick,kind,opts){
       }
     }
     if(!box.isConnected||marketCandSeq[key]!==seq)return;
-    /* §272 海斗「できるだけパックとBOXを最初に持ってきて」：
-       スニダン・メルカリを合わせても、パック・BOXを先に並べる（同じ区分の中の順はそのまま）。
-       §280 海斗「候補にはスニダンを先に出して」：同じ区分の中ではスニダンをメルカリより先に */
+    /* §272 パック・BOXをできるだけ先に、§280 候補にはスニダンを先に。
+       §283 海斗「スニダンが最初に来てない。全ては」：パック・BOX優先が
+       スニダンより前に来ていたため、スニダン候補を全部先にし、
+       スニダン・メルカリそれぞれの中ではパック・BOXを先にする */
     const list=[...(data.snkrdunk||[]),...(data.mercari||[])]
-      .map((c,i)=>({c,i})).sort((a,b)=>(a.c.productKind==='boxpack'?0:1)-(b.c.productKind==='boxpack'?0:1)
-        ||(a.c.source==='snkrdunk'?0:1)-(b.c.source==='snkrdunk'?0:1)||a.i-b.i).map(x=>x.c);
+      .map((c,i)=>({c,i})).sort((a,b)=>(a.c.source==='snkrdunk'?0:1)-(b.c.source==='snkrdunk'?0:1)
+        ||(a.c.productKind==='boxpack'?0:1)-(b.c.productKind==='boxpack'?0:1)||a.i-b.i).map(x=>x.c);
     box._marketList=list; box._marketOnPick=onPick;
     if(list.length){
-      box.innerHTML='<p class="mut" style="margin:8px 0 0">スニダン・メルカリの候補（パック・BOXとスニダンを先に表示。タップで名前・写真・価格が入ります）</p>'+marketCandHtml(list,'marketCandPick_'+key.replace(/[^A-Za-z0-9]/g,'_'));
+      box.innerHTML='<p class="mut" style="margin:8px 0 0">スニダン・メルカリの候補（スニダンを最初に表示。タップで名前・写真・価格が入ります）</p>'+marketCandHtml(list,'marketCandPick_'+key.replace(/[^A-Za-z0-9]/g,'_'));
     }else{
       /* §252 何も出ないままにしない：取れなかった理由を出す */
       const why=[data.snkrdunkError?'スニダン：'+data.snkrdunkError:'',data.mercariError?'メルカリ：'+data.mercariError:''].filter(Boolean).join('／');
       box.innerHTML='<p class="mut" style="margin:6px 0">スニダン・メルカリの候補が見つかりませんでした。名前をもう少し入れてみてください。'+(why?'<br>（'+esc(why)+'）':'')+'</p>';
     }
-    window['marketCandPick_'+key.replace(/[^A-Za-z0-9]/g,'_')]=(n)=>{const c=(box._marketList||[])[n]; if(c&&box._marketOnPick){const picked=box._marketOnPick(c)||{}; marketLatestShow(box,c,{kind:picked.kind||marketCandidateKind(c,kind),grade:picked.grade||'',onAutoPrice:picked.onAutoPrice,onReference:picked.onReference,autoApplied:picked.autoApplied});}}; /* §256・§276・§281 選んだら最新価格と自動価格（状態％込み） */
+    window['marketCandPick_'+key.replace(/[^A-Za-z0-9]/g,'_')]=(n)=>{const c=(box._marketList||[])[n]; if(c&&box._marketOnPick){const picked=box._marketOnPick(c)||{}; marketLatestShow(box,c,{kind:picked.kind||marketCandidateKind(c,kind),grade:picked.grade||'',method:picked.method||'store',onAutoPrice:picked.onAutoPrice,onReference:picked.onReference,autoApplied:picked.autoApplied}) /* §284 */;}}; /* §256・§276・§281 選んだら最新価格と自動価格（状態％込み） */
   },400);
 }
 
@@ -14681,12 +14836,14 @@ window.quickNameInput=(i,el)=>{
   /* §247 スニダン・メルカリ候補も下に並べる */
   const mbox=document.getElementById('quickMarketCand-'+i);
   if(mbox)marketCandSchedule('quick'+i,el.value,mbox,(c)=>{
+    const cleared=takeClearedPick(el); /* §283 名前を消した後の選び直し */
     quickSyncRows();
     const kind=marketCandidateKind(c,quickRows[i]&&quickRows[i].kind); /* §276・§281 先に選んだPSA等級などを戻さない */
     const grade=quickRows[i]?quickRows[i].grade||'':''; /* §281 状態％ */
     if(quickRows[i]){ quickRows[i].name=c.name; quickRows[i].kind=kind; delete quickRows[i].priceSource;
       if(c.price>0)quickRows[i].price=String(gradeAdjustedPrice(c.price,grade));
-      if(c.image&&marketImageOverwriteOk(quickRows[i].photos[0]||'',c.image))
+      else if(cleared)quickRows[i].price=''; /* §283 前のカードの価格を残さない */
+      if(c.image&&marketImageOverwriteOk(quickRows[i].photos[0]||'',c.image,cleared))
         quickRows[i].photos=[c.image,...quickRows[i].photos.filter(ph=>ph!==c.image)].slice(0,6); }
     renderQuickBuyback();
     const row=document.querySelectorAll('#quickRows .quickRow')[i];
@@ -14711,6 +14868,8 @@ window.quickNameInput=(i,el)=>{
 };
 window.quickPickName=(i,n)=>{
   const c=(quickCandCache[i]||[])[n]; if(!c)return;
+  const cleared=takeClearedPick((document.querySelectorAll('#quickRows .quickRow')[i]||{}).querySelector
+    ?document.querySelectorAll('#quickRows .quickRow')[i].querySelector('.qName'):null); /* §283 */
   quickSyncRows();
   /* §245: 候補を選んだら値段も自動で入れる（登録カードは店頭価格、過去の買取は過去の査定額）。
      入った金額は後から直せる */
@@ -14730,8 +14889,9 @@ window.quickPickName=(i,n)=>{
       pickPrice=adjusted;
     }
     if(pickPrice!=null&&Number(pickPrice)>0)quickRows[i].price=Math.floor(Number(pickPrice));
+    else if(cleared)quickRows[i].price=''; /* §283 前のカードの価格を残さない */
     /* §272 過去の買取（・登録カード）候補の画像も、スニダン・メルカリ候補と同じくカード画像欄に入れる */
-    if(c.image&&marketImageOverwriteOk(quickRows[i].photos[0]||'',c.image))
+    if(c.image&&marketImageOverwriteOk(quickRows[i].photos[0]||'',c.image,cleared))
       quickRows[i].photos=[c.image,...quickRows[i].photos.filter(ph=>ph!==c.image)].slice(0,6);
   }
   renderQuickBuyback(); /* 入った画像がその場で見える形にする（候補も消える） */
@@ -14922,7 +15082,7 @@ function renderQuickBuyback(){
   +'<div id="quickRows">'+quickRows.map((r,i)=>
     '<div class="quickRow card" style="margin:8px 0">'
     +'<label>物の名前 *</label><div class="nameClearWrap"><input class="qName" maxlength="200" autocomplete="off" placeholder="例：ピカチュウSAR（入力すると候補が出ます）" value="'+escAttr(r.name)+'" oninput="quickNameInput('+i+',this)" onfocus="quickNameInput('+i+',this)"><button type="button" class="nameClearBtn" onclick="clearItemName(this)" aria-label="名前を消す" title="名前を消す">✕</button></div>'
-    +'<div id="quickCand-'+i+'">'+guaranteeWithPastHtml('quickPickGuarantee('+i+',','quickPickPast('+i+',','quickPickRegistered('+i+',',{kind:r.kind||'raw',method:'store',excludeBadge:'郵送買取限定'})+'</div><div id="quickMarketCand-'+i+'"></div>'
+    +'<div id="quickMarketCand-'+i+'"></div><div id="quickCand-'+i+'">'+guaranteeWithPastHtml('quickPickGuarantee('+i+',','quickPickPast('+i+',','quickPickRegistered('+i+',',{kind:r.kind||'raw',method:'store',excludeBadge:'郵送買取限定'})+'</div>' /* §283 スニダン候補を最初に */
     +'<div class="row" style="align-items:end;flex-wrap:wrap;gap:10px">'
     +'<span><label>個数</label><input class="qQty" type="number" min="1" max="999" step="1" value="'+escAttr(r.qty)+'" style="width:110px" oninput="quickInput()"></span>'
     +'<span><label>種類</label>'+kindSelectHtml({className:'qKind',kind:r.kind||'raw',onchange:'quickKindInput('+i+')'})+'</span>'
