@@ -9733,19 +9733,46 @@ function marketMercariSoldKinds(name){
   /* §286 未開封BOX・未開封パックは未開封とBOX／パックの両方に数える */
   return marketKindInfoOf(name).kinds;
 }
-/* §276 通常の自動で入れる価格：メルカリで売れた直近5件の真ん中を元に、
+/* §295 売れ行きの良さ（◎3・○2・△1・×0）。画面の売れ行き表示と同じ基準で、
+   メルカリ（件数）とスニダン（取引があった日数）を比べる */
+function marketVelocityRankOf(x) {
+  if (!x || !(Number(x.price) > 0)) return -1;
+  const s7 = Number(x.sales7) || 0, s30 = Number(x.sales30) || 0;
+  if (x.salesUnit === 'days') {
+    if (s7 >= 4 || s30 >= 15) return 3;
+    if (s7 >= 2 || s30 >= 8) return 2;
+    return s30 >= 1 ? 1 : 0;
+  }
+  if (s7 >= 3 || s30 >= 10) return 3;
+  if (s7 >= 1 || s30 >= 3) return 2;
+  return s30 >= 1 ? 1 : 0;
+}
+/* §276 通常の自動で入れる価格：売れた直近5件の真ん中を元に、
    売れ行きがいい／良くないで決め方を変える。境界は「1000円以下」
    「1000円より上」「10000円以上」。金額は設定の単位で切り捨て、
    最低金額を下回らない。決め方は店内価格画面で変更できる */
 function autoPriceFromMercariLatest(latest, kind, snkLatest, grade, method, name, guaranteeOff) { /* §281 状態％／§284 郵送は店頭の何%引き／§292 保証を優先／§294 保証外は元の値段 */
   const st = autoPriceSettingsView();
   const k = KIND_KEYS.includes(kind) ? kind : 'raw';
-  let x = latest && (latest[k] || (['supply','other'].includes(k) ? latest.raw : null)); /* §276 サプライ・その他は素体の売れた価格でも計算 */
-  let baseSource = 'mercari';
-  /* §288 BOX・パックはメルカリで取れなくても、スニダンの取引価格を参考にする */
-  if ((!x || !(Number(x.price) > 0)) && ['box','pack','sealed'].includes(k)
-    && snkLatest && snkLatest.product && Number(snkLatest.product.price) > 0) {
-    x = snkLatest.product; baseSource = 'snkrdunk';
+  const mercariX = latest && (latest[k] || (['supply','other'].includes(k) ? latest.raw : null)); /* §276 サプライ・その他は素体の売れた価格でも計算 */
+  /* §295 売れ行きいい方の価格を参考にする。スニダンの価格は種類が合う欄だけ
+     （素体は状態A、PSA10はPSA10欄、BOX・パック・未開封は商品全体。
+     PSA9〜1・サプライ・その他はスニダンの別種類の価格で代用しない）。
+     売れ行きが同じときは従来通りメルカリ（パックは100パック売りの1パックあたり等） */
+  const snkPriceX = snkLatest && (k === 'psa10' ? snkLatest.psa10
+    : (k === 'raw' ? snkLatest.raw
+      : (['box','pack','sealed'].includes(k) ? snkLatest.product : null)));
+  const mercariRank = marketVelocityRankOf(mercariX);
+  const snkRank = marketVelocityRankOf(snkPriceX);
+  let x = mercariX, baseSource = 'mercari', baseChoiceReason = '';
+  if (snkPriceX && Number(snkPriceX.price) > 0
+    && (!mercariX || !(Number(mercariX.price) > 0) || snkRank > mercariRank)) {
+    x = snkPriceX; baseSource = 'snkrdunk';
+    if (mercariX && Number(mercariX.price) > 0)
+      baseChoiceReason = 'スニダンの方が売れ行きがいいためスニダンの価格を参考';
+  } else if (mercariX && Number(mercariX.price) > 0
+    && snkPriceX && Number(snkPriceX.price) > 0 && mercariRank > snkRank) {
+    baseChoiceReason = 'メルカリの方が売れ行きがいいためメルカリの価格を参考';
   }
   if (!st.enabled || !x || !(Number(x.price) > 0)) return null;
   /* §289 一番最近の1件ではなく、直近5件から離れすぎた価格を除いた真ん中 */
@@ -9761,7 +9788,9 @@ function autoPriceFromMercariLatest(latest, kind, snkLatest, grade, method, name
   const snkGood = !!(snkX && (snkX.salesUnit === 'days'
     ? (Number(snkX.sales7) >= 4 || Number(snkX.sales30) >= 15)
     : (Number(snkX.sales7) >= st.goodSales7Min || Number(snkX.sales30) >= st.goodSales30Min)));
-  const good = sales7 >= st.goodSales7Min || sales30 >= st.goodSales30Min || snkGood;
+  const mercariGood = !!(mercariX && (Number(mercariX.sales7) >= st.goodSales7Min
+    || Number(mercariX.sales30) >= st.goodSales30Min));
+  const good = mercariGood || snkGood;
   let raw, rule;
   if (k === 'box') {
     /* §288 BOXは20%引いた後1000円引いた価格を参考にする */
@@ -9797,6 +9826,7 @@ function autoPriceFromMercariLatest(latest, kind, snkLatest, grade, method, name
     raw = base * (100 - st.poorMidDiscountPercent) / 100;
     rule = '売れ行きが良くない：' + st.poorMidDiscountPercent + '%引き';
   }
+  if (baseChoiceReason) rule += '、' + baseChoiceReason; /* §295 */
   /* §281 状態ごとの％：極美品105・A100・B70・C30・D10（初期値・変更可）。
      状態未選択はA扱い。切り捨て・最低金額は％を掛けた後に当てる */
   const g = ['極美品', 'A', 'B', 'C', 'D'].includes(grade) ? grade : '';
@@ -9839,7 +9869,9 @@ function autoPriceFromMercariLatest(latest, kind, snkLatest, grade, method, name
     baseRecentPrices: Array.isArray(x.baseRecentPrices) ? x.baseRecentPrices : [Math.floor(Number(x.price) || 0)],
     baseUsedPrices: Array.isArray(x.baseUsedPrices) ? x.baseUsedPrices : [base],
     packQty: x.packQty || 0, originalPrice: x.originalPrice || null,
-    kindLabel: kindDef(k).label, good, sales7, sales30, rule };
+    kindLabel: kindDef(k).label, good, sales7, sales30,
+    salesUnit: x.salesUnit || 'count', /* §295 選んだ方の売れ行き */
+    mercariVelocityRank: mercariRank, snkrdunkVelocityRank: snkRank, rule };
 }
 async function marketMercariLatest(keyword, kind){
   const spec=marketSoldSpecOf(keyword, kind); /* §280 名前＋型番／§288 BOX・パックはシリーズ名＋種類 */
