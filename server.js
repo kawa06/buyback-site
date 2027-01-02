@@ -9737,7 +9737,7 @@ function marketMercariSoldKinds(name){
    売れ行きがいい／良くないで決め方を変える。境界は「1000円以下」
    「1000円より上」「10000円以上」。金額は設定の単位で切り捨て、
    最低金額を下回らない。決め方は店内価格画面で変更できる */
-function autoPriceFromMercariLatest(latest, kind, snkLatest, grade, method, name) { /* §281 状態％／§284 郵送は店頭の何%引き／§292 保証を優先 */
+function autoPriceFromMercariLatest(latest, kind, snkLatest, grade, method, name, guaranteeOff) { /* §281 状態％／§284 郵送は店頭の何%引き／§292 保証を優先／§294 保証外は元の値段 */
   const st = autoPriceSettingsView();
   const k = KIND_KEYS.includes(kind) ? kind : 'raw';
   let x = latest && (latest[k] || (['supply','other'].includes(k) ? latest.raw : null)); /* §276 サプライ・その他は素体の売れた価格でも計算 */
@@ -9808,12 +9808,16 @@ function autoPriceFromMercariLatest(latest, kind, snkLatest, grade, method, name
   }
   const unit = Math.max(1, st.roundingYen || 1);
   const storePriceBeforeGuarantee = Math.max(st.minimumYen, Math.floor(raw / unit) * unit);
-  /* §292 選んだPSAなどの自動価格が保証より安ければ、保証価格を優先する */
+  /* §292 選んだPSAなどの自動価格が保証より安ければ、保証価格を優先する。
+     §294 「保証外」ボタンを押した物は保証を当てず、元の値段のままにする */
   const guarantee = guaranteeFloorOf(k, name || x.name || '');
-  const guaranteeApplied = !!(guarantee && storePriceBeforeGuarantee < guarantee.price);
+  const guaranteeWouldApply = !!(guarantee && storePriceBeforeGuarantee < guarantee.price);
+  const guaranteeApplied = !!(guaranteeWouldApply && !guaranteeOff);
   const storePrice = guaranteeApplied ? guarantee.price : storePriceBeforeGuarantee;
   if (guaranteeApplied) {
     rule += '、' + guarantee.label + ' ' + guarantee.price + '円より安いため保証価格を優先';
+  } else if (guaranteeOff && guaranteeWouldApply) {
+    rule += '、保証外のため元の値段';
   }
   const priceBeforeGrade = Math.max(st.minimumYen, Math.floor(rawBeforeGrade / unit) * unit);
   /* §284 郵送買取は店頭買取価格から設定の%を引く（初期15%引き・変更可） */
@@ -9825,7 +9829,7 @@ function autoPriceFromMercariLatest(latest, kind, snkLatest, grade, method, name
     priceBeforeGrade, grade: g, gradePercent,
     guaranteePrice: guarantee ? guarantee.price : null,
     guaranteeLabel: guarantee ? guarantee.label : '',
-    guaranteeApplied, storePriceBeforeGuarantee,
+    guaranteeApplied, guaranteeWouldApply, guaranteeOff: !!guaranteeOff, storePriceBeforeGuarantee,
     basePrice: base, baseDate: x.date || '', kind: k, baseSource,
     latestPrice: Math.floor(Number(x.price) || 0), /* §289 一番最近は表示用に残す */
     baseCount: Number(x.baseCount) || 1,
@@ -10006,10 +10010,10 @@ async function marketMercariLatestWithKinds(keyword, mainKind, kinds){
   }
   return main;
 }
-function autoPricesOf(mercariLatest, kinds, snkLatest, grade, method, name){
+function autoPricesOf(mercariLatest, kinds, snkLatest, grade, method, name, guaranteeOff){ /* §294 */
   const out={};
   for(const k of [...new Set(kinds||[])])
-    if(KIND_KEYS.includes(k))out[k]=autoPriceFromMercariLatest(mercariLatest,k,snkLatest,grade||'',method||'store',name||''); /* §292 */
+    if(KIND_KEYS.includes(k))out[k]=autoPriceFromMercariLatest(mercariLatest,k,snkLatest,grade||'',method||'store',name||'',!!guaranteeOff); /* §292・§294 */
   return out;
 }
 async function marketMercari(keyword, kind, kinds){
@@ -10039,8 +10043,8 @@ route('POST', '/api/admin/market-price', async (req, res) => {
   /* §256 素体・PSA10の一番最新の売れた価格（スニダン／メルカリ） */
   data.latest = { snkrdunk: null, mercari: data.mercari ? data.mercari.latest : null };
   if (useSnkUrl) { try { data.latest.snkrdunk = await marketSnkrdunkLatest(useSnkUrl); } catch (e) { data.latest.snkrdunk = null; } }
-  data.autoPrice = autoPriceFromMercariLatest(data.latest.mercari, b.kind || 'raw', data.latest.snkrdunk, b.grade || '', b.method || 'store', keyword); /* §276・§280・§281・§284・§292 */
-  data.autoPrices = autoPricesOf(data.latest.mercari, [b.kind || 'raw', ...(Array.isArray(b.kinds) ? b.kinds : [])], data.latest.snkrdunk, b.grade || '', b.method || 'store', keyword); /* §287 PSA10・PSA9も／§292 */
+  data.autoPrice = autoPriceFromMercariLatest(data.latest.mercari, b.kind || 'raw', data.latest.snkrdunk, b.grade || '', b.method || 'store', keyword, b.guaranteeOff === true); /* §276・§280・§281・§284・§292・§294 */
+  data.autoPrices = autoPricesOf(data.latest.mercari, [b.kind || 'raw', ...(Array.isArray(b.kinds) ? b.kinds : [])], data.latest.snkrdunk, b.grade || '', b.method || 'store', keyword, b.guaranteeOff === true); /* §287 PSA10・PSA9も／§292・§294 */
   if ((snkUrl && !data.snkrdunk) && (keyword && !data.mercari)) {
     return send(res, 502, { ok: false, error: '相場が取れませんでした（スニダン：' + (data.snkrdunkError || '-') + '／メルカリ：' + (data.mercariError || '-') + '）' });
   }
@@ -10161,8 +10165,8 @@ route('POST', '/api/admin/market-latest', async (req, res) => {
   }
   if (snkUrl) { try { data.snkrdunk = await marketSnkrdunkLatest(snkUrl); } catch (e) { data.snkrdunkError = e.message; } }
   if (keyword) { try { data.mercari = await marketMercariLatestWithKinds(keyword, b.kind || 'raw', b.kinds); } catch (e) { data.mercariError = e.message; } } /* §284・§287 PSA等級で絞る */
-  data.autoPrice = autoPriceFromMercariLatest(data.mercari, b.kind || 'raw', data.snkrdunk, b.grade || '', b.method || 'store', keyword); /* §276・§280・§281・§284・§292 */
-  data.autoPrices = autoPricesOf(data.mercari, [b.kind || 'raw', ...(Array.isArray(b.kinds) ? b.kinds : [])], data.snkrdunk, b.grade || '', b.method || 'store', keyword); /* §287 PSA10・PSA9も／§292 */
+  data.autoPrice = autoPriceFromMercariLatest(data.mercari, b.kind || 'raw', data.snkrdunk, b.grade || '', b.method || 'store', keyword, b.guaranteeOff === true); /* §276・§280・§281・§284・§292・§294 */
+  data.autoPrices = autoPricesOf(data.mercari, [b.kind || 'raw', ...(Array.isArray(b.kinds) ? b.kinds : [])], data.snkrdunk, b.grade || '', b.method || 'store', keyword, b.guaranteeOff === true); /* §287 PSA10・PSA9も／§292・§294 */
   send(res, 200, { ok: true, cached: false, fetchedAt: new Date().toISOString(), ...data });
 });
 route('POST', '/api/admin/market-search', async (req, res) => {
